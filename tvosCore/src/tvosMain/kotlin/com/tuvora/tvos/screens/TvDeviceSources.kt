@@ -105,7 +105,7 @@ object TvDeviceSources {
         val profile = ProfileRepository.activeProfileId
         if (existing == null && engine.state.value.disk.binding?.registration != null) engine.refresh(profile)
         else engine.select(label, existing, copy, profile)
-        if (engine.state.value.ready) SyncManager.pullAllForProfile(profile)
+        if (engine.state.value.ready) SyncManager.syncNow(profile)
     }
 
     suspend fun startLocal(): String? = action { DeviceSources.engine().startLocal() }

@@ -77,7 +77,7 @@ object TvPlaylists {
 /** Small Settings actions whose shared entry points are internal or need a profile id. */
 object TvSettings {
     /** NuvioTV Account → "Sync now": pull the latest for this profile, skipping the recent-pull throttle. */
-    fun syncNow() = SyncManager.requestForegroundPull(ProfileRepository.activeProfileId, force = true)
+    fun syncNow() = SyncManager.syncNow(ProfileRepository.activeProfileId)
 
     /** ISO codes the language pickers offer (the phone's list; the UI names them in the viewer's locale). */
     fun languageCodes(): List<String> = AvailableLanguageOptions.map { it.code }

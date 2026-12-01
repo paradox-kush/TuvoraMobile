@@ -264,7 +264,7 @@ object TvAppLifecycle {
                     val profileId = ProfileRepository.state.value.activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
                     val auth = AuthRepository.state.value as? AuthState.Authenticated
                     if (auth != null && !auth.isAnonymous) {
-                        SyncManager.requestForegroundPull(profileId = profileId)
+                        SyncManager.requestReconnectPull(profileId = profileId)
                         reconnectPending = false
                     } else if (WatchProgressSourceCoordinator.refreshActiveSource(profileId = profileId, force = true).succeeded) {
                         reconnectPending = false
