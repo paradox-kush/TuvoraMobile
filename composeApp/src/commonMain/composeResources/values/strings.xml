@@ -1755,6 +1755,8 @@
     <string name="streams_empty_no_addons_message">Install an addon first to load streams for this title.</string>
     <string name="streams_empty_no_stream_addon_message">Your installed addons do not provide streams for this type of title.</string>
     <string name="streams_empty_no_stream_addon_title">No stream addon available</string>
+    <string name="streams_empty_store_no_match_message">None of your playlists or media servers have this title. Add-on streams aren’t available in this version of Tuvora.</string>
+    <string name="streams_empty_store_build_message">This version of Tuvora plays from IPTV playlists and media servers. Add-on streams aren’t available in this version.</string>
     <string name="streams_empty_no_streams_message">None of your installed addons returned streams for this title.</string>
     <string name="streams_episode_badge">S%1$d E%2$d</string>
     <string name="streams_episode_fallback_title">Episode</string>
