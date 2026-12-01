@@ -1,7 +1,6 @@
 package com.nuvio.app.core.db
 
-import platform.CoreFoundation.CFRunLoopGetCurrent
-import platform.CoreFoundation.CFRunLoopGetMain
+import platform.Foundation.NSThread
 
-// The same probe kotlinx.coroutines uses for its own main-thread check on Apple targets (also compiled into tvosCore).
-internal actual fun isMainThread(): Boolean = CFRunLoopGetCurrent() == CFRunLoopGetMain()
+// Foundation's own main-thread check; iosMain is also compiled into tvosCore, so Apple TV gets the same actual.
+internal actual fun isMainThread(): Boolean = NSThread.isMainThread
