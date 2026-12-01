@@ -8,10 +8,9 @@ class PlayerChromeVisibilityPolicyTest {
     private fun visible(
         controls: Boolean = false,
         parentalGuide: Boolean = false,
-        streamInfo: Boolean = false,
         locked: Boolean = false,
         pip: Boolean = false,
-    ) = PlayerChromeVisibilityPolicy.shellVisible(controls, parentalGuide, streamInfo, locked, pip)
+    ) = PlayerChromeVisibilityPolicy.shellVisible(controls, parentalGuide, locked, pip)
 
     @Test
     fun visibleControlsComposeTheShell() {
@@ -28,20 +27,13 @@ class PlayerChromeVisibilityPolicyTest {
         assertTrue(visible(parentalGuide = true))
     }
 
-    // B105: auto-hide used to tear the readout out mid-animation, so it replayed over the top bar
-    // on every reveal of the controls instead of playing once.
-    @Test
-    fun streamInfoOutlivesTheControlsAutoHide() {
-        assertTrue(visible(streamInfo = true), "stream info must finish its one-shot animation")
-    }
-
     @Test
     fun lockedControlsHideEverything() {
-        assertFalse(visible(controls = true, parentalGuide = true, streamInfo = true, locked = true))
+        assertFalse(visible(controls = true, parentalGuide = true, locked = true))
     }
 
     @Test
     fun pictureInPictureHidesEverything() {
-        assertFalse(visible(controls = true, parentalGuide = true, streamInfo = true, pip = true))
+        assertFalse(visible(controls = true, parentalGuide = true, pip = true))
     }
 }

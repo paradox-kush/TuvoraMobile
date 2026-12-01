@@ -95,14 +95,6 @@ internal fun PlaybackInterfaceSettings(
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_stream_info),
-                    description = stringResource(Res.string.settings_playback_stream_info_description),
-                    checked = settings.showStreamInfo,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setShowStreamInfo,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_remember_preferences),
                     description = stringResource(Res.string.settings_playback_remember_preferences_description),
                     checked = settings.rememberPlayerPreferences,

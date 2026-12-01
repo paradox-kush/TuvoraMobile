@@ -69,7 +69,6 @@ internal fun PlayerScreenRuntime.lockPlayerControls() {
     showSubtitleModal = false
     showVideoSettingsModal = false
     showVideoZoomPanel = false
-    showStreamInfoOverlay = false
     showStreamInfo = false
     showPartyPanel = false
     showSourcesPanel = false
