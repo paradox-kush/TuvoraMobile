@@ -146,6 +146,9 @@ object BoundedLoad {
      * passed to [onProgress] (publish the extended [LoadStatus.Loading] from there). On a timeout the work is
      * cancelled unless [cancelOnTimeout] is false — a playlist import keeps running in the background and the
      * caller picks its result up when it lands.
+     *
+     * [budgetMs] replaces the surface's stall for this call: a load whose deadline already started before the work
+     * could (a queue wait for the panel) passes what is left of it, so the wait and the work share one deadline.
      */
     suspend fun <T> run(
         surface: LoadSurface,
@@ -154,9 +157,10 @@ object BoundedLoad {
         isEmpty: (T) -> Boolean = { false },
         cancelOnTimeout: Boolean = true,
         report: Map<String, Any> = emptyMap(),
+        budgetMs: Long? = null,
         work: suspend () -> T,
     ): LoadOutcome<T> {
-        val stall = stallMs(surface)
+        val stall = budgetMs ?: stallMs(surface)
         val startedAt = clock()
         var progressTicks = 0L
         var timedOut = false

@@ -6,6 +6,7 @@ import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One channel's history, fetched lazily and kept on disk.
@@ -112,26 +113,63 @@ internal object CatchUpEpgRepository {
         // which they treat like any other failed fetch — fall back to now-and-next.
         var status: LoadStatus = LoadStatus.Failed(timedOut = false)
         try {
-            val playlistGate = gate.withLock { playlistGates.getOrPut(account.id) { Mutex() } }
-            status = playlistGate.withLock {
-                // Re-asked after the wait: the fetch this one queued behind may have just opened the cooldown.
-                if (!refusals.admit(account.id, userRetry)) return@withLock REFUSED
-                val outcome = BoundedLoad.run(
-                    surface = LoadSurface.GUIDE_HISTORY,
-                    isEmpty = { rows: Int -> rows == 0 },
-                    report = mapOf("source_type" to account.sourceType),
-                ) { fetchChannel(account, streamId, channelId, TraktPlatformClock.nowEpochMs()) }
-                // Recorded only for a SETTLED fetch: a caller that left mid-fetch throws past this, and a
-                // cancelled fetch says nothing about the panel.
-                if (outcome is LoadOutcome.Failed) refusals.recordFailure(account.id) else refusals.recordSuccess(account.id)
-                outcome.status
-            }
+            status = fetchOnePerPlaylist(account, streamId, channelId, userRetry)
         } finally {
             gate.withLock { inFlight.remove(key) }
             deferred.complete(status)
         }
         return status
     }
+
+    /**
+     * The fetch behind the playlist's gate, under ONE [LoadSurface.GUIDE_HISTORY] deadline that starts BEFORE the
+     * wait: Apple TV's focused row can queue behind one or two neighbour prefetches, and a deadline that only began
+     * once the gate was held let that row spin for 40-60 s (bounded-load rule: the deadline covers the wait). The
+     * work gets what is left of the deadline.
+     *
+     * A fetch whose deadline ran out while it was still queued made no request: it ends Failed(timedOut), but
+     * reports nothing (there was no load at the panel to report) and is not counted by [refusals] (the panel did
+     * not refuse anything — it was busy answering this playlist's previous request).
+     */
+    private suspend fun fetchOnePerPlaylist(
+        account: XtreamAccount,
+        streamId: Int,
+        channelId: String,
+        userRetry: Boolean,
+    ): LoadStatus {
+        val budgetMs = BoundedLoad.stallMs(LoadSurface.GUIDE_HISTORY)
+        val queuedAt = BoundedLoad.clock()
+        val playlistGate = gate.withLock { playlistGates.getOrPut(account.id) { Mutex() } }
+        // `acquired`, not the timeout's result, decides: the timeout can fire right as lock() returns, and a held
+        // gate must be used (and released) rather than leaked.
+        var acquired = false
+        withTimeoutOrNull(budgetMs) {
+            playlistGate.lock()
+            acquired = true
+        }
+        if (!acquired) return QUEUED_PAST_DEADLINE
+        try {
+            // Re-asked after the wait: the fetch this one queued behind may have just opened the cooldown.
+            if (!refusals.admit(account.id, userRetry)) return REFUSED
+            val remainingMs = budgetMs - (BoundedLoad.clock() - queuedAt)
+            if (remainingMs <= 0L) return QUEUED_PAST_DEADLINE
+            val outcome = BoundedLoad.run(
+                surface = LoadSurface.GUIDE_HISTORY,
+                isEmpty = { rows: Int -> rows == 0 },
+                report = mapOf("source_type" to account.sourceType),
+                budgetMs = remainingMs,
+            ) { fetchChannel(account, streamId, channelId, TraktPlatformClock.nowEpochMs()) }
+            // Recorded only for a SETTLED fetch: a caller that left mid-fetch throws past this, and a
+            // cancelled fetch says nothing about the panel.
+            if (outcome is LoadOutcome.Failed) refusals.recordFailure(account.id) else refusals.recordSuccess(account.id)
+            return outcome.status
+        } finally {
+            playlistGate.unlock()
+        }
+    }
+
+    /** A fetch whose deadline ran out while it waited for the playlist's previous fetch: no request was made. */
+    private val QUEUED_PAST_DEADLINE: LoadStatus = LoadStatus.Failed(timedOut = true)
 
     /** What a fetch the refusal cooldown skipped reads as: a failure (the panel refused), not a deadline. */
     private val REFUSED: LoadStatus = LoadStatus.Failed(timedOut = false)

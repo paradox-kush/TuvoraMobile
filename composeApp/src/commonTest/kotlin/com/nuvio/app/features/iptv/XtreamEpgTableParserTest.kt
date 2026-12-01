@@ -294,6 +294,20 @@ class XtreamEpgTableParserTest {
         assertEquals(0, finishOf("  [ \n ]  ", chunkSize = 1), "whitespace and chunking do not change the answer")
     }
 
+    /**
+     * Regression: the shape check read a UTF-8 BOM as "not a table", so a PHP panel that prefixes one answered every
+     * channel with EpgTableMissingListingsException and three of them opened the refusal cooldown on a healthy panel.
+     */
+    @Test
+    fun `a BOM before the body is ignored`() {
+        val bom = "\uFEFF"
+        val listings = bom + body(row("show", now - 2 * hour, now - hour))
+        assertEquals(1, parse(listings).programmes.size, "a BOM-prefixed table still yields its rows")
+        assertEquals(1, parse(listings, chunkSize = 1).programmes.size, "also fed one char at a time")
+        assertEquals(0, finishOf(bom + "[]"), "a BOM-prefixed bare empty array is still an empty table")
+        assertEquals(0, finishOf(bom + "[]", chunkSize = 1), "also fed one char at a time")
+    }
+
     @Test
     fun `null listings are an empty table`() {
         assertEquals(0, finishOf("""{"epg_listings":null}"""))
