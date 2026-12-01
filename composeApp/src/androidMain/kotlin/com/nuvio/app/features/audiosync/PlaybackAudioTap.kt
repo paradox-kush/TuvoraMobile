@@ -35,7 +35,9 @@ internal class PlaybackAudioTap(
     private val pcmClock = PcmTimestampTracker()
     private var mono = FloatArray(0)
 
-    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+    // Media3 1.11 (our fork): configure(Format, Int, IntArray?) is final; the config overload is the hook.
+    override fun configure(config: AudioSink.AudioSinkConfig) {
+        val inputFormat = config.format
         pcmFormat = inputFormat.takeIf {
             it.sampleMimeType == MimeTypes.AUDIO_RAW &&
                 (it.pcmEncoding == C.ENCODING_PCM_16BIT || it.pcmEncoding == C.ENCODING_PCM_FLOAT) &&
@@ -43,7 +45,7 @@ internal class PlaybackAudioTap(
         }
         pendingBuffer = null
         pcmClock.reset()
-        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        super.configure(config)
     }
 
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {

@@ -627,6 +627,8 @@ kotlin {
                 implementation(libs.androidx.media3.common)
                 implementation(libs.androidx.media3.container)
                 implementation(libs.androidx.media3.extractor)
+                // Audio subtitle sync spot sampler: MediaExtractorCompat moved to media3-inspector in 1.10 (as on TV).
+                implementation(libs.androidx.media3.inspector)
                 // Guava (ImmutableList etc.) is a compile dependency of media3-common. It used to
                 // arrive transitively, but the fork common AAR (a flat file) carries no POM, so
                 // excluding stock media3-common above dropped it. Re-declare it at the exact version +
