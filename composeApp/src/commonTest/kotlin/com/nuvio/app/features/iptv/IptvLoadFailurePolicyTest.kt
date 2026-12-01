@@ -152,6 +152,25 @@ class IptvLoadFailurePolicyTest {
         assertEquals("IllegalStateException · http://p.example", classify(IllegalStateException("boom"), host = "http://p.example").detail)
     }
 
+    /** Stands in for an R8-renamed app class: an Android release build showed `h3 · http://…` on the card. */
+    private class h3(message: String) : IllegalStateException(message)
+
+    @Test
+    fun `a renamed class shows a readable name on the breadcrumb`() {
+        assertEquals(
+            "IllegalStateException · http://p.example",
+            classify(h3("boom"), host = "http://p.example").detail,
+            "the minified class name means nothing in a support screenshot",
+        )
+    }
+
+    @Test
+    fun `stalker refusals keep their own names on the breadcrumb`() {
+        assertEquals("StalkerPortalRefusedException", classify(StalkerPortalRefusedException("no")).detail)
+        assertEquals("StalkerAuthException", classify(StalkerAuthException("no")).detail)
+        assertEquals("StalkerSessionUnavailableException", classify(StalkerSessionUnavailableException("no")).detail)
+    }
+
     @Test
     fun `the breadcrumb never carries the exception message`() {
         // Messages embed the playlist's name; viewers post these screenshots in public channels.

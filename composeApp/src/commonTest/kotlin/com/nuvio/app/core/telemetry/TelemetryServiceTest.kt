@@ -215,6 +215,21 @@ class TelemetryServiceTest {
         assertTrue(host2.flushes >= 1)
     }
 
+    /** Stands in for an R8-renamed app class: its runtime name is junk, its known ancestor is not. */
+    private class b9(message: String) : IllegalStateException(message)
+
+    @Test
+    fun `a crash report carries a readable name beside the raw type`() = runTest {
+        // Regression: app_crash_report carried only the raw (minified on Android) class name.
+        val store = FakeFileStore()
+        newService(FakeTelemetryHost(store = store)).handleCrash("main", b9("x"))
+        val h = FakeTelemetryHost(store = store)
+        newService(h).sendPendingCrash()
+        val props = h.sent.single { it.event == "app_crash_report" }.props
+        assertEquals("IllegalStateException", props["exception_name"], "never the minified class name")
+        assertTrue((props["exception_type"] as String).endsWith("b9"), "the raw name stays for retrace")
+    }
+
     @Test
     fun `a record left in sending json is re-sent with the same crash_id`() = runTest {
         val store = FakeFileStore()
