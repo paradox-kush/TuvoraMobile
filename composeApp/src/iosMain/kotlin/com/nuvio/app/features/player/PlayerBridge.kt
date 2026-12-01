@@ -97,8 +97,10 @@ interface NuvioPlayerBridge {
         subPos: Int,
         stripSdh: Boolean,
         styledOverlay: Boolean,
-        customizeAss: Boolean,
-        assScale: Double,
+        // Defaults keep a caller that has no ASS/SSA style (Apple TV's TvPlayerSession before its ASS
+        // style work) on the pre-merge behaviour: ASS tracks are drawn as authored, unscaled.
+        customizeAss: Boolean = false,
+        assScale: Double = 1.0,
     )
     fun getIsLoading(): Boolean
     /** mpv has not loaded the current file yet. */
