@@ -347,9 +347,10 @@ class SyncManagerTest {
         )
 
         assertTrue(result.authRefused)
-        // Only the step that actually ran should have executed; everything after is abandoned
-        // rather than sending its own doomed RPC.
-        assertEquals(listOf("addons"), events)
+        // Only the steps up to the refused one should have executed; everything after is abandoned
+        // rather than sending its own doomed RPC. Settings and credentials run before addons since
+        // WP4 (upstream ordering), so they precede the refusal.
+        assertEquals(listOf("settings", "credentials", "addons"), events)
         assertEquals(ProfileSyncStep.entries.toSet(), result.failedSteps)
     }
 

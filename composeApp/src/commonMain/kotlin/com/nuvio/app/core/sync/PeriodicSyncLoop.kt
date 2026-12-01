@@ -38,10 +38,11 @@ internal class PeriodicSyncLoop(
 
     /** Starts the loop for [profileId]; true when a new loop was started (false = already running for it). */
     fun start(scope: CoroutineScope, profileId: Int): Boolean {
-        val previous: Job?
-        synchronized(lock) {
+        // The lock's synchronized() has no callsInPlace contract, so `previous` is the block's value
+        // rather than a val assigned inside it.
+        val previous: Job? = synchronized(lock) {
             if (job?.isActive == true && this.profileId == profileId) return false
-            previous = job
+            val replaced = job
             this.profileId = profileId
             val now = nowMs()
             val due = nextDueAtMs.takeIf { scheduleProfileId == profileId }
@@ -61,6 +62,7 @@ internal class PeriodicSyncLoop(
                     wait = intervalMs
                 }
             }
+            replaced
         }
         previous?.cancel()
         return true
