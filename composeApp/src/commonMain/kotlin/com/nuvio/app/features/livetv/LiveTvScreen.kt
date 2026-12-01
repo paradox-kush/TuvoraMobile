@@ -865,6 +865,9 @@ fun LiveTvScreen(
     // for the life of the screen — one transient panel error (or an open circuit breaker at the
     // moment of entry) and the feature looks unimplemented. A fetch that DID land is stamped, so
     // this costs a DB read per travel step and no network at all (CatchUpEpgPolicy.shouldFetch).
+    // A panel that keeps refusing the call is not re-asked per channel or per step: three failures in a row
+    // open a ten-minute per-playlist cooldown (GuideHistoryRefusalPolicy). Leaving this effect cancels the
+    // fetch, so at most one runs from here at a time.
     LaunchedEffect(currentContentId, guideAnchorMs) {
         onNeedProgrammes(listOf(currentContentId))
         LiveTvData.ensureHistory(currentContentId)

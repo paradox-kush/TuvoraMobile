@@ -245,7 +245,8 @@ class XtreamEpgTableParserTest {
     /** A panel answering an error object where the table should be must not read as "no guide". */
     @Test
     fun `a body with no listings array throws rather than reading as empty`() {
-        assertFailsWith<IllegalStateException> {
+        // Its own type, so iptv_load's error_type tells a refusing panel from a cut-off body.
+        assertFailsWith<EpgTableMissingListingsException> {
             val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
             parser.feed("""{"user_info":{"auth":0}}""")
             parser.finish()
@@ -258,11 +259,24 @@ class XtreamEpgTableParserTest {
      */
     @Test
     fun `a truncated body throws rather than committing a partial channel`() {
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<EpgTableTruncatedException> {
             val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
             parser.feed("""{"epg_listings":[""" + row("half", now - hour, now))
             parser.finish()
         }
+    }
+
+    /** Both stay IllegalStateExceptions, as the `check` throws they replace were: callers treat them alike (Failed). */
+    @Test
+    fun `both parse failures are still illegal states with distinct telemetry names`() {
+        val missing = assertFailsWith<IllegalStateException> {
+            XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}.apply { feed("""{"user_info":{"auth":0}}""") }.finish()
+        }
+        val truncated = assertFailsWith<IllegalStateException> {
+            XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}.apply { feed("""{"epg_listings":[""") }.finish()
+        }
+        assertEquals("EpgTableMissingListingsException", com.nuvio.app.core.telemetry.api.TelemetryErrorName.of(missing))
+        assertEquals("EpgTableTruncatedException", com.nuvio.app.core.telemetry.api.TelemetryErrorName.of(truncated))
     }
 
     /** An empty but well-formed table is a real answer: this channel has no guide. */

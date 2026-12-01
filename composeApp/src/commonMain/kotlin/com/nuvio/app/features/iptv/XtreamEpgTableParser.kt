@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.telemetry.api.NamedTelemetryError
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,10 +83,14 @@ internal class XtreamEpgTableParser(
      * insert, so committing a partial answer would silently replace a good day with half of one —
      * and a panel that errors mid-session answers with an object where the table should be, which
      * as an empty result would be stamped as "fetched" and not retried for six hours.
+     *
+     * The two failures are separate types so `iptv_load`'s `error_type` tells them apart: a panel refusing the
+     * call (an error object, a login page) is [EpgTableMissingListingsException]; a connection cut mid-body is
+     * [EpgTableTruncatedException]. Both stay [IllegalStateException]s, as the old `check` throws were.
      */
     fun finish(): Int {
-        check(started) { "expected an epg_listings array, got none" }
-        check(finished) { "epg_listings response ended mid-array" }
+        if (!started) throw EpgTableMissingListingsException()
+        if (!finished) throw EpgTableTruncatedException()
         // A short table can end with the vote still open — resolve from whatever voted. (A
         // truncated body threw above, so a partial answer can never flush a half-vote.)
         if (resolvedOffsetMs == null) resolveVoteAndFlush()
@@ -216,4 +221,16 @@ internal class XtreamEpgTableParser(
     private companion object {
         const val LISTINGS_KEY = "epg_listings"
     }
+}
+
+/** The `get_simple_data_table` body held no `epg_listings` array: the panel answered something else (an error object). */
+internal class EpgTableMissingListingsException :
+    IllegalStateException("expected an epg_listings array, got none"), NamedTelemetryError {
+    override val telemetryErrorName: String get() = "EpgTableMissingListingsException"
+}
+
+/** The `epg_listings` array never closed: the body was cut off mid-table. */
+internal class EpgTableTruncatedException :
+    IllegalStateException("epg_listings response ended mid-array"), NamedTelemetryError {
+    override val telemetryErrorName: String get() = "EpgTableTruncatedException"
 }
