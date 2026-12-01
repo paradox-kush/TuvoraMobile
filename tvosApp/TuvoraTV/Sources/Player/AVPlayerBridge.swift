@@ -150,6 +150,9 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func getSubtitleTrackLabel(at: Int32) -> String { options(.legible).flatMap { Int(at) < $0.1.count ? label($0.1[Int(at)]) : nil } ?? "" }
     func getSubtitleTrackLang(at: Int32) -> String { options(.legible).flatMap { Int(at) < $0.1.count ? lang($0.1[Int(at)]) : nil } ?? "" }
     func isSubtitleTrackSelected(at: Int32) -> Bool { selected(.legible, at) }
+    // AVPlayer's legible options carry no codec name: its subtitles are WebVTT / CEA-608 / tx3g in the
+    // container, never ASS or image formats (AVPlayer cannot open MKV, and an add-on .ass moves the title to
+    // libmpv first). So no format badge here, and TvAssSubtitleStylePolicy never picks the ASS style on this lane.
     func getSubtitleTrackCodec(at: Int32) -> String { "" }
 
     func selectAudioTrack(trackId: Int32) {
@@ -177,6 +180,7 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func setSubtitleDelayMs(delayMs: Int32) {}
     // Styled-overlay subtitles are an iPhone feature; Apple TV keeps mpv subtitle rendering (styledOverlay = false).
     func setSubtitleTextHandler(handler: SubtitleTextHandler?) {}
+    // AVPlayer draws subtitles in the system style (Settings > Accessibility); no style or ASS arguments apply.
     func applySubtitleStyle(textColor: String, backgroundColor: String, outlineColor: String, outlineSize: Float,
                             bold: Bool, fontSize: Float, subPos: Int32, stripSdh: Bool, styledOverlay: Bool,
                             customizeAss: Bool, assScale: Double) {}
