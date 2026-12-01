@@ -78,9 +78,14 @@ class DbGateTest {
         try {
             val deadline = withTimeoutOrNull(5_000) { while (!entered.value) delay(1) }
             assertTrue(deadline != null, "the block started")
-            // If the SQL ran on the caller's lane, that lane would be wedged and this could never run.
-            val ran = withTimeoutOrNull(5_000) { withContext(main) { "ran" } }
-            assertEquals("ran", ran, "the main-like lane stays responsive while the gate lane is busy")
+            // If the SQL ran on the caller's lane, that lane would be wedged and this probe could never run.
+            // The probe only sets a flag and the wait polls it from THIS thread: awaiting withContext(main)
+            // instead would hang (not fail) on a wedged lane, because its cancellation needs that lane too.
+            val probed = atomic(false)
+            val probe = launch(main) { probed.value = true }
+            val ran = withTimeoutOrNull(5_000) { while (!probed.value) delay(1) }
+            assertTrue(ran != null, "the main-like lane stays responsive while the gate lane is busy")
+            probe.cancel()
         } finally {
             release.value = true
         }
