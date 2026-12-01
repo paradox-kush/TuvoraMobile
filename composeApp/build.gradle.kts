@@ -610,23 +610,22 @@ kotlin {
                 implementation(files("libs/nuvio-libass-release.aar"))
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.sentry.android)
-                // media3 core, common and hls come from the fork AARs (libs/lib-exoplayer-,
-                // lib-common-, lib-exoplayer-hls-release.aar via the lib-*.aar fileTree), NOT the
-                // stock modules (all three excluded in configurations.all): mixing a stock module
-                // with the fork core crashes on the ExoPlayer live path (getBandwidthMeter /
-                // NuvioEngineConfig skews — see the configurations.all note). dash/smoothstreaming/
-                // rtsp/session/container/extractor/datasource below stay stock and resolve against
-                // the fork common (a superset of stock 1.11.0 common).
+                // media3 core, common, hls, extractor, datasource(+okhttp) and the decoder extensions
+                // come from Tuvora's engine AAR set (libs/lib-*-release.aar via the lib-*.aar fileTree,
+                // built by paradox-kush/media tuvora/build-aars.sh; libs/MANIFEST.txt names the engine
+                // commit). The same set ships in NuvioTV. The stock modules are excluded in
+                // configurations.all: mixing a stock module with the fork core crashes on the ExoPlayer
+                // path (getBandwidthMeter / NuvioEngineConfig skews), and the fork extractor carries the
+                // MKV / DTS / Blu-ray M2TS fixes stock 1.11.0 lacks. dash/smoothstreaming/rtsp/session/
+                // container/decoder/ui stay stock at the catalog version and resolve against the fork
+                // common (a superset of stock 1.11.0 common).
                 implementation(libs.androidx.media3.exoplayer.dash)
                 implementation(libs.androidx.media3.exoplayer.smoothstreaming)
                 implementation(libs.androidx.media3.exoplayer.rtsp)
-                implementation(libs.androidx.media3.datasource)
-                implementation(libs.androidx.media3.datasource.okhttp)
                 implementation(libs.androidx.media3.decoder)
                 implementation(libs.androidx.media3.session)
-                implementation(libs.androidx.media3.common)
                 implementation(libs.androidx.media3.container)
-                implementation(libs.androidx.media3.extractor)
+                implementation(libs.androidx.media3.ui)
                 // Audio subtitle sync spot sampler: MediaExtractorCompat moved to media3-inspector in 1.10 (as on TV).
                 implementation(libs.androidx.media3.inspector)
                 // Guava (ImmutableList etc.) is a compile dependency of media3-common. It used to
@@ -750,10 +749,9 @@ configurations.matching { it.name == "iosMainImplementation" }.configureEach {
 }
 
 configurations.all {
-    // The custom Nuvio engine fork replaces media3 core + common + hls (see libs/lib-*-release.aar,
-    // the matched 1.11.0 rebuild in media3-engine/out/1.11.0). Two skews crash the app if a stock
-    // module is mixed with the fork core, BOTH device-confirmed on an S24 Ultra (xsc.loruhon.com) on
-    // the ExoPlayer live path:
+    // Tuvora's media3 engine AARs (libs/, see libs/MANIFEST.txt) replace these stock modules. They are
+    // built from one engine commit as a matched set; a stock module mixed with them has crashed the
+    // ExoPlayer path twice, both device-confirmed on an S24 Ultra (xsc.loruhon.com):
     //  1. stock media3-exoplayer-hls calls getBandwidthMeter() on the core's BaseMediaSource, which
     //     the fork core does not expose -> NoSuchMethodError on every HLS prepare (2026-08-22).
     //  2. the fork core's DefaultAllocator reads androidx.media3.common.NuvioEngineConfig (a fork
@@ -761,13 +759,22 @@ configurations.all {
     //     LoadControl, i.e. before playback even starts (2026-08-23). The nuvio-engine AAR ships a
     //     same-named class under com.nuvio.engine, NOT the androidx.media3.common package the core
     //     references, so it does not satisfy the link.
-    // Exclude the stock core/common/hls modules and use the fork's own AARs (libs/lib-exoplayer-,
-    // lib-common-, lib-exoplayer-hls-release.aar), which are built as a matched set against each
-    // other. media3-ui is excluded because the fork does not ship it and Compose uses none of it.
+    // extractor and datasource(+okhttp) joined the set on 2026-12-01 (media3 drift fix): the stock
+    // extractor lacked upstream's MKV / DTS / Blu-ray M2TS fixes that NuvioTV already had.
     exclude(group = "androidx.media3", module = "media3-exoplayer")
     exclude(group = "androidx.media3", module = "media3-exoplayer-hls")
     exclude(group = "androidx.media3", module = "media3-common")
-    exclude(group = "androidx.media3", module = "media3-ui")
+    exclude(group = "androidx.media3", module = "media3-extractor")
+    exclude(group = "androidx.media3", module = "media3-datasource")
+    exclude(group = "androidx.media3", module = "media3-datasource-okhttp")
+    // Every remaining stock media3 module resolves to the catalog version the engine is built on
+    // (same rule as NuvioTV): a transitive 1.8.0 media3-effect or -ui would be another skew.
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.media3") {
+            useVersion(libs.versions.androidx.media3.get())
+            because("Tuvora's media3 engine AARs and all stock media3 modules must be one version")
+        }
+    }
 }
 
 // JVM tests run in their own process: daemon heap settings do not size this worker.

@@ -97,6 +97,44 @@ with `composeMultiplatform` (a mismatch compiles but crashes every OutlinedTextF
 **mpv rule**: never reintroduce `mpv.*` on the main thread. Route seek/property writes through the
 `ctl {}` queue; keep `snapshot()` reading the property shadow (`obs*`).
 
+## Phase 1b — AAR / engine conflict (media3 binaries)
+
+Applies to **any** conflict on, or upstream change to, a media3 AAR: `composeApp/libs/lib-*-release.aar`
+(Mobile), `app/libs/lib-*-release.aar` (TV), and the dead copies Desktop no longer carries. AARs are
+opaque binaries: git can only pick "ours" or "theirs", and either choice silently drops the other
+side's patches (the 2026-12 drift: upstream's MKV / DTS / Blu-ray fixes were missing on Mobile's
+ExoPlayer path because a merge kept ours, and keeping theirs would have dropped our 1.11.0 line).
+
+Tuvora's AARs come from **one** source: `paradox-kush/media`, branch `nuvio-engine/<stock tag>`, built
+by `tuvora/build-aars.sh`. Its `PATCHES.md` lists every patch on the stock tag; `libs/MANIFEST.txt`
+in TV and Mobile names the engine commit the AARs were built from.
+
+1. **Never resolve an AAR conflict by picking a side silently.** Take ours for now
+   (`git checkout --ours -- composeApp/libs/*.aar`) and do steps 2-4 before the merge is done.
+   Desktop: an upstream change to a deleted media3 AAR is a modify/delete conflict; keep it deleted
+   (Desktop plays through mpv; `NoMedia3AarsTest` guards it).
+2. **Find what upstream changed.** `git log --stat origin/<upstream-branch> -- composeApp/libs app/libs`
+   names the commits; the commit message or the AAR class diff (`unzip` + `javap`, or
+   `diff -r` of the extracted classes) names the area. Map them to source on `halibiram/media`
+   (`git fetch halibiram`; branches `nuvio-mobile-exo-engine`, `nuvio-tv-exo-engine`,
+   `feature/nuvio-engine-config-api`) and diff that list against `PATCHES.md`.
+3. **Port the new patches onto our line**, one commit per upstream commit with `git cherry-pick -x`
+   (keeps upstream authorship); note conflicts and 1.11.0 adaptations in the message; keep stock
+   where stock already does the job. Run `:lib-extractor:testDebugUnitTest` (and the touched
+   modules) on JDK 21. Add the rows to `PATCHES.md`.
+4. **Rebuild and ship one set to both apps**: `tuvora/build-aars.sh --native-from <prepared checkout>
+   --ffmpeg-aar <NuvioTV ffmpeg AAR>`, copy the AARs + `MANIFEST.txt` into TV `app/libs` and Mobile
+   `composeApp/libs`, update `EXPECTED_ENGINE_COMMIT` in both `Media3EngineManifestTest`s and TV's
+   `forkedMedia3Hashes`, then compile and test both apps. A media3 device pass (ExoPlayer selected on
+   the phone, a live HLS channel + one VOD) is required before release: bytecode proof is not enough
+   for AAR skew (August 2026 HLS crash).
+5. **If it cannot be done in this sync**, keep ours, and open a tracker item naming the upstream
+   commits / AARs not ported. Never ship a mixed set (one side's core with the other's extractor or
+   decoders).
+
+Also watch upstream **app** source that needs AAR classes ours lacks (a new engine API, a new
+extractor flag): it compiles only against their AAR. Port the engine patch first, then the app code.
+
 ## Phase 2 — Keep the Nuvio cosmetic subsystem inert (do NOT strip)
 
 Upstream-new cosmetic/membership files arrive with no conflict marker — leave them. Then:
