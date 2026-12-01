@@ -1,8 +1,8 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.BUILT_IN_USENET_GROUP_ID
 import com.nuvio.app.features.usenet.BUILT_IN_USENET_GROUP_NAME
-import com.nuvio.app.features.usenet.UsenetRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -32,15 +32,9 @@ class StreamAutoPlaySelectorTest {
                 selectedPlugins = setOf("Some plugin"),
             )
 
-        // Fork: store builds (the default host/iOS test variant) ship with Usenet off, so a Usenet
-        // release is never auto-played there; the upstream expectations hold where Usenet is supported.
-        if (!UsenetRepository.isSupported) {
-            assertNull(select(setOf(BUILT_IN_USENET_GROUP_NAME)), "store build never auto-plays Usenet")
-            assertEquals(addon, select(setOf("AddonA")))
-            return
-        }
-        assertEquals(usenet, select(setOf(BUILT_IN_USENET_GROUP_NAME)))
-        assertEquals(usenet, select(emptySet(), StreamAutoPlaySource.INSTALLED_ADDONS_ONLY))
+        val playableUsenet = usenet.takeIf { UsenetRepository.isSupported }
+        assertEquals(playableUsenet, select(setOf(BUILT_IN_USENET_GROUP_NAME)))
+        assertEquals(playableUsenet ?: addon, select(emptySet(), StreamAutoPlaySource.INSTALLED_ADDONS_ONLY))
         assertEquals(addon, select(setOf("AddonA")))
     }
 
