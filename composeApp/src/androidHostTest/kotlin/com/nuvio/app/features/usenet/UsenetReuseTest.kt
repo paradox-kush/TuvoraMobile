@@ -2,6 +2,7 @@ package com.nuvio.app.features.usenet
 
 import android.app.Application
 import android.content.Context
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamLinkCacheStorage
 import org.junit.Before
@@ -43,6 +44,12 @@ class UsenetReuseTest {
             releaseTitle = "Show.S01E02.1080p.WEB-DL-GRP",
             publishedAt = 1_700_000_000_000,
         )
+        // Fork: store builds (the default host test variant) never replay a non-own-source cached link
+        // (AddonSourcePolicy.cachedLinkUsable), and built-in Usenet counts as one; full builds keep it.
+        if (!AppFeaturePolicy.addonStreamSourcesEnabled) {
+            assertNull(StreamLinkCacheRepository.getValid(key, ONE_HOUR_MS))
+            return
+        }
         val cached = assertNotNull(StreamLinkCacheRepository.getValid(key, ONE_HOUR_MS))
         assertEquals("", cached.url)
         assertEquals("https://indexer.test/getnzb/1.nzb?r={indexer-key:idx-a}", cached.nzbUrl)

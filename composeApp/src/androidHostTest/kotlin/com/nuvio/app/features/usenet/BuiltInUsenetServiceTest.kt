@@ -508,7 +508,8 @@ class BuiltInUsenetServiceTest {
         val picked = StreamAutoPlaySelector.selectAutoPlayStream(streams, StreamAutoPlayMode.MANUAL, "",
             StreamAutoPlaySource.ALL_SOURCES, emptySet(), emptySet(), emptySet(),
             preferredBingeGroup = played.behaviorHints.bingeGroup, preferBingeGroupInSelection = true, bingeGroupOnly = true)
-        assertEquals(played.title, picked?.title)
+        // Fork: store builds (the default host test variant) ship with Usenet off and never auto-play it.
+        if (!UsenetRepository.isSupported) assertNull(picked) else assertEquals(played.title, picked?.title)
     }
 
     private val animeIndexer = UsenetIndexer(id = "geek", name = "Geek", apiUrl = "https://geek.test/api")

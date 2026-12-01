@@ -99,7 +99,6 @@ class AutoSyncSourcePolicyTest {
             getPreferredLanguage = { "en" },
             platform = object : AutoSyncMpvPlatform {
                 override suspend fun writeSubtitleFile(fileName: String, stalePrefix: String, content: String): String? = null
-                override fun showMessage(text: String) {}
             },
             mayProbeSource = false,
         )
