@@ -14,6 +14,7 @@
 		7397CF462F80FE3A00AC0F84 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6A7B8C9D0E1F2 /* MPVKit */; };
 		7397CF472F80FE3A00AC0F85 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = C0C1C2C3C4C5C6C7C8C9CACB /* PostHog */; };
 		C775C0E7A7F486CE63FEB866 /* SubtitlePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */; };
+		B302A0F2C0DE4D5E6F708193 /* MetricKitStackFlattenerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B302A0F1C0DE4D5E6F708192 /* MetricKitStackFlattenerTests.swift */; };
 		E13BB6F776079BECB1C385AE /* styled.ass in Resources */ = {isa = PBXBuildFile; fileRef = 392AF87E6B301A2EF4CDCAC6 /* styled.ass */; };
 /* End PBXBuildFile section */
 
@@ -52,6 +53,7 @@
 		07921B4E8F8546BEE682C2FE /* Tuvora.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tuvora.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A1B2C3D4E5F60718293A4B5 /* DownloadsWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DownloadsWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SubtitlePlaybackTests.swift; sourceTree = "<group>"; };
+		B302A0F1C0DE4D5E6F708192 /* MetricKitStackFlattenerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MetricKitStackFlattenerTests.swift; sourceTree = "<group>"; };
 		392AF87E6B301A2EF4CDCAC6 /* styled.ass */ = {isa = PBXFileReference; includeInIndex = 1; path = styled.ass; sourceTree = "<group>"; };
 		75DECEA6A716ACCF256DD05C /* SubtitleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SubtitleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		85E7C6938899908633B6C313 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
@@ -182,6 +184,7 @@
 			isa = PBXGroup;
 			children = (
 				1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */,
+				B302A0F1C0DE4D5E6F708192 /* MetricKitStackFlattenerTests.swift */,
 			);
 			name = iosAppTests;
 			path = iosAppTests;
@@ -401,7 +404,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C775C0E7A7F486CE63FEB866 /* SubtitlePlaybackTests.swift in Sources */,
+				B302A0F2C0DE4D5E6F708193 /* MetricKitStackFlattenerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -561,7 +564,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nuvio.app/Nuvio";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tuvora.app/Tuvora";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -744,7 +747,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nuvio.app/Nuvio";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tuvora.app/Tuvora";
 			};
 			name = Debug;
 		};

@@ -1,5 +1,5 @@
 import XCTest
-@testable import Nuvio
+@testable import Tuvora
 
 final class MetricKitStackFlattenerTests: XCTestCase {
     private func frame(
@@ -30,13 +30,13 @@ final class MetricKitStackFlattenerTests: XCTestCase {
 
     func testWalksHottestSubFrameAndReportsInnermostFirst() {
         let cold = frame("Cold", "C", offset: 9, samples: 1)
-        let leaf = frame("Leaf", "L", offset: 3, samples: 7)
-        let hot = frame("Hot", "H", offset: 2, samples: 7, sub: [leaf])
-        let root = frame("Root", "R", offset: 1, samples: 8, sub: [cold, hot])
+        let leaf = frame("Leaf", "A1", offset: 3, samples: 7)
+        let hot = frame("Hot", "B2", offset: 2, samples: 7, sub: [leaf])
+        let root = frame("Root", "C3", offset: 1, samples: 8, sub: [cold, hot])
         let stack: [String: Any] = ["threadAttributed": true, "callStackRootFrames": [root]]
         let out = MetricKitStackFlattener.flatten(tree: tree([stack]))
         XCTAssertEqual(out.frames, "0+3;1+2;2+1")
-        XCTAssertEqual(out.binaries, "0:Leaf:L,1:Hot:H,2:Root:R")
+        XCTAssertEqual(out.binaries, "0:Leaf:A1,1:Hot:B2,2:Root:C3")
         XCTAssertEqual(out.frameCount, 3)
         XCTAssertFalse(out.parseError)
     }
@@ -52,11 +52,11 @@ final class MetricKitStackFlattenerTests: XCTestCase {
     }
 
     func testBinaryTableDedupesAndNeverIncludesAddress() {
-        let inner = frame("Tuvora", "U", offset: 5)
-        let mid = frame("UIKit", "K", offset: 6, sub: [inner])
-        let root = frame("Tuvora", "U", offset: 7, sub: [mid])
+        let inner = frame("Tuvora", "D4", offset: 5)
+        let mid = frame("UIKit", "E5", offset: 6, sub: [inner])
+        let root = frame("Tuvora", "D4", offset: 7, sub: [mid])
         let out = MetricKitStackFlattener.flatten(tree: tree([["callStackRootFrames": [root]]]))
-        XCTAssertEqual(out.binaries, "0:Tuvora:U,1:UIKit:K")
+        XCTAssertEqual(out.binaries, "0:Tuvora:D4,1:UIKit:E5")
         XCTAssertEqual(out.frames, "0+5;1+6;0+7")
         XCTAssertFalse((out.frames + out.binaries).contains("4000000000"))
     }

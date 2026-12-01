@@ -22,9 +22,6 @@ import UIKit
 @available(iOS 14.0, *)
 final class MetricKitReliabilityReporter: NSObject, MXMetricManagerSubscriber {
     static let maxStackEventsPerDelivery = 5
-
-@available(iOS 14.0, *)
-final class MetricKitReliabilityReporter: NSObject, MXMetricManagerSubscriber {
     static let shared = MetricKitReliabilityReporter()
 
     private let stateLock = NSLock()
