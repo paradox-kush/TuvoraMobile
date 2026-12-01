@@ -351,7 +351,11 @@ class SyncManagerTest {
         // rather than sending its own doomed RPC. Settings and credentials run before addons since
         // WP4 (upstream ordering), so they precede the refusal.
         assertEquals(listOf("settings", "credentials", "addons"), events)
-        assertEquals(ProfileSyncStep.entries.toSet(), result.failedSteps)
+        // The prerequisites completed before the refusal, so every other step is reported failed.
+        assertEquals(
+            ProfileSyncStep.entries.toSet() - setOf(ProfileSyncStep.ProfileSettings, ProfileSyncStep.ProviderCredentials),
+            result.failedSteps,
+        )
     }
 
     @Test
