@@ -977,7 +977,8 @@ private struct TrackPanel: View {
                                 session.selectSubtitle(trackId: -1); reload()
                             }
                             ForEach(tracks, id: \.id) { t in
-                                PanelRow(title: t.label.isEmpty ? t.language : t.label, detail: t.language, checked: addonId == nil && t.selected) {
+                                PanelRow(title: t.label.isEmpty ? t.language : t.label, detail: t.language, badge: t.formatBadge,
+                                         checked: addonId == nil && t.selected) {
                                     session.selectSubtitle(trackId: t.id); reload()
                                 }
                             }
@@ -990,6 +991,7 @@ private struct TrackPanel: View {
                                 // The add-on's own label (Stremio `label`) wins, as on phone and Desktop.
                                 PanelRow(title: sub.title.flatMap { $0.isEmpty ? nil : $0 } ?? (sub.display.isEmpty ? sub.language : sub.display),
                                          detail: [sub.language, sub.addonName].compactMap { $0 }.joined(separator: " · "),
+                                         badge: TvAssSubtitleStylePolicy.shared.addonBadgeLabel(subtitle: sub),
                                          checked: sub.id == addonId) {
                                     session.selectAddonSubtitle(subtitle: sub); reload()
                                 }
@@ -1058,6 +1060,8 @@ private struct PanelTab: View {
 private struct PanelRow: View {
     let title: String
     var detail: String? = nil
+    /// Upstream's subtitle format badge ("ASS", "PGS"…), a chip after the name (SubtitleFormatChip).
+    var badge: String? = nil
     let checked: Bool
     let action: () -> Void
     @Environment(\.nuvio) private var colors
@@ -1069,7 +1073,10 @@ private struct PanelRow: View {
                 Image("md_check_circle").renderingMode(.template).resizable().frame(width: dp(18), height: dp(18))
                     .foregroundStyle(checked ? colors.secondary : .clear)
                 VStack(alignment: .leading, spacing: dp(2)) {
-                    Text(ui: title).font(NuvioType.bodyLarge).foregroundStyle(focused ? Color.black : colors.textPrimary).lineLimit(1)
+                    HStack(spacing: dp(8)) {
+                        Text(ui: title).font(NuvioType.bodyLarge).foregroundStyle(focused ? Color.black : colors.textPrimary).lineLimit(1)
+                        if let badge, !badge.isEmpty { FormatBadgeChip(label: badge, focused: focused) }
+                    }
                     if let detail, !detail.isEmpty, detail != title {
                         Text(ui: detail).font(NuvioType.bodySmall).foregroundStyle(focused ? Color.black.opacity(0.7) : colors.textSecondary)
                     }
@@ -1084,6 +1091,22 @@ private struct PanelRow: View {
     }
 }
 
+
+/// Upstream SubtitleFormatChip: a small outlined capsule with the format ("ASS"). A format name, so not localized.
+private struct FormatBadgeChip: View {
+    let label: String
+    let focused: Bool
+    @Environment(\.nuvio) private var colors
+
+    var body: some View {
+        Text(verbatim: label)
+            .font(NuvioType.labelMedium)
+            .foregroundStyle(focused ? Color.black.opacity(0.75) : colors.textSecondary)
+            .padding(.horizontal, dp(6)).padding(.vertical, dp(1))
+            .overlay(Capsule().stroke(focused ? Color.black.opacity(0.5) : colors.textTertiary, lineWidth: 1))
+            .fixedSize()
+    }
+}
 
 /// NuvioTV NextEpisodeOverlay: a card bottom-right near the end of an episode. Selecting it opens the
 /// next episode's sources.
@@ -1509,6 +1532,18 @@ private struct SubtitleStyleSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let style {
+                if style.assStyle {
+                    // Upstream's separate ASS/SSA style: these settings apply to ASS subtitles only.
+                    Text("Editing the ASS/SSA subtitle style. Other subtitles keep their own style.")
+                        .font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: dp(8)) {
+                        Text("Customize ASS/SSA styling").font(NuvioType.bodyLarge).foregroundStyle(colors.textPrimary)
+                        Spacer()
+                        DelayButton(title: L(style.customizeAss ? "On" : "Off")) { apply(session.toggleCustomizeAss()) }
+                    }
+                    .focusSection()
+                }
                 stepper("Font Size", value: "\(style.fontSizeSp)") { apply(session.subtitleSizeStep(up: $0)) }
                 stepper("Bottom Offset", value: "\(style.bottomOffset)") { apply(session.subtitleOffsetStep(up: $0)) }
                 swatches("Text Color", colors: style.textColors.map { $0.int64Value }, selected: Int(style.textColorIndex)) {

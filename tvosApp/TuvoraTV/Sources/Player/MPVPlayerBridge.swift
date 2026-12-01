@@ -188,9 +188,12 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
         guard let t = playerVC?.subtitleTracks, Int(at) < t.count else { return false }
         return t[Int(at)].selected
     }
-    // Upstream subtitle format badge (2026-12-01 sync). Apple TV's track list does not carry the codec yet,
-    // so no badge is shown (named gap; the iPhone bridge reads it from its property shadow).
-    func getSubtitleTrackCodec(at: Int32) -> String { "" }
+    // Upstream subtitle format badge (2026-12-01 sync): the codec from the cached track list (refreshTracks),
+    // never a fresh mpv read; TvAssSubtitleStylePolicy turns it into the badge and the ASS style choice.
+    func getSubtitleTrackCodec(at: Int32) -> String {
+        guard let t = playerVC?.subtitleTracks, Int(at) < t.count else { return "" }
+        return t[Int(at)].codec
+    }
 
     func selectAudioTrack(trackId: Int32) { playerVC?.selectAudio(Int(trackId)) }
     func applyAudioLanguagePreferences(languages: [String]) {
@@ -216,8 +219,8 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
         subPos: Int32,
         stripSdh: Bool,
         styledOverlay: Bool,
-        // Upstream ASS/SSA styling (2026-12-01 sync). Apple TV keeps mpv's own ASS rendering
-        // (sub-ass-override=no) and has no ASS style settings: named gap, accepted and ignored.
+        // Upstream ASS/SSA styling (2026-12-01 sync): sub-ass-override / sub-scale, decided per playing
+        // track in MPVPlayerViewController.updateStyledSubtitle (as the iPhone bridge does).
         customizeAss: Bool,
         assScale: Double
     ) {
@@ -229,7 +232,9 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
             bold: bold,
             fontSize: fontSize,
             subPos: Int(subPos),
-            stripSdh: stripSdh
+            stripSdh: stripSdh,
+            customizeAss: customizeAss,
+            assScale: assScale
         )
     }
 
@@ -310,6 +315,8 @@ struct TrackInfo {
     let type: String
     let title: String
     let lang: String
+    /// mpv's codec name ("ass", "subrip", "hdmv_pgs_subtitle"…): the subtitle format badge and ASS styling read it.
+    let codec: String
     let selected: Bool
 }
 
@@ -811,6 +818,8 @@ final class MPVPlayerViewController: UIViewController {
         checkError(mpv_set_option_string(mpv, "video-rotate", "no"))
         checkError(mpv_set_option_string(mpv, "subs-match-os-language", "yes"))
         checkError(mpv_set_option_string(mpv, "subs-fallback", "yes"))
+        // mpv's default is "scale"; ASS styling is decided per track in updateStyledSubtitle (as on iPhone).
+        checkError(mpv_set_option_string(mpv, "sub-ass-override", "no"))
         configureBundledSubtitleFont()
         checkError(mpv_set_option_string(mpv, "keep-open", "yes"))
         // keep-open parks the core on the last frame at EOF, which is right for a file and wrong
@@ -1226,11 +1235,14 @@ final class MPVPlayerViewController: UIViewController {
         bold: Bool,
         fontSize: Float,
         subPos: Int,
-        stripSdh: Bool
+        stripSdh: Bool,
+        customizeAss: Bool,
+        assScale: Double
     ) {
         guard mpv != nil else { return }
         onMpvQueue { [self] ctx in
-            checkError(mpv_set_property_string(ctx, "sub-ass-override", "no"))
+            // sub-ass-override / sub-scale / sub-pos / ASS bold are owned by updateStyledSubtitle()
+            // (upstream ASS styling, cached per value), so they are not written here.
             checkError(mpv_set_property_string(ctx, "sub-color", textColor))
             checkError(mpv_set_property_string(ctx, "sub-back-color", backgroundColor))
             checkError(mpv_set_property_string(ctx, "sub-outline-color", outlineColor))
@@ -1243,10 +1255,69 @@ final class MPVPlayerViewController: UIViewController {
             var size = Double(fontSize)
             checkError(mpv_set_property(ctx, "sub-font-size", MPV_FORMAT_DOUBLE, &size))
 
-            var position = Int64(subPos)
-            checkError(mpv_set_property(ctx, "sub-pos", MPV_FORMAT_INT64, &position))
             checkError(mpv_set_property_string(ctx, "sub-filter-sdh", stripSdh ? "yes" : "no"))
             checkError(mpv_set_property_string(ctx, "sub-filter-sdh-harder", stripSdh ? "yes" : "no"))
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.currentCustomizeAss = customizeAss
+                self.currentAssScale = assScale
+                self.currentSubtitleBold = bold
+                self.currentSubtitlePos = subPos
+                self.updateStyledSubtitle()
+            }
+        }
+    }
+
+    // Upstream ASS styling state (Main only). current* = what Kotlin asked for; applied* = what mpv was given.
+    private var currentCustomizeAss = false
+    private var currentAssScale = 1.0
+    private var currentSubtitleBold = false
+    private var currentSubtitlePos = 100
+    private var appliedAssOverride: String?
+    private var appliedAssScale = 1.0
+    private var appliedAssBold: Bool?
+    private var appliedSubPos: Int?
+
+    /// Upstream ASS/SSA styling (the iPhone bridge's updateStyledSubtitle, minus the styled text overlay Apple
+    /// TV does not use). Runs on Main and reads only the cached track list — never mpv; every write is
+    /// queued (setStringProperty / command / onMpvQueue).
+    private func updateStyledSubtitle() {
+        guard mpv != nil else { return }
+        let codec = subtitleTracks.first(where: { $0.selected })?.codec ?? ""
+        let assOverride = SubtitleRendering.shared.assOverride(
+            codec: codec,
+            customizeAss: currentCustomizeAss,
+            assScale: currentAssScale
+        )
+        if appliedAssOverride != assOverride {
+            setStringProperty("sub-ass-override", assOverride)
+            appliedAssOverride = assOverride
+        }
+        let scale = assOverride == "scale" ? currentAssScale : 1.0
+        if appliedAssScale != scale {
+            onMpvQueue { [self] ctx in
+                var value = scale
+                checkError(mpv_set_property(ctx, "sub-scale", MPV_FORMAT_DOUBLE, &value))
+            }
+            appliedAssScale = scale
+        }
+        // A scaled ASS file keeps its own positions; the bottom offset applies to everything else.
+        let targetSubPos = assOverride == "scale" ? 100 : currentSubtitlePos
+        if appliedSubPos != targetSubPos {
+            onMpvQueue { [self] ctx in
+                var position = Int64(targetSubPos)
+                checkError(mpv_set_property(ctx, "sub-pos", MPV_FORMAT_INT64, &position))
+            }
+            appliedSubPos = targetSubPos
+        }
+        let assBold: Bool? = assOverride == "force" ? currentSubtitleBold : nil
+        if appliedAssBold != assBold {
+            if let assBold {
+                command("change-list", args: ["sub-ass-style-overrides", "set", assBold ? "Bold=1" : "Bold=0"])
+            } else {
+                command("change-list", args: ["sub-ass-style-overrides", "clr", ""])
+            }
+            appliedAssBold = assBold
         }
     }
 
@@ -1401,6 +1472,7 @@ final class MPVPlayerViewController: UIViewController {
     func updateState() {
         refreshPlaybackState()
         refreshTracks()
+        updateStyledSubtitle()
     }
 
     private func refreshTracks() {
@@ -1433,10 +1505,10 @@ final class MPVPlayerViewController: UIViewController {
             )
 
             if type == "audio" {
-                audio.append(TrackInfo(index: audioIdx, id: id, type: type, title: displayTitle, lang: lang, selected: selected))
+                audio.append(TrackInfo(index: audioIdx, id: id, type: type, title: displayTitle, lang: lang, codec: codec, selected: selected))
                 audioIdx += 1
             } else if type == "sub" {
-                subs.append(TrackInfo(index: subIdx, id: id, type: type, title: displayTitle, lang: lang, selected: selected))
+                subs.append(TrackInfo(index: subIdx, id: id, type: type, title: displayTitle, lang: lang, codec: codec, selected: selected))
                 subIdx += 1
             }
         }
@@ -1558,7 +1630,8 @@ final class MPVPlayerViewController: UIViewController {
         let base = ifNotBlank(title)
             ?? localizedLanguageName(lang)
             ?? (type == "sub" ? "Subtitle \(index + 1)" : "Track \(index + 1)")
-        let codecName = codecDisplayName(codec) ?? codecDisplayName(decoderDescription)
+        // Upstream (2026-12-01): a subtitle's format is a badge beside its name (TvTrack.formatBadge), not "(SSA)".
+        let codecName = type == "sub" ? nil : (codecDisplayName(codec) ?? codecDisplayName(decoderDescription))
         let channelName = type == "audio" ? channelLayoutName(channels: channels, channelCount: channelCount) : nil
         let details = [channelName, codecName]
             .compactMap { $0 }

@@ -93,6 +93,14 @@ val tvosExcludedCommon = listOf(
     // 2026-12-01 sync: upstream's audio subtitle sync mpv fallback implements AutoSyncMpvAudioFallback (declared
     // in AutoSyncMpvCoordinator.kt, excluded above) and marks AutoSyncSyncedSubtitle (Compose-side). Same Apple TV
     // gap as AutoSync; the pure audio-sync core (features/audiosync/**) still compiles here.
+    // Checked 2026-12-01 (feat/tvos-subtitle-parity), not just inherited: besides AutoSync, the native half
+    // cannot link on tvOS today. sherpa-onnx's Package.swift (v1.13.8, pinned by iosApp) declares only
+    // .iOS/.macOS, and its onnxruntime.xcframework ships no tvOS slice (Swift Package Index tvOS builds fail
+    // with "no library for this platform"). The 73 MB speech model could only live in purgeable Caches or
+    // On-Demand Resources (tvOS: 500 KB persistent local storage, all else purgeable — Apple TV programming
+    // guide, "Local Storage for Your App Is Limited"). Unblock: a tvOS build of onnxruntime + sherpa-onnx,
+    // the AutoSync runtime ported to TvPlayerSession, and the model in Caches with re-download. No Apple TV
+    // UI offers audio sync until then.
     "com/nuvio/app/features/audiosync/MpvSpotAudioSyncFallback.kt",
     // Back for an in-screen mode (the phone hub search): Android Back / iPhone swipe. Apple TV closes its
     // search sheet with the Menu button in SwiftUI (IptvHubScreen onExitCommand / .sheet).

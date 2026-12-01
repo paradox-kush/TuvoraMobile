@@ -2,8 +2,18 @@ package com.tuvora.tvos.player
 
 import com.nuvio.app.features.player.normalizeLanguageCode
 
-/** One audio or subtitle track as the player overlay lists it. */
-data class TvTrack(val id: Int, val label: String, val language: String, val selected: Boolean)
+/**
+ * One audio or subtitle track as the player overlay lists it. [formatBadge] is upstream's subtitle format
+ * badge ("ASS", "PGS", "VobSub", "DVB"; [TvAssSubtitleStylePolicy.badgeLabel]), drawn as a chip beside the
+ * name instead of the codec in brackets. Null for audio and plain text subtitles.
+ */
+data class TvTrack(
+    val id: Int,
+    val label: String,
+    val language: String,
+    val selected: Boolean,
+    val formatBadge: String? = null,
+)
 
 /**
  * Which subtitle track to turn on for the viewer's preferred languages (targets resolved by the shared
@@ -24,11 +34,13 @@ object TvTrackLanguagePolicy {
     /**
      * P3 (W2 device pass, Apple TV parity): an embedded CEA-608/708 caption track arrives named after
      * its codec ("Subtitle 1 (eia_608)") with no language; it is listed as "Closed captions" (the
-     * shared ClosedCaptionTracks rule). A caption track with a real language keeps it.
+     * shared ClosedCaptionTracks rule). A caption track with a real language keeps it. The codec is a
+     * hint too: since the format badge replaced the codec in the label, an untitled caption track is
+     * known by its codec alone.
      */
-    fun subtitleTrack(id: Int, label: String, language: String, selected: Boolean): TvTrack {
-        if (!com.nuvio.app.features.player.ClosedCaptionTracks.isClosedCaption(label, language)) {
-            return TvTrack(id, label, language, selected)
+    fun subtitleTrack(id: Int, label: String, language: String, selected: Boolean, codec: String = ""): TvTrack {
+        if (!com.nuvio.app.features.player.ClosedCaptionTracks.isClosedCaption(label, language, codec)) {
+            return TvTrack(id, label, language, selected, TvAssSubtitleStylePolicy.badgeLabel(codec))
         }
         val realLanguage = language.takeUnless { com.nuvio.app.features.player.ClosedCaptionTracks.isClosedCaption(it) }.orEmpty()
         return TvTrack(id, CLOSED_CAPTIONS, realLanguage, selected)
