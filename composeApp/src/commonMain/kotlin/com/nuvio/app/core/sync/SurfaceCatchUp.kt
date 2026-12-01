@@ -68,7 +68,7 @@ internal object SurfaceCatchUp {
     /** Pull whatever advanced since this device last pulled it. Returns the surfaces pulled. */
     suspend fun run(profileId: Int, reason: String): List<String> = mutex.withLock {
         val userId = AuthRepository.state.value.userId ?: return@withLock emptyList()
-        val server = fetch(profileId) ?: error("Surface versions unavailable; catch-up was not completed")
+        val server = fetch(profileId) ?: throw SurfaceVersionsUnavailableException()
         val seen = loadSeen(userId)
         val plan = SurfaceCatchUpPolicy.plan(seen, server, SyncManager.pullableSurfaces())
         if (plan.isEmpty()) return@withLock emptyList()
@@ -88,3 +88,7 @@ internal object SurfaceCatchUp {
         saveSeen(userId, SurfaceCatchUpPolicy.advance(loadSeen(userId), versionsBefore))
     }
 }
+
+/** The version vector could not be read (no `sync_get_surface_versions` on this backend, or the call failed). */
+internal class SurfaceVersionsUnavailableException :
+    IllegalStateException("Surface versions unavailable; catch-up was not completed")

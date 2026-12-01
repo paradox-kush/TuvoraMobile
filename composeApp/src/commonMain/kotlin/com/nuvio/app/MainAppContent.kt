@@ -678,7 +678,7 @@ internal fun MainAppContent(
                     ?: ProfileRepository.activeProfileId
                 val authenticatedState = authState as? AuthState.Authenticated
                 if (authenticatedState != null && !authenticatedState.isAnonymous) {
-                    SyncManager.requestForegroundPull(profileId = profileId)
+                    SyncManager.requestReconnectPull(profileId = profileId)
                     watchSourceReconnectPending = false
                 } else {
                     val result = WatchProgressSourceCoordinator.refreshActiveSource(

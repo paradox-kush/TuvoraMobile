@@ -84,7 +84,7 @@ fun DeviceSourcesHost(ownsAppRuntime: Boolean) {
                 servers.connections.map { source("media_server","${it.providerId}|${it.remoteServerId}|${it.remoteUserId}",it.name,it.enabled) } + iptv.map { source("iptv",it.sourceRef,it.name,it.accountEnabled) })
         }
     }
-    if (visible) DeviceSourceSettings(engine,profile, onSetupComplete = { com.nuvio.app.core.sync.SyncManager.pullAllForProfile(profile) }) { visible = false; DeviceSources.showSettings.value = false }
+    if (visible) DeviceSourceSettings(engine,profile, onSetupComplete = { com.nuvio.app.core.sync.SyncManager.syncNow(profile) }) { visible = false; DeviceSources.showSettings.value = false }
 }
 
 @Composable

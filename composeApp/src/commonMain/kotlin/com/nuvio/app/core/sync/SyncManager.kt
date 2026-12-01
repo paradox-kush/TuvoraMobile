@@ -33,12 +33,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+// Cadence (activity vs full, intervals, fork layers) lives in SyncCadencePolicy; this file executes it.
 private const val FOREGROUND_PULL_DELAY_MS = 2500L
-private const val FOREGROUND_PULL_MIN_INTERVAL_MS = 30 * 60_000L
-private const val PERIODIC_NUVIO_SYNC_PULL_INTERVAL_MS = 240_000L
+/** An overdue tick waits past the foreground pull, so on resume it finds that pull recent and skips. */
+private const val PERIODIC_OVERDUE_DELAY_MS = 10_000L
 
 internal enum class ProfileSyncStep {
     Addons,
@@ -62,6 +62,11 @@ internal data class ProfileSyncOperations(
     val pullCollections: suspend (Int) -> Unit,
     val pullHomeCatalogSettings: suspend (Int) -> Unit,
     val syncMediaServers: suspend (Int) -> Unit = {},
+)
+
+internal data class ProfileActivitySyncOperations(
+    val pullLibrary: suspend (Int) -> Unit,
+    val pullWatchActivity: suspend (Int) -> Unit,
 )
 
 internal data class ProfileSyncResult(
@@ -171,13 +176,12 @@ internal suspend fun runOrderedProfileSync(
         }
     }
 
+    runStep(ProfileSyncStep.ProfileSettings, operations.pullProfileSettings)
+    runStep(ProfileSyncStep.ProviderCredentials, operations.syncProviderCredentials)
     runStep(ProfileSyncStep.Addons, operations.pullAddons)
     if (pluginsEnabled) {
         runStep(ProfileSyncStep.Plugins, operations.pullPlugins)
     }
-
-    runStep(ProfileSyncStep.ProfileSettings, operations.pullProfileSettings)
-    runStep(ProfileSyncStep.ProviderCredentials, operations.syncProviderCredentials)
 
     coroutineScope {
         launch {
@@ -202,20 +206,83 @@ internal suspend fun runOrderedProfileSync(
     )
 }
 
+/**
+ * Upstream's activity pull (eb8fce23b): only the domains that change minute to minute — the library and
+ * watch progress/watched — and only the ones asked for. Fork: an auth refusal is reported like the ordered
+ * sync's, so it earns the longest retry hold.
+ */
+internal suspend fun runActivityProfileSync(
+    profileId: Int,
+    pullLibrary: Boolean = true,
+    pullWatchActivity: Boolean = true,
+    operations: ProfileActivitySyncOperations,
+    onFailure: (ProfileSyncStep, Throwable) -> Unit = { _, _ -> },
+): ProfileSyncResult {
+    val failureLock = SynchronizedObject()
+    val failedSteps = mutableSetOf<ProfileSyncStep>()
+    var authRefused = false
+
+    suspend fun runStep(
+        step: ProfileSyncStep,
+        operation: suspend (Int) -> Unit,
+    ) {
+        try {
+            operation(profileId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            synchronized(failureLock) {
+                failedSteps += step
+                if (error.isSyncAuthRefusal()) authRefused = true
+            }
+            onFailure(step, error)
+        }
+    }
+
+    coroutineScope {
+        if (pullLibrary) {
+            launch {
+                runStep(ProfileSyncStep.Library, operations.pullLibrary)
+            }
+        }
+        if (pullWatchActivity) {
+            launch {
+                runStep(ProfileSyncStep.ActiveWatchSource, operations.pullWatchActivity)
+            }
+        }
+    }
+    return ProfileSyncResult(
+        failedSteps = synchronized(failureLock) { failedSteps.toSet() },
+        authRefused = synchronized(failureLock) { authRefused },
+    )
+}
+
 internal enum class ProfileSyncRequestResult {
     Started,
     Coalesced,
     Replaced,
 }
 
+internal enum class ProfileSyncRequestKind {
+    Activity,
+    Full,
+}
+
+/**
+ * One account sync in flight at a time (upstream). Same profile: a full request replaces an in-flight
+ * activity pull (it covers it), an activity request coalesces into whatever is running. Another profile
+ * replaces the stale request.
+ */
 internal class ProfileSyncRequestGate {
     private val lock = SynchronizedObject()
     private var activeProfileId: Int? = null
+    private var activeKind: ProfileSyncRequestKind? = null
     private var activeJob: Job? = null
 
     fun launch(
         scope: CoroutineScope,
         profileId: Int,
+        kind: ProfileSyncRequestKind = ProfileSyncRequestKind.Full,
         block: suspend () -> Unit,
     ): ProfileSyncRequestResult {
         lateinit var newJob: Job
@@ -223,7 +290,10 @@ internal class ProfileSyncRequestGate {
         val result = synchronized(lock) {
             val active = activeJob?.takeUnless(Job::isCompleted)
             if (active != null && activeProfileId == profileId) {
-                return ProfileSyncRequestResult.Coalesced
+                val activeRequestKind = activeKind
+                if (activeRequestKind == ProfileSyncRequestKind.Full || kind == ProfileSyncRequestKind.Activity) {
+                    return ProfileSyncRequestResult.Coalesced
+                }
             }
 
             previousJob = active
@@ -237,12 +307,14 @@ internal class ProfileSyncRequestGate {
                 block()
             }
             activeProfileId = profileId
+            activeKind = kind
             activeJob = newJob
             newJob.invokeOnCompletion {
                 synchronized(lock) {
                     if (activeJob === newJob) {
                         activeJob = null
                         activeProfileId = null
+                        activeKind = null
                     }
                 }
             }
@@ -259,6 +331,7 @@ internal class ProfileSyncRequestGate {
             activeJob.also {
                 activeJob = null
                 activeProfileId = null
+                activeKind = null
             }
         }
         job?.cancel()
@@ -267,16 +340,25 @@ internal class ProfileSyncRequestGate {
 
 object SyncManager {
     private val log = Logger.withTag("SyncManager")
-    private val fullSyncRequestGate = ProfileSyncRequestGate()
+    private val syncRequestGate = ProfileSyncRequestGate()
     private val accountScopeLock = SynchronizedObject()
     private var accountScopeJob: Job = SupervisorJob()
     private var accountScope = CoroutineScope(accountScopeJob + Dispatchers.Default)
     private val pullStateLock = SynchronizedObject()
     private var foregroundPullJob: Job? = null
     private var foregroundPullProfileId: Int? = null
-    private var periodicNuvioSyncPullJob: Job? = null
-    private var periodicNuvioSyncProfileId: Int? = null
-    private var pullFreshness = ProfilePullFreshness()
+    private var activityPullFreshness = ProfilePullFreshness()
+    private var fullPullFreshness = ProfilePullFreshness()
+    private var appVisible = false
+    /** When the app last went to the background (wall clock, so sleep counts as away); null = unknown. */
+    private var backgroundedAtEpochMs: Long? = null
+    private val periodicLoop = PeriodicSyncLoop(
+        intervalMs = SyncCadencePolicy.PERIODIC_INTERVAL_MS,
+        overdueDelayMs = PERIODIC_OVERDUE_DELAY_MS,
+        nowMs = EpisodeReleaseDatePlatform::nowEpochMs,
+    ) { profileId ->
+        periodicTick(profileId)
+    }
 
     private val profileSyncOperations = ProfileSyncOperations(
         pullAddons = { profileId -> AddonRepository.pullFromServer(profileId) },
@@ -296,13 +378,31 @@ object SyncManager {
         syncMediaServers = { profileId -> MediaServerSync.syncFromRemote(profileId) },
     )
 
+    // Upstream: the activity pull uses delta (force = false), never the full watch snapshot.
+    private val profileActivitySyncOperations = ProfileActivitySyncOperations(
+        pullLibrary = { profileId -> LibraryRepository.pullFromServer(profileId) },
+        pullWatchActivity = { profileId ->
+            val result = WatchProgressSourceCoordinator.refreshActiveSource(profileId = profileId, force = false)
+            check(result.succeeded) {
+                "Active watch source refresh was incomplete: " +
+                    "progress=${result.progressRefreshed} watched=${result.watchedHistoryRefreshed}"
+            }
+        },
+    )
+
+    /** Profile entered (launch, sign-in, switch): the routine full pull, deduped for 10 s (upstream). */
     fun pullAllForProfile(profileId: Int) {
-        startFullProfilePull(profileId = profileId, reason = "requested")
+        execute(profileId, decide(SyncTrigger.ProfileEntered, profileId), reason = "requested")
+    }
+
+    /** A user action ("Sync now", a device-setup change): full pull, ignoring dedupe and backoff. */
+    fun syncNow(profileId: Int) {
+        execute(profileId, decide(SyncTrigger.Explicit, profileId), reason = "explicit")
     }
 
     internal fun cancelAccountSync() {
         SyncDeviceReporter.clearAccountState()
-        fullSyncRequestGate.cancel()
+        syncRequestGate.cancel()
         val previousAccountJob = synchronized(accountScopeLock) {
             accountScopeJob.also {
                 accountScopeJob = SupervisorJob()
@@ -314,7 +414,8 @@ object SyncManager {
             foregroundPullJob.also {
                 foregroundPullJob = null
                 foregroundPullProfileId = null
-                pullFreshness = ProfilePullFreshness()
+                activityPullFreshness = ProfilePullFreshness()
+                fullPullFreshness = ProfilePullFreshness()
             }
         }
         foregroundJob?.cancel()
@@ -325,13 +426,89 @@ object SyncManager {
         accountScope
     }
 
-    fun requestForegroundPull(profileId: Int, force: Boolean = false) {
-        if (!SyncSession.canSync()) return
+    private fun decide(trigger: SyncTrigger, profileId: Int, awayMs: Long? = null): SyncPlan {
+        val sources = if (trigger == SyncTrigger.PeriodicTick) activitySources() else null
+        return synchronized(pullStateLock) {
+            SyncCadencePolicy.decide(
+                SyncCadenceInput(
+                    trigger = trigger,
+                    profileId = profileId,
+                    activeProfileId = ProfileRepository.activeProfileId,
+                    canSync = SyncSession.canSync(),
+                    nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                    activity = activityPullFreshness,
+                    full = fullPullFreshness,
+                    appVisible = appVisible,
+                    foregroundSignal = AppForegroundMonitor.foregroundSignal,
+                    awayMs = awayMs,
+                    libraryIsNuvioSynced = sources?.first ?: true,
+                    watchIsNuvioSynced = sources?.second ?: true,
+                ),
+            )
+        }
+    }
 
-        if (!force && hasRecentFullPull(profileId)) {
+    /** (library is Tuvora-synced, watch progress is Tuvora-synced) for the periodic tick. */
+    private fun activitySources(): Pair<Boolean, Boolean> {
+        val settings = TrackingSettingsRepository.uiState.value
+        val library = effectiveLibrarySourceMode(
+            requestedSource = settings.librarySourceMode,
+            isProviderAuthenticated = TrackingProviderRegistry::isAuthenticated,
+        ) == LibrarySourceMode.LOCAL
+        val watch = effectiveWatchProgressSource(
+            requestedSource = settings.watchProgressSource,
+            isProviderAuthenticated = TrackingProviderRegistry::isAuthenticated,
+        ) == WatchProgressSource.NUVIO_SYNC
+        return library to watch
+    }
+
+    private fun execute(profileId: Int, plan: SyncPlan, reason: String) {
+        when (plan) {
+            is SyncPlan.Skip -> log.d { "Sync skipped profile=$profileId reason=$reason skip=${plan.reason}" }
+            SyncPlan.Full -> startFullProfilePull(profileId = profileId, reason = reason)
+            is SyncPlan.Activity -> startActivityProfilePull(profileId = profileId, reason = reason, plan = plan)
+        }
+    }
+
+    /**
+     * App came to the front (upstream: an activity pull after 2.5 s, at most every 2 min), or, with
+     * [force], an activity pull now that ignores recency and backoff.
+     */
+    fun requestForegroundPull(profileId: Int, force: Boolean = false) {
+        val trigger = if (force) SyncTrigger.ForcedActivity else SyncTrigger.Foreground
+        // Time away is captured now (and carried through the delay): the policy weighs a Desktop
+        // window-focus gain by it.
+        val awayMs = synchronized(pullStateLock) {
+            backgroundedAtEpochMs?.let { EpisodeReleaseDatePlatform.nowEpochMs() - it }
+                .also { backgroundedAtEpochMs = null }
+        }
+        scheduleActivityPull(
+            profileId,
+            trigger,
+            delayMs = if (force) 0L else FOREGROUND_PULL_DELAY_MS,
+            reason = "foreground",
+            awayMs = awayMs,
+        )
+    }
+
+    /** Connectivity came back after a drop: an activity pull + catch-up, not held by a network backoff. */
+    fun requestReconnectPull(profileId: Int) {
+        scheduleActivityPull(profileId, SyncTrigger.NetworkRestored, delayMs = 0L, reason = "reconnect")
+    }
+
+    private fun scheduleActivityPull(
+        profileId: Int,
+        trigger: SyncTrigger,
+        delayMs: Long,
+        reason: String,
+        awayMs: Long? = null,
+    ) {
+        val firstPlan = decide(trigger, profileId, awayMs)
+        if (firstPlan is SyncPlan.Skip) {
+            log.d { "Sync skipped profile=$profileId reason=$reason skip=${firstPlan.reason}" }
             return
         }
-        if (isInRetryBackoff(profileId)) return
+        val force = trigger != SyncTrigger.Foreground
         lateinit var requestJob: Job
         var previousJob: Job? = null
         synchronized(pullStateLock) {
@@ -346,13 +523,9 @@ object SyncManager {
             previousJob = foregroundPullJob
             requestJob = accountScopeSnapshot().launch(start = CoroutineStart.LAZY) {
                 try {
-                    if (!force) {
-                        delay(FOREGROUND_PULL_DELAY_MS)
-                    }
-                    if (!force && hasRecentFullPull(profileId)) return@launch
-                    if (isInRetryBackoff(profileId)) return@launch
-                    if (ProfileRepository.activeProfileId != profileId) return@launch
-                    pullForegroundForProfile(profileId)
+                    if (delayMs > 0) delay(delayMs)
+                    // Re-decided after the delay: a full pull may have landed meanwhile.
+                    execute(profileId, decide(trigger, profileId, awayMs), reason)
                 } finally {
                     synchronized(pullStateLock) {
                         if (foregroundPullJob === requestJob) {
@@ -369,58 +542,36 @@ object SyncManager {
         requestJob.start()
     }
 
-    private fun hasRecentFullPull(profileId: Int): Boolean =
-        synchronized(pullStateLock) {
-            pullFreshness.isRecent(
-                profileId = profileId,
-                nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                minIntervalMs = FOREGROUND_PULL_MIN_INTERVAL_MS,
-            )
-        }
-
-    /**
-     * Whether a cycle that just failed is still cooling off.
-     *
-     * Applies to `force` too. Forcing exists to bypass the 30-minute freshness window, not to
-     * hammer a backend that is currently refusing us — and foreground events force on every resume,
-     * so exempting them would leave the storm intact for anyone switching apps.
-     */
-    private fun isInRetryBackoff(profileId: Int): Boolean =
-        synchronized(pullStateLock) {
-            pullFreshness.isInRetryBackoff(
-                profileId = profileId,
-                nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-            )
-        }
-
-    private suspend fun pullForegroundForProfile(profileId: Int) {
-        log.i { "Foreground sync started profile=$profileId" }
-
-        runCatching { ProfileRepository.pullProfiles() }
-            .onFailure { log.e(it) { "Foreground profiles pull failed" } }
-        val syncResult = runOrderedProfileSync(
+    private fun recordActivity(profileId: Int, result: ProfileSyncResult) = synchronized(pullStateLock) {
+        activityPullFreshness = activityPullFreshness.record(
             profileId = profileId,
-            pluginsEnabled = AppFeaturePolicy.pluginsEnabled,
-            operations = profileSyncOperations,
-            onFailure = { step, error ->
-                log.e(error) { "Foreground profile sync step failed profile=$profileId step=$step" }
-            },
+            nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+            result = result,
         )
-        synchronized(pullStateLock) {
-            pullFreshness = pullFreshness.record(
-                profileId = profileId,
-                nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                result = syncResult,
-            )
-        }
-        if (!syncResult.succeeded) {
-            log.w {
-                "Foreground profile sync incomplete profile=$profileId failedSteps=${syncResult.failedSteps}"
-            }
-        }
-
-        log.i { "Foreground sync completed profile=$profileId" }
     }
+
+    private fun recordFull(profileId: Int, result: ProfileSyncResult) = synchronized(pullStateLock) {
+        val now = EpisodeReleaseDatePlatform.nowEpochMs()
+        fullPullFreshness = fullPullFreshness.record(profileId = profileId, nowEpochMs = now, result = result)
+        // A successful full pull also covers the activity domains (upstream stamps both).
+        if (result.succeeded) {
+            activityPullFreshness = activityPullFreshness.record(profileId = profileId, nowEpochMs = now, result = result)
+        }
+    }
+
+    private suspend fun runCatchUp(profileId: Int, reason: String): CatchUpOutcome =
+        try {
+            SurfaceCatchUp.run(profileId, reason)
+            CatchUpOutcome.Ran
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: SurfaceVersionsUnavailableException) {
+            CatchUpOutcome.VersionsUnavailable
+        } catch (error: Throwable) {
+            // The vector was read; failed surfaces stay unseen and the next catch-up retries them.
+            log.w(error) { "Catch-up incomplete profile=$profileId reason=$reason" }
+            CatchUpOutcome.Ran
+        }
 
     private fun startFullProfilePull(
         profileId: Int,
@@ -432,9 +583,10 @@ object SyncManager {
         // Piggy-backs on the sync we were going to do anyway; it is a no-op after the first call.
         SyncDeviceReporter.reportOnce()
 
-        val result = fullSyncRequestGate.launch(
+        val result = syncRequestGate.launch(
             scope = accountScopeSnapshot(),
             profileId = profileId,
+            kind = ProfileSyncRequestKind.Full,
         ) {
             // Re-checked inside the gate: the session can lapse between request and launch.
             if (!SyncSession.canSync()) return@launch
@@ -456,13 +608,7 @@ object SyncManager {
             } finally {
                 WatchProgressSourceCoordinator.resumeAutomaticTransitions()
             }
-            synchronized(pullStateLock) {
-                pullFreshness = pullFreshness.record(
-                    profileId = profileId,
-                    nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                    result = syncResult,
-                )
-            }
+            recordFull(profileId, syncResult)
             if (!syncResult.succeeded) {
                 log.w {
                     "Full profile sync incomplete profile=$profileId reason=$reason " +
@@ -481,8 +627,6 @@ object SyncManager {
             WatchProgressRepository.pushPendingToServer(profileId)
             WatchedRepository.pushPendingToServer(profileId)
 
-            // Fork surfaces (IPTV accounts + Radar follows) ride alongside the ordered
-            // pipeline — upstream's ProfileSyncOperations doesn't know about them.
             // Fork surfaces register themselves as SyncParticipants (upstream's
             // ProfileSyncOperations doesn't know about them).
             com.nuvio.app.core.contracts.SyncParticipantRegistry.all.forEach { participant ->
@@ -505,67 +649,98 @@ object SyncManager {
         }
     }
 
+    private fun startActivityProfilePull(
+        profileId: Int,
+        reason: String,
+        plan: SyncPlan.Activity,
+    ) {
+        if (!SyncSession.canSync()) return
+        if (ProfileRepository.activeProfileId != profileId) return
+
+        val result = syncRequestGate.launch(
+            scope = accountScopeSnapshot(),
+            profileId = profileId,
+            kind = ProfileSyncRequestKind.Activity,
+        ) {
+            if (!SyncSession.canSync()) return@launch
+            if (ProfileRepository.activeProfileId != profileId) return@launch
+
+            if (plan.catchUp) {
+                // B03: what else advanced while we were away (addons, settings, collections, IPTV...),
+                // one < 1 KB read, pulls only what moved.
+                val outcome = runCatchUp(profileId, reason)
+                val fallback = synchronized(pullStateLock) {
+                    SyncCadencePolicy.fallbackAfterCatchUp(
+                        outcome = outcome,
+                        profileId = profileId,
+                        full = fullPullFreshness,
+                        nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                    )
+                }
+                if (fallback) {
+                    log.i { "Version vector unavailable; full pull instead profile=$profileId reason=$reason" }
+                    // The full request replaces this activity job in the gate (it covers it).
+                    startFullProfilePull(profileId = profileId, reason = "$reason-fallback")
+                    return@launch
+                }
+            }
+
+            log.i {
+                "Activity sync started profile=$profileId reason=$reason " +
+                    "library=${plan.pullLibrary} watch=${plan.pullWatchActivity}"
+            }
+            val syncResult = runActivityProfileSync(
+                profileId = profileId,
+                pullLibrary = plan.pullLibrary,
+                pullWatchActivity = plan.pullWatchActivity,
+                operations = profileActivitySyncOperations,
+                onFailure = { step, error ->
+                    log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
+                },
+            )
+            recordActivity(profileId, syncResult)
+            if (!syncResult.succeeded) {
+                log.w {
+                    "Activity sync incomplete profile=$profileId reason=$reason failedSteps=${syncResult.failedSteps}"
+                }
+            } else if (plan.pullWatchActivity) {
+                // Fork (lost-writes, B79): the replay path for a scrobble whose push failed or was gated.
+                // Free when nothing is dirty; runs after the pull for the same reason as in the full sync.
+                WatchProgressRepository.pushPendingToServer(profileId)
+                WatchedRepository.pushPendingToServer(profileId)
+            }
+            log.i { "Activity sync completed profile=$profileId reason=$reason" }
+        }
+
+        if (result == ProfileSyncRequestResult.Coalesced) {
+            log.d { "Activity sync coalesced profile=$profileId reason=$reason" }
+        }
+    }
+
+    /** App in front: start the one periodic activity loop for [profileId] (idempotent). */
     fun startPeriodicNuvioSyncPull(profileId: Int) {
         // Lifecycle gate, not a session gate: see SyncSession.hasAccount.
         if (!SyncSession.hasAccount()) {
             stopPeriodicNuvioSyncPull()
             return
         }
-        if (periodicNuvioSyncPullJob?.isActive == true && periodicNuvioSyncProfileId == profileId) return
-
-        stopPeriodicNuvioSyncPull()
-        periodicNuvioSyncProfileId = profileId
-        periodicNuvioSyncPullJob = accountScopeSnapshot().launch {
-            while (isActive) {
-                delay(PERIODIC_NUVIO_SYNC_PULL_INTERVAL_MS)
-
-                // Per-tick session gate: skip this round if the token is momentarily gone, and pick
-                // straight back up on the next one once supabase-kt has refreshed.
-                if (!SyncSession.canSync()) {
-                    continue
-                }
-                if (ProfileRepository.activeProfileId != profileId) {
-                    continue
-                }
-
-                TrackingProviderRegistry.ensureLoaded()
-                TrackingSettingsRepository.ensureLoaded()
-
-                val settings = TrackingSettingsRepository.uiState.value
-                val shouldPullLibrary = effectiveLibrarySourceMode(
-                    requestedSource = settings.librarySourceMode,
-                    isProviderAuthenticated = TrackingProviderRegistry::isAuthenticated,
-                ) == LibrarySourceMode.LOCAL
-                val shouldPullWatchProgress = effectiveWatchProgressSource(
-                    requestedSource = settings.watchProgressSource,
-                    isProviderAuthenticated = TrackingProviderRegistry::isAuthenticated,
-                ) == WatchProgressSource.NUVIO_SYNC
-
-                if (!shouldPullLibrary && !shouldPullWatchProgress) {
-                    continue
-                }
-
-                log.i {
-                    "Periodic Nuvio sync pull profile=$profileId " +
-                        "library=$shouldPullLibrary watchProgress=$shouldPullWatchProgress"
-                }
-                if (shouldPullLibrary) {
-                    runCatching { LibraryRepository.pullFromServer(profileId) }
-                        .onFailure { log.e(it) { "Periodic Nuvio library pull failed" } }
-                }
-                if (shouldPullWatchProgress) {
-                    runCatching {
-                        WatchProgressSourceCoordinator.refreshActiveSource(profileId = profileId, force = false)
-                    }.onFailure { log.e(it) { "Periodic Nuvio watch source pull failed" } }
-                }
-            }
-        }
+        synchronized(pullStateLock) { appVisible = true }
+        periodicLoop.start(accountScopeSnapshot(), profileId)
     }
 
+    /** App backgrounded, signed out or disposed: no loop runs, and a racing tick skips. */
     fun stopPeriodicNuvioSyncPull() {
-        periodicNuvioSyncPullJob?.cancel()
-        periodicNuvioSyncPullJob = null
-        periodicNuvioSyncProfileId = null
+        synchronized(pullStateLock) {
+            if (appVisible) backgroundedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs()
+            appVisible = false
+        }
+        periodicLoop.stop()
+    }
+
+    private suspend fun periodicTick(profileId: Int) {
+        TrackingProviderRegistry.ensureLoaded()
+        TrackingSettingsRepository.ensureLoaded()
+        execute(profileId, decide(SyncTrigger.PeriodicTick, profileId), reason = "periodic")
     }
 
     fun requestRealtimeSurfacePull(profileId: Int, surface: String) {

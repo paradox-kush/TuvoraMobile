@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal actual object AppForegroundMonitor {
+    // The OS lifecycle resume: a real return to the app.
+    actual val foregroundSignal: ForegroundSignal = ForegroundSignal.AppResumed
+
     actual fun events(): Flow<AppVisibility> = callbackFlow {
         val lifecycle = ProcessLifecycleOwner.get().lifecycle
         val observer = LifecycleEventObserver { _, event ->
