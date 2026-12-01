@@ -91,6 +91,8 @@ struct iOSApp: App {
             // MetricKit supplies delayed hangs and resource failures that exception
             // autocapture cannot observe. The singleton remains subscribed for app life.
             MetricKitReliabilityReporter.shared.start()
+            // Complements MetricKit with a live main-thread stall breadcrumb (B302); same gate as the reporter.
+            MainThreadStallWatchdog.shared.start()
         }
     }
 
