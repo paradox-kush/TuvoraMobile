@@ -63,4 +63,21 @@ class ProfileGateRoutingTest {
             ),
         )
     }
+
+    @Test
+    fun `an idle gate admits a switch request`() {
+        assertTrue(ProfileGateRouting.admitsSwitchRequest(hasPendingRequest = false, controllerSwitchingTo = null))
+    }
+
+    @Test
+    fun `a parked request or a running switch drops repeated taps`() {
+        assertFalse(
+            ProfileGateRouting.admitsSwitchRequest(hasPendingRequest = true, controllerSwitchingTo = null),
+            "a request already parked for the gate wins",
+        )
+        assertFalse(
+            ProfileGateRouting.admitsSwitchRequest(hasPendingRequest = false, controllerSwitchingTo = 2),
+            "a switch the controller is running wins",
+        )
+    }
 }

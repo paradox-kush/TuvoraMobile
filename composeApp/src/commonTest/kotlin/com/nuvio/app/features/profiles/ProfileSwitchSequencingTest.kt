@@ -1,5 +1,6 @@
 package com.nuvio.app.features.profiles
 
+import com.nuvio.app.ProfileGateRouting
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -114,6 +115,105 @@ class ProfileSwitchSequencingTest {
             listOf("switch", "warm", "pull"),
             laterSteps,
             "the later admitted switch runs all steps in order",
+        )
+    }
+
+    @Test
+    fun `upstream preload runs first under the lock then switch then warm then pull`() = runBlocking {
+        val events = mutableListOf<String>()
+
+        val result = ProfileSwitchController.runSwitch(
+            profileIndex = 5,
+            switchProfile = { events += "switch" },
+            warm = { events += "warm" },
+            pull = { events += "pull" },
+            preload = { events += "preload" },
+        )
+
+        assertEquals(true, result, "a lone switch should perform the switch")
+        assertEquals(
+            listOf("preload", "switch", "warm", "pull"),
+            events,
+            "the preloaded payload must exist before the switch fan-out takes it",
+        )
+    }
+
+    /**
+     * The launch-screen path (AppGate behind upstream's shared LaunchScreen): every picker tap asks
+     * [ProfileGateRouting.admitsSwitchRequest] and an admitted one parks a request that the gate hands
+     * to the controller. Repeated taps while that switch is in flight must not reach the switch again,
+     * and a tap that slips past the gate guard (a native-switcher emission racing the picker) is
+     * refused by the controller's own lock. Net effect: exactly one switch.
+     */
+    @Test
+    fun `repeated launch screen taps reach the controller switch exactly once`() = runBlocking {
+        var preloads = 0
+        var switches = 0
+        var warms = 0
+        var pulls = 0
+        var pendingRequest = false
+        val firstInFlight = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val launched = mutableListOf<kotlinx.coroutines.Job>()
+
+        fun tap(profileIndex: Int) {
+            if (!ProfileGateRouting.admitsSwitchRequest(
+                    hasPendingRequest = pendingRequest,
+                    controllerSwitchingTo = ProfileSwitchController.switchingTo.value,
+                )
+            ) {
+                return
+            }
+            pendingRequest = true
+            launched += launch {
+                try {
+                    ProfileSwitchController.runSwitch(
+                        profileIndex = profileIndex,
+                        preload = {
+                            preloads++
+                            firstInFlight.complete(Unit)
+                            releaseFirst.await()
+                        },
+                        switchProfile = { switches++ },
+                        warm = { warms++ },
+                        pull = { pulls++ },
+                    )
+                } finally {
+                    pendingRequest = false
+                }
+            }
+        }
+
+        tap(3)
+        firstInFlight.await()
+        repeat(5) { tap(3) }
+        repeat(3) { tap(4) }
+        val bypassed = ProfileSwitchController.runSwitch(
+            profileIndex = 4,
+            preload = { preloads++ },
+            switchProfile = { switches++ },
+            warm = { warms++ },
+            pull = { pulls++ },
+        )
+
+        assertEquals(false, bypassed, "a request that skips the gate guard is refused by the controller lock")
+        assertEquals(1, launched.size, "only the first tap is admitted while its switch is in flight")
+
+        releaseFirst.complete(Unit)
+        launched.forEach { it.join() }
+
+        assertEquals(1, preloads, "preload ran once")
+        assertEquals(1, switches, "the controller switch ran exactly once")
+        assertEquals(1, warms, "warm ran once")
+        assertEquals(1, pulls, "pull ran once")
+        assertEquals(null, ProfileSwitchController.switchingTo.value, "switchingTo clears after the switch")
+        assertEquals(
+            true,
+            ProfileGateRouting.admitsSwitchRequest(
+                hasPendingRequest = pendingRequest,
+                controllerSwitchingTo = ProfileSwitchController.switchingTo.value,
+            ),
+            "a tap after the switch finished is admitted again",
         )
     }
 
