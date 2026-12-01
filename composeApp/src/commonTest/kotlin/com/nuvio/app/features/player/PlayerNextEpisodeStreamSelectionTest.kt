@@ -78,8 +78,8 @@ class PlayerNextEpisodeStreamSelectionTest {
         )
     }
 
-    // Fork: the tiered picker only takes a confident continuation while providers are still
-    // answering; the any-fallback tier waits for the delay (or for every provider to answer).
+    // Tuvora (B98): while providers are still answering only the preferred (binge group) pick is
+    // taken; the any-stream fallback waits for the delay (or for every provider to answer).
     @Test
     fun `before the delay an unrelated stream is not taken while providers are still answering`() {
         val unrelated = stream("Fast", "fast", "other")

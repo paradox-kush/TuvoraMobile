@@ -625,11 +625,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         contentType = contentType,
         settings = playerSettingsUiState,
         currentStreamBingeGroup = currentStreamBingeGroup,
-        currentProviderAddonId = activeProviderAddonId,
-        currentLanguageTargets = currentPlaybackLanguageTargets(),
-        contentOriginalLanguage = contentOriginalLanguage(),
-        // Fork: a user-tapped Next skips the 3-2-1 countdown and falls back to the episode
-        // picker when no source auto-resolves.
+        // Tuvora: a user-tapped Next skips the 3-2-1 countdown.
         manualTrigger = !automatic,
         onDownloadedEpisodeSelected = { item, episode ->
             if (isCurrentRequest()) switchToDownloadedEpisode(item, episode)
@@ -667,31 +663,6 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         nextEpisodeAutoPlayJob = job
     }
 }
-
-/**
- * The language(s) the user is currently watching in, most-truthful first: the selected
- * audio track, then whatever the playing stream advertised, then the content's own language.
- */
-internal fun PlayerScreenRuntime.currentPlaybackLanguageTargets(): Set<String> {
-    val selectedTrack = audioTracks.firstOrNull { it.index == selectedAudioIndex }
-        ?: audioTracks.firstOrNull { it.isSelected }
-    resolveAudioTrackLanguageTarget(selectedTrack)?.let { return setOf(it) }
-
-    val advertised = languageCodesInText(
-        listOf(activeStreamTitle, activeStreamSubtitle, activeTorrentFilename)
-            .filterNot { it.isNullOrBlank() }
-            .joinToString(" "),
-    ) - MULTI_LANGUAGE_MARKER
-    if (advertised.isNotEmpty()) return advertised
-
-    return contentOriginalLanguage()?.let(::setOf) ?: emptySet()
-}
-
-internal fun PlayerScreenRuntime.contentOriginalLanguage(): String? =
-    resolveContentLanguage(
-        language = metaUiState.meta?.language,
-        country = metaUiState.meta?.country,
-    ) ?: normalizeLanguageCode(args.contentLanguage)
 
 internal fun PlayerScreenRuntime.openSourcesPanel() {
     val vid = activeVideoId ?: return

@@ -96,12 +96,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     contentType: String?,
     settings: PlayerSettingsUiState,
     currentStreamBingeGroup: String?,
-    currentProviderAddonId: String?,
-    currentLanguageTargets: Set<String>,
-    contentOriginalLanguage: String?,
-    // User-initiated (button/card tap) vs. automatic near-end trigger: manual skips the
-    // countdown and may open the source picker; auto never surfaces a panel uninvited.
-    manualTrigger: Boolean,
+    // Tuvora: a user-tapped Next (player pill or card) skips the 3-2-1 countdown.
+    manualTrigger: Boolean = false,
     onDownloadedEpisodeSelected: (DownloadItem, MetaVideo) -> Unit,
     /** The source auto-play picked, the episode, and the sources tried before the source. */
     onEpisodeStreamSelected: (StreamItem, MetaVideo, PlayerSourceFallbackTried) -> Unit,
@@ -135,15 +131,44 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     onCountdownChanged(null)
 
     val type = contentType ?: parentMetaType
-    // Users who configured an explicit auto-play mode keep their scoping/regex and its
-    // pick-anything fallback; everyone else gets the tiered same-provider/same-language flow
-    // that ends in the manual picker.
-    val usesConfiguredAutoPlay = settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL
-    val effectiveMode = if (usesConfiguredAutoPlay) settings.streamAutoPlayMode else StreamAutoPlayMode.FIRST_STREAM
-    val effectiveSource = if (usesConfiguredAutoPlay) settings.streamAutoPlaySource else StreamAutoPlaySource.ALL_SOURCES
-    val effectiveSelectedAddons = if (usesConfiguredAutoPlay) settings.streamAutoPlaySelectedAddons else emptySet()
-    val effectiveSelectedPlugins = if (usesConfiguredAutoPlay) settings.streamAutoPlaySelectedPlugins else emptySet()
-    val effectiveRegex = if (usesConfiguredAutoPlay) settings.streamAutoPlayRegex else ""
+    val shouldAutoSelectInManualMode =
+        settings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL &&
+            (
+                settings.streamAutoPlayNextEpisodeEnabled ||
+                    settings.streamAutoPlayPreferBingeGroup
+                )
+
+    val bingeGroupOnlyManualMode =
+        shouldAutoSelectInManualMode &&
+            (!settings.streamAutoPlayNextEpisodeEnabled ||
+                !settings.streamAutoPlayNextEpisodeFallbackEnabled) &&
+            settings.streamAutoPlayPreferBingeGroup
+
+    val effectiveMode = if (shouldAutoSelectInManualMode) {
+        StreamAutoPlayMode.FIRST_STREAM
+    } else {
+        settings.streamAutoPlayMode
+    }
+    val effectiveSource = if (shouldAutoSelectInManualMode) {
+        StreamAutoPlaySource.ALL_SOURCES
+    } else {
+        settings.streamAutoPlaySource
+    }
+    val effectiveSelectedAddons = if (shouldAutoSelectInManualMode) {
+        emptySet()
+    } else {
+        settings.streamAutoPlaySelectedAddons
+    }
+    val effectiveSelectedPlugins = if (shouldAutoSelectInManualMode) {
+        emptySet()
+    } else {
+        settings.streamAutoPlaySelectedPlugins
+    }
+    val effectiveRegex = if (shouldAutoSelectInManualMode) {
+        ""
+    } else {
+        settings.streamAutoPlayRegex
+    }
     val preferredBingeGroup = if (settings.streamAutoPlayPreferBingeGroup) {
         currentStreamBingeGroup
     } else {
@@ -190,6 +215,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         }
 
         fun selectStream(stream: StreamItem) {
+            // Tuvora (#43 per-device sources): a source switched off on this device is never auto-played.
             if (!stream.availableOnDevice) { autoSelectTriggered = true; settleAutoSelect(); return }
             autoSelectTriggered = true
             selectedStream = stream
@@ -201,8 +227,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
-        fun trySelectStream(streams: List<StreamItem>, confidentTiersOnly: Boolean = false): StreamItem? {
-            val candidates = StreamAutoPlaySelector.autoPlayCandidateStreams(
+        fun trySelectStream(streams: List<StreamItem>): StreamItem? =
+            StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
                 mode = effectiveMode,
                 regexPattern = effectiveRegex,
@@ -210,31 +236,34 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 installedAddonNames = installedAddonNames,
                 selectedAddons = effectiveSelectedAddons,
                 selectedPlugins = effectiveSelectedPlugins,
+                preferredBingeGroup = preferredBingeGroup,
+                preferBingeGroupInSelection = settings.streamAutoPlayPreferBingeGroup,
+                bingeGroupOnly = bingeGroupOnlyManualMode,
+                debridEnabled = debridSettings.canResolvePlayableLinks,
+                activeResolverProviderId = debridSettings.activeResolverProviderId,
             )
-            return PlayerNextEpisodeSourceSelector.select(
-                streams = candidates,
-                currentProviderAddonId = currentProviderAddonId,
-                currentBingeGroup = preferredBingeGroup,
-                currentLanguages = currentLanguageTargets,
-                contentOriginalLanguage = contentOriginalLanguage,
-                isReady = { stream ->
-                    StreamAutoPlaySelector.isStreamReadyForAutoPlay(
-                        stream = stream,
-                        debridEnabled = debridSettings.canResolvePlayableLinks,
-                        activeResolverProviderId = debridSettings.activeResolverProviderId,
-                    )
-                },
-                allowAnyFallback = usesConfiguredAutoPlay && !confidentTiersOnly,
-                confidentTiersOnly = confidentTiersOnly,
-            )?.stream
+
+        fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
+            if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
+            return StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = streams,
+                mode = effectiveMode,
+                regexPattern = effectiveRegex,
+                source = effectiveSource,
+                installedAddonNames = installedAddonNames,
+                selectedAddons = effectiveSelectedAddons,
+                selectedPlugins = effectiveSelectedPlugins,
+                preferredBingeGroup = preferredBingeGroup,
+                preferBingeGroupInSelection = true,
+                bingeGroupOnly = true,
+                debridEnabled = debridSettings.canResolvePlayableLinks,
+                activeResolverProviderId = debridSettings.activeResolverProviderId,
+            )
         }
 
-        // Upstream's coordinator (settles on "all providers answered" instead of waiting out
-        // the timeout) driving the fork's tiered picker: confident tiers only while providers
-        // are still answering, any-fallback once the delay elapsed or loading finished.
         val selectionCoordinator = NextEpisodeStreamSelectionCoordinator(
-            selectAfterDelay = { streams -> trySelectStream(streams) },
-            selectPreferred = { streams -> trySelectStream(streams, confidentTiersOnly = true) },
+            selectAfterDelay = ::trySelectStream,
+            selectPreferred = ::tryBingeGroupOnly,
         )
 
         fun applySelectionDecision(decision: NextEpisodeStreamSelectionDecision) {
@@ -256,8 +285,6 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         val isBoundedTimeout = timeoutSeconds in 1..30
 
         if (isBoundedTimeout) {
-            // Preloaded (cached) streams let the coordinator settle at once — don't sit out the
-            // whole timeout in that case (upstream 22c9ab203).
             withTimeoutOrNull(timeoutMs) { autoSelectSettled.await() }
         }
         applySelectionDecision(
@@ -325,12 +352,10 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             onNextEpisodeCardVisibleChanged(false)
             onCountdownChanged(null)
             onSourceNameChanged(null)
-        } else if (manualTrigger) {
+        } else {
             onManualSelectionRequired(nextVideo)
             onNextEpisodeCardVisibleChanged(false)
         }
-        // Auto flow with no confident match: keep the card up, quietly idle — tapping it
-        // re-runs as a manual trigger and surfaces the source picker.
     }
 }
 
