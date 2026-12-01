@@ -1,6 +1,7 @@
 package com.tuvora.tvos.telemetry
 
 import com.nuvio.app.core.telemetry.api.TelemetryStartup
+import com.nuvio.app.core.telemetry.internal.IosTelemetry
 import com.nuvio.app.core.telemetry.internal.IosTelemetryHost
 import com.nuvio.app.core.telemetry.internal.TelemetryFileStore
 import com.nuvio.app.core.telemetry.internal.TelemetryHost
@@ -78,7 +79,8 @@ internal object TvTelemetryStartup {
     fun start() {
         if (started) return
         started = true
-        TelemetryRuntime.start(TvTelemetryHost())
+        // QA lab (`TUVORA_QA_LAB=1`): the same environment read as the iPhone app; the service then runs silent.
+        TelemetryRuntime.start(TvTelemetryHost(), IosTelemetry.isQaLab)
         var previous: ((Throwable) -> Unit)? = null
         previous = setUnhandledExceptionHook { throwable ->
             TelemetryStartup.onUncaught("main", throwable)

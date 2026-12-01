@@ -1,5 +1,6 @@
 package com.nuvio.app.core.rec
 
+import com.nuvio.app.core.telemetry.api.TelemetryLabGate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,7 +49,7 @@ object RecEventSettings {
         RecEventStorage.saveLong(KEY_SUPPRESSED_UNTIL, nowMs + REC_KILL_SWITCH_BACKOFF_MS)
     }
 
-    /** True when events may be collected and sent right now. */
+    /** True when events may be collected and sent right now. Never under the QA lab (it sends no usage data at all). */
     fun isActive(nowMs: Long): Boolean =
-        _enabled.value && nowMs >= RecEventStorage.loadLong(KEY_SUPPRESSED_UNTIL, 0L)
+        !TelemetryLabGate.active && _enabled.value && nowMs >= RecEventStorage.loadLong(KEY_SUPPRESSED_UNTIL, 0L)
 }
