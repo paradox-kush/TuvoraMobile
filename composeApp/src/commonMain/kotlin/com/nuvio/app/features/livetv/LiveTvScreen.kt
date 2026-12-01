@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -178,6 +179,7 @@ import nuvio.composeapp.generated.resources.compose_livetv_error_reason_refused
 import nuvio.composeapp.generated.resources.compose_livetv_error_reason_unsupported
 import nuvio.composeapp.generated.resources.compose_livetv_exit_fullscreen
 import nuvio.composeapp.generated.resources.compose_livetv_fullscreen
+import nuvio.composeapp.generated.resources.cd_stream_info
 import nuvio.composeapp.generated.resources.compose_livetv_live_badge
 import nuvio.composeapp.generated.resources.compose_livetv_connecting_badge
 import nuvio.composeapp.generated.resources.compose_livetv_error_reason_offline
@@ -294,6 +296,13 @@ fun LiveTvScreen(
     val ttffMark = remember(currentContentId) { kotlin.time.TimeSource.Monotonic.markNow() }
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Info in the docked overlay and in the fullscreen controls: read the engine's live facts, then show the overlay.
+    fun openStreamInfo() {
+        scope.launch {
+            streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo()
+            showStreamInfo = true
+        }
+    }
     // Recordings: null where this build has none, and every recording affordance below then stays out of the way.
     val recordings = com.nuvio.app.features.recordings.api.LocalRecordings.current
     val recordingController = remember(recordings) {
@@ -1465,12 +1474,7 @@ fun LiveTvScreen(
                         resizeMode = livePicture.resizeMode,
                         zoom = livePicture.zoom,
                         channelCount = channels.size,
-                        onStreamInfoClick = {
-                            scope.launch {
-                                streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo()
-                                showStreamInfo = true
-                            }
-                        },
+                        onStreamInfoClick = ::openStreamInfo,
                         onPlayPause = onPlayPause,
                         onPreviousChannel = { zapBy(-1) },
                         onNextChannel = { zapBy(+1) },
@@ -1513,17 +1517,19 @@ fun LiveTvScreen(
                         onGoLive = pause::goLive,
                         onPlayPause = onPlayPause,
                         onEnterFullscreen = { setFullscreen(true) },
+                        onStreamInfo = ::openStreamInfo,
                         onBack = if (isCatchUp) ::exitCatchUp else onBack,
                     )
                 }
 
-                // Upstream's stream-info overlay, opened from Info in the fullscreen controls; closed when
-                // leaving fullscreen or entering PiP, where it would cover the picture it describes.
+                // Upstream's stream-info overlay, opened from Info in the docked overlay or the fullscreen
+                // controls; hidden in PiP, where it would cover the picture it describes.
+                val streamInfoHeader = LiveStreamInfoPolicy.header(currentTitle, nowNext.now?.title, catchUp?.programmeTitle)
                 StreamInfoOverlay(
-                    visible = showStreamInfo && fullscreen && !inPictureInPicture,
-                    addonName = currentTitle,
+                    visible = showStreamInfo && !inPictureInPicture,
+                    addonName = streamInfoHeader.sourceName,
                     addonLogo = currentLogo,
-                    streamName = nowNext.now?.title.orEmpty(),
+                    streamName = streamInfoHeader.streamName,
                     streamDescription = null,
                     playbackEngine = controller?.playbackEngine,
                     serverPlayback = null,
@@ -1746,6 +1752,7 @@ private fun DockedPlayerOverlay(
     onGoLive: () -> Unit,
     onPlayPause: () -> Unit,
     onEnterFullscreen: () -> Unit,
+    onStreamInfo: () -> Unit,
     onBack: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1763,6 +1770,8 @@ private fun DockedPlayerOverlay(
                 LiveTvFailureReasonPolicy.Badge.NONE -> Unit
             }
             Spacer(Modifier.weight(1f))
+            OverlayIconButton(Icons.Rounded.Info, stringResource(Res.string.cd_stream_info), onStreamInfo)
+            Spacer(Modifier.width(NuvioTokens.Space.s8))
             OverlayIconButton(Icons.Filled.Fullscreen, stringResource(Res.string.compose_livetv_fullscreen), onEnterFullscreen)
         }
         if (showPlayPause) {
