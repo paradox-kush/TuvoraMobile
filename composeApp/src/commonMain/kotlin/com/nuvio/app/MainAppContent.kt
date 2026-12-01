@@ -15,7 +15,6 @@ import com.nuvio.app.core.sync.RealtimeSyncConfig
 import com.nuvio.app.features.profiles.ProfileSwitchController
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -243,7 +242,6 @@ internal fun MainAppContent(
     useNativeTabBar: Boolean = false,
     useTabletFloatingTabBar: Boolean = false,
     ownsAppRuntime: Boolean = true,
-    showLaunchOverlay: Boolean = true,
     onNavigate: ((AppRoute, launchSingleTop: Boolean) -> Unit)? = null,
     onGoBack: (() -> Unit)? = null,
     onReplace: ((AppRoute) -> Unit)? = null,
@@ -371,9 +369,6 @@ internal fun MainAppContent(
                 withFrameNanos { }
                 selectedPosterActionTarget = target
             }
-        }
-        val launchOverlayProfile by ProfileRepository.state.collectMappedAsState { state ->
-            state.activeProfile ?: state.profiles.firstOrNull()
         }
         val activeProfileIndex by ProfileRepository.state.collectMappedAsState { it.activeProfile?.profileIndex }
     val playerSettingsUiState by remember {
@@ -574,19 +569,13 @@ internal fun MainAppContent(
         }
     }
 
-    // Loading overlay is driven off the single-flight switch state, so every switch site (native
-    // switcher, in-app sheet, gate) shows/hides it consistently — no per-call-site boolean.
+    // Root readiness is driven off the single-flight switch state, so every switch site (native
+    // switcher, in-app sheet, gate) drops it consistently and AppGate's shared LaunchScreen covers the
+    // switch — no per-call-site boolean.
     val switchingProfile by ProfileSwitchController.switchingTo.collectAsStateWithLifecycle()
     val profileSwitchLoading = switchingProfile != null
 
     val rootContentReady = !ownsAppRuntime || (initialHomeReady && !profileSwitchLoading)
-    val launchOverlayVisible = ownsAppRuntime && showLaunchOverlay && !rootContentReady
-    val launchOverlayState = remember(ownsAppRuntime, showLaunchOverlay) {
-        MutableTransitionState(
-            launchOverlayVisible,
-        )
-    }
-    launchOverlayState.targetState = launchOverlayVisible
 
     LaunchedEffect(
         rootContentReady,
@@ -2601,17 +2590,6 @@ internal fun MainAppContent(
                     showExitConfirmation = false
                 },
             )
-
-            androidx.compose.animation.AnimatedVisibility(
-                visibleState = launchOverlayState,
-                enter = fadeIn(),
-                exit = fadeOut(androidx.compose.animation.core.tween(400)),
-            ) {
-                AppLaunchOverlay(
-                    profile = launchOverlayProfile,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
 
             NuvioFloatingPrompt(
                 visible = resumePromptItem != null,

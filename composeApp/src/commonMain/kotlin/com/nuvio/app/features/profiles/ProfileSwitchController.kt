@@ -32,7 +32,12 @@ import kotlinx.coroutines.withContext
  *
  * ## Why this exists
  * Every in-app switch site (the native OS profile switcher, the in-app profile sheet, and the gate
- * worker) needs the exact same three awaited steps in the exact same order:
+ * worker behind upstream's shared LaunchScreen) needs the exact same awaited steps in the exact same
+ * order:
+ * 0. [ProfileRepository.preload] — upstream de46440d0: read the target profile's watched/progress
+ *    (and plugin) payloads off Main so the fan-out below takes them instead of decoding on demand.
+ *    Upstream ran it from the gate in parallel with the launch-screen fade; here it is the first step
+ *    under the lock so every switch path gets it and repeated taps cannot stack preloads.
  * 1. [ProfileRepository.switchToProfile] — the ~30-way `onProfileChanged` fan-out, run off the main
  *    thread under [ProfileRepository]'s own mutex.
  * 2. [warmProfileBoundRepositories] — reload the now-active profile's repositories.
@@ -77,13 +82,14 @@ object ProfileSwitchController {
             switchProfile = { ProfileRepository.switchToProfile(profileIndex) },
             warm = { warmProfileBoundRepositories() },
             pull = { if (syncOnEnter) SyncManager.pullAllForProfile(profileIndex) },
+            preload = { withContext(Dispatchers.Default) { ProfileRepository.preload(profileIndex) } },
         )
 
     /**
      * The single-flight core, with each side effect injected so it is unit-testable with fakes.
      *
      * If the mutex cannot be locked immediately a switch is already running: return `false` and run
-     * nothing. Otherwise publish [profileIndex] to [switchingTo], run the three steps in order, and
+     * nothing. Otherwise publish [profileIndex] to [switchingTo], run preload then the three steps in order, and
      * always clear [switchingTo] and release the mutex in `finally` (so a cancelled switch — e.g. a
      * superseding native emission under `collectLatest` — still unlocks for the next one).
      *
@@ -94,6 +100,7 @@ object ProfileSwitchController {
         switchProfile: suspend () -> Unit,
         warm: suspend () -> Unit,
         pull: suspend () -> Unit,
+        preload: suspend () -> Unit = {},
         timeoutMs: Long = 30_000,
     ): Boolean {
         if (!mutex.tryLock()) return false
@@ -102,6 +109,8 @@ object ProfileSwitchController {
             val log = co.touchlab.kermit.Logger.withTag("ProfileSwitch")
             try {
                 withTimeout(timeoutMs) {
+                    log.i { "Switch $profileIndex: preload" }
+                    preload()
                     log.i { "Switch $profileIndex: reset" }
                     switchProfile()
                     log.i { "Switch $profileIndex: warm" }

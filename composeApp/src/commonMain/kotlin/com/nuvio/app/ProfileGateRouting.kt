@@ -32,4 +32,14 @@ internal object ProfileGateRouting {
         bypassAppGate: Boolean,
         hasNativeSwitcher: Boolean,
     ): Boolean = hasNativeSwitcher && !bypassAppGate
+
+    /**
+     * Whether the gate should accept a new "switch to this profile" request (a picker tap, a native
+     * switcher pick, or a startup auto-pick behind the launch screen). A request already parked for
+     * the gate, or a switch [com.nuvio.app.features.profiles.ProfileSwitchController] is running,
+     * wins: repeated taps are dropped here before they reach the controller, whose own single-flight
+     * lock is the second guard.
+     */
+    fun admitsSwitchRequest(hasPendingRequest: Boolean, controllerSwitchingTo: Int?): Boolean =
+        !hasPendingRequest && controllerSwitchingTo == null
 }
