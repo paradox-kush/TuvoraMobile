@@ -41,9 +41,21 @@ internal class XtreamEpgTableParser(
     private val clockPairOffsetMs: Long? = null,
     private val onProgramme: (XtreamProgram) -> Unit,
 ) {
-    // Outer scan: hunting `"epg_listings":` then its `[`.
+    // What the body is, from its first non-whitespace character (NuvioTV XtreamSimpleDataTable's cases).
+    private enum class Shape { UNKNOWN, OBJECT, BARE_ARRAY, OTHER }
+    private var shape = Shape.UNKNOWN
+    /** A bare `[]` closed with nothing inside: PHP's empty table. */
+    private var bareArrayEmpty = false
+
+    // Outer scan: hunting `"epg_listings":` then its value.
+    /** The `epg_listings` key was read: from here a body that ends early is truncated, not listings-less. */
+    private var listingsSeen = false
+    /** The listings array (or index-keyed object) opened. */
     private var started = false
+    /** The listings ended: their array/object closed, or the value was a scalar (`null`, `false`). */
     private var finished = false
+    /** The listings are an object keyed by index (`{"0":{…},"1":{…}}`), as a few panels send them. */
+    private var keyed = false
     private var inString = false
     private var escaped = false
     private val lastString = StringBuilder()
@@ -51,6 +63,7 @@ internal class XtreamEpgTableParser(
 
     // Element capture, once inside the array.
     private var depth = 0
+    private var skippingKey = false
     private val element = StringBuilder()
 
     // Epoch-skew vote (XtreamEpochSkew): with a manual offset the vote never opens and nothing is
@@ -71,7 +84,22 @@ internal class XtreamEpgTableParser(
     fun feed(chunk: String) {
         for (c in chunk) {
             if (finished) return
-            if (started) arrayChar(c) else outerChar(c)
+            when (shape) {
+                Shape.UNKNOWN -> when {
+                    c.isWhitespace() -> Unit
+                    c == '{' -> shape = Shape.OBJECT
+                    c == '[' -> shape = Shape.BARE_ARRAY
+                    else -> { shape = Shape.OTHER; return }   // HTML, a bare string, a number: not a table
+                }
+                Shape.BARE_ARRAY -> when {
+                    c.isWhitespace() -> Unit
+                    // `[]` is PHP's empty table; anything inside a bare array is not a table at all.
+                    c == ']' -> { bareArrayEmpty = true; finished = true }
+                    else -> { shape = Shape.OTHER; return }
+                }
+                Shape.OTHER -> return
+                Shape.OBJECT -> if (started) arrayChar(c) else outerChar(c)
+            }
         }
     }
 
@@ -84,13 +112,24 @@ internal class XtreamEpgTableParser(
      * and a panel that errors mid-session answers with an object where the table should be, which
      * as an empty result would be stamped as "fetched" and not retried for six hours.
      *
-     * The two failures are separate types so `iptv_load`'s `error_type` tells them apart: a panel refusing the
-     * call (an error object, a login page) is [EpgTableMissingListingsException]; a connection cut mid-body is
-     * [EpgTableTruncatedException]. Both stay [IllegalStateException]s, as the old `check` throws were.
+     * The two failures are separate types so `iptv_load`'s `error_type` tells them apart (the same cases as
+     * NuvioTV's `XtreamSimpleDataTable`):
+     *  - [EpgTableMissingListingsException]: no `epg_listings` at all — `{"user_info":…}`, `{}`, HTML, a blank
+     *    body, a bare string, a NON-empty bare array;
+     *  - [EpgTableTruncatedException]: the listings began, then the body ended.
+     * Both stay [IllegalStateException]s, as the old `check` throws were. Three shapes are an honest EMPTY table
+     * (0 rows, not a failure — so they never count toward [GuideHistoryRefusalPolicy]): PHP's bare `[]`,
+     * `{"epg_listings":[]}`, and a scalar listings value such as `"epg_listings":null` or `false`.
      */
     fun finish(): Int {
-        if (!started) throw EpgTableMissingListingsException()
-        if (!finished) throw EpgTableTruncatedException()
+        when (shape) {
+            Shape.UNKNOWN, Shape.OTHER -> throw EpgTableMissingListingsException()
+            Shape.BARE_ARRAY -> if (bareArrayEmpty) return 0 else throw EpgTableMissingListingsException()
+            Shape.OBJECT -> {
+                if (!listingsSeen) throw EpgTableMissingListingsException()
+                if (!finished) throw EpgTableTruncatedException()
+            }
+        }
         // A short table can end with the vote still open — resolve from whatever voted. (A
         // truncated body threw above, so a partial answer can never flush a half-vote.)
         if (resolvedOffsetMs == null) resolveVoteAndFlush()
@@ -109,18 +148,26 @@ internal class XtreamEpgTableParser(
             }
             return
         }
+        if (pendingListingsColon && !c.isWhitespace()) {
+            // The listings value's first character decides what it is (':' may be followed by whitespace only).
+            pendingListingsColon = false
+            when (c) {
+                '[' -> { started = true; depth = 0 }
+                '{' -> { started = true; keyed = true; depth = 0 }
+                // `null`, `false` or any other scalar: the panel's way of saying "no programmes" — empty, not failed.
+                else -> finished = true
+            }
+            return
+        }
         when {
             c == '"' -> { inString = true; lastString.clear() }
-            // Only a KEY can open the array: the word inside some other field's VALUE closed its
-            // own string, so `lastString` is that value and the following ':' never arrives.
-            c == ':' -> pendingListingsColon = lastString.toString() == LISTINGS_KEY
-            c == '[' && pendingListingsColon -> {
-                started = true
-                pendingListingsColon = false
-                depth = 0
+            // Only a KEY can be followed by ':': the word inside some other field's VALUE closed its
+            // own string, so `lastString` is that value and no ':' follows it.
+            c == ':' -> if (lastString.toString() == LISTINGS_KEY) {
+                pendingListingsColon = true
+                listingsSeen = true
             }
-            c.isWhitespace() -> Unit          // ':' may be separated from '[' by whitespace only
-            else -> if (c != ',') pendingListingsColon = false
+            else -> Unit
         }
     }
 
@@ -128,18 +175,30 @@ internal class XtreamEpgTableParser(
 
     private fun arrayChar(c: Char) {
         if (inString) {
-            element.append(c)
+            // An index key of keyed listings (a string at depth 0) is skipped, never captured.
+            if (!skippingKey) element.append(c)
             when {
                 escaped -> escaped = false
                 c == '\\' -> escaped = true
-                c == '"' -> inString = false
+                c == '"' -> { inString = false; skippingKey = false }
             }
             return
         }
         when (c) {
-            '"' -> { inString = true; element.append(c) }
+            '"' -> {
+                inString = true
+                skippingKey = keyed && depth == 0
+                if (!skippingKey) element.append(c)
+            }
+            ':' -> if (!(keyed && depth == 0)) element.append(c)
             '{', '[' -> { depth++; element.append(c) }
             '}' -> {
+                if (keyed && depth == 0) {
+                    // The keyed listings object closed.
+                    flush()
+                    finished = true
+                    return
+                }
                 if (depth > 0) depth--
                 element.append(c)
                 if (depth == 0) flush()
@@ -147,7 +206,7 @@ internal class XtreamEpgTableParser(
             ']' -> {
                 if (depth == 0) {
                     flush()
-                    finished = true
+                    if (!keyed) finished = true
                 } else {
                     depth--
                     element.append(c)
