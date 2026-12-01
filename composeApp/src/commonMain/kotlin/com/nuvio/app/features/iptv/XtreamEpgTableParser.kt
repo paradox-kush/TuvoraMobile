@@ -86,7 +86,10 @@ internal class XtreamEpgTableParser(
             if (finished) return
             when (shape) {
                 Shape.UNKNOWN -> when {
-                    c.isWhitespace() -> Unit
+                    // A UTF-8 BOM before the body (PHP files saved "with BOM") is not content: the old whole-body
+                    // parser ignored it, and classifying it as OTHER would count a healthy panel as refusing
+                    // (precedent: FailoverProbePolicy.xtreamLogin).
+                    c.isWhitespace() || c == '\uFEFF' -> Unit
                     c == '{' -> shape = Shape.OBJECT
                     c == '[' -> shape = Shape.BARE_ARRAY
                     else -> { shape = Shape.OTHER; return }   // HTML, a bare string, a number: not a table
