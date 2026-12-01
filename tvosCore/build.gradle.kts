@@ -97,6 +97,11 @@ val tvosExcludedCommon = listOf(
     // Back for an in-screen mode (the phone hub search): Android Back / iPhone swipe. Apple TV closes its
     // search sheet with the Menu button in SwiftUI (IptvHubScreen onExitCommand / .sheet).
     "com/nuvio/app/core/ui/ModeBackHandler.kt",
+    // 2026-12-01 sync: the audio-sync spot engine loads its Silero VAD weights through Compose resources
+    // (Res.readBytes), which have no tvOS build (tvosCore generates only string/drawable accessors). Its only
+    // caller is MpvSpotAudioSyncFallback (excluded above), so the engine and its weight loader go with it.
+    "com/nuvio/app/features/audiosync/SpotAudioSyncEngine.kt",
+    "com/nuvio/app/features/audiosync/SileroVadBundle.kt",
 )
 val tvosExcludedIos = listOf(
     // iPhone-only APIs; Apple TV supplies its own actual in tvosCore/src/tvosMain (named gaps).
@@ -108,6 +113,7 @@ val tvosExcludedIos = listOf(
     "com/nuvio/app/core/storage/AppleDataDirectory.ios.kt",          // tvOS writes only to Caches
     "com/nuvio/app/features/autosync/AutoSyncMpvPlatform.ios.kt",    // iPhone libmpv AutoSync glue (Apple TV: AutoSync gap)
     "com/nuvio/app/features/audiosync/IosAudioSyncFallback.kt",      // iPhone libmpv audio-sync glue (AutoSync platform + bridge)
+    "com/nuvio/app/features/audiosync/IosAudioSyncAdapters.kt",      // its spot reader/recognizers implement SpotAudioSyncEngine types (excluded); only the fallback uses them
     "com/nuvio/app/core/ui/ModeBackHandler.ios.kt",                   // iPhone swipe-back; Apple TV uses the Menu button in SwiftUI
 )
 
