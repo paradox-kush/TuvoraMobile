@@ -966,6 +966,10 @@ private struct TrackPanel: View {
                     PanelTab(title: "Aspect", selected: current == .aspect) { switchTo(.aspect) }.focused($tabFocus, equals: .aspect)
                     PanelTab(title: "Style", selected: current == .style) { switchTo(.style) }.focused($tabFocus, equals: .style)
                 }
+                // Full panel width: a focus section is a target only where its frame is, and the right-aligned
+                // pills (Customize ASS/SSA styling, Font Size +) sit past the last tab, so UP from them found
+                // nothing above and focus was trapped in the list.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
                 ScrollView {
                     VStack(spacing: dp(6)) {
