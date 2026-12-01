@@ -1,6 +1,15 @@
 {
-  "originHash" : "c053e700402588dd80d5b74cc1823bdf9fd3cf5919c2f68d5e64386093be6ada",
+  "originHash" : "9f8c1734bf02ba4e558379eefbf2e6ed8fd66eed98820a99633b6af4a81dd91f",
   "pins" : [
+    {
+      "identity" : "onnxruntime-libs",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/csukuangfj/onnxruntime-libs",
+      "state" : {
+        "revision" : "8ebc5ebf92190903c274a7621ba4c96a732335ec",
+        "version" : "1.28.2"
+      }
+    },
     {
       "identity" : "posthog-ios",
       "kind" : "remoteSourceControl",
@@ -8,6 +17,15 @@
       "state" : {
         "revision" : "3f108c786c8ce1de8aa405287eb517e38f81d599",
         "version" : "3.63.1"
+      }
+    },
+    {
+      "identity" : "sherpa-onnx",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/k2-fsa/sherpa-onnx",
+      "state" : {
+        "revision" : "11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf",
+        "version" : "1.13.8"
       }
     }
   ],
