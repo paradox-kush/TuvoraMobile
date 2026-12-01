@@ -427,10 +427,14 @@ object LiveTvData {
      *
      * The FOCUSED channel only — see [CatchUpEpgRepository] for why the guide never prefetches a
      * page's worth of these.
+     *
+     * [userRetry] = the viewer pressed Retry on this channel's history: it asks even while the playlist's panel is
+     * in its refusal cooldown ([com.nuvio.app.features.iptv.GuideHistoryRefusalPolicy]). Automatic asks (focus,
+     * travel) leave it false, so a refusing panel is not hammered once per focused channel.
      */
-    suspend fun ensureHistory(contentId: String) {
+    suspend fun ensureHistory(contentId: String, userRetry: Boolean = false) {
         val (account, streamId) = accountFor(contentId) ?: return
-        CatchUpEpgRepository.ensureHistory(account, streamId)
+        CatchUpEpgRepository.ensureHistory(account, streamId, userRetry)
     }
 
     /** Stored programmes overlapping a guide window — the only source of PAST rows. */
