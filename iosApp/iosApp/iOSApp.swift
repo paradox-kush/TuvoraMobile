@@ -41,9 +41,13 @@ struct iOSApp: App {
         // few KB of logs — the ones that matter when the app hangs and gets SIGKILLed — were lost.
         setvbuf(stdout, nil, _IOLBF, 0)
         #endif
+        // QA lab (`TUVORA_QA_LAB=1` in the environment, set by the lab's simulator launches): NO telemetry at all.
+        // The SDK is never set up and no sink is registered, so nothing is queued or sent; the Kotlin service runs
+        // silent (IosTelemetry.start reads the same flag).
+        let qaLab = IosTelemetry.shared.isQaLab
         // PostHog: crash autocapture, event scrubbing and the diagnostics consent switch
         // (TuvoraTelemetry.swift, shared with the Apple TV app).
-        TuvoraTelemetry.start()
+        if !qaLab { TuvoraTelemetry.start() }
         // Playback telemetry (Apple lane): the QA mirror sink (only with -TUVORA_QA 1) and the memory probe are
         // registered BEFORE the Kotlin service starts: its host reads the mirror switch once, at creation.
         TuvoraQaLog.installIfRequested()
@@ -53,22 +57,24 @@ struct iOSApp: App {
         // Lets shared Kotlin code capture without linking a PostHog SDK into the framework.
         // Registered before any shared code can run, so no early event is dropped. Only the Kotlin
         // telemetry service calls these (send policy, consent, support code, trail live there).
-        AnalyticsSink.shared.register { event, properties in
-            PostHogSDK.shared.capture(event, properties: properties)
-        }
-        // A recovered crash keeps the time it happened, not the time it was sent.
-        AnalyticsSink.shared.registerTimed { event, properties, atEpochMs in
-            PostHogSDK.shared.capture(
-                event,
-                properties: properties,
-                timestamp: Date(timeIntervalSince1970: TimeInterval(atEpochMs.int64Value) / 1000.0)
-            )
-        }
-        AnalyticsSink.shared.registerSuperProperties { properties in
-            PostHogSDK.shared.register(properties as [String: Any])
-        }
-        AnalyticsSink.shared.registerFlush {
-            PostHogSDK.shared.flush()
+        if !qaLab {
+            AnalyticsSink.shared.register { event, properties in
+                PostHogSDK.shared.capture(event, properties: properties)
+            }
+            // A recovered crash keeps the time it happened, not the time it was sent.
+            AnalyticsSink.shared.registerTimed { event, properties, atEpochMs in
+                PostHogSDK.shared.capture(
+                    event,
+                    properties: properties,
+                    timestamp: Date(timeIntervalSince1970: TimeInterval(atEpochMs.int64Value) / 1000.0)
+                )
+            }
+            AnalyticsSink.shared.registerSuperProperties { properties in
+                PostHogSDK.shared.register(properties as [String: Any])
+            }
+            AnalyticsSink.shared.registerFlush {
+                PostHogSDK.shared.flush()
+            }
         }
         IosTelemetry.shared.onSdkReady()
         // Unclean-exit marker, memory-warning counter, playback breadcrumbs. After onSdkReady: it may report the previous run.
@@ -81,7 +87,7 @@ struct iOSApp: App {
         // pressure events trim the Kotlin-side budget registry from the very first screen.
         MemoryPressureObserver.shared.start()
 
-        if #available(iOS 14.0, *) {
+        if #available(iOS 14.0, *), !qaLab {
             // MetricKit supplies delayed hangs and resource failures that exception
             // autocapture cannot observe. The singleton remains subscribed for app life.
             MetricKitReliabilityReporter.shared.start()

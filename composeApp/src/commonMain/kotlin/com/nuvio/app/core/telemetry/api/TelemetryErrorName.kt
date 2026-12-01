@@ -28,6 +28,8 @@ object TelemetryErrorName {
 
     fun of(error: Throwable?): String {
         if (error == null) return NONE
+        // An app failure that names itself (a fixed string in its own source, never its class name).
+        if (error is NamedTelemetryError) return error.telemetryErrorName
         statusOf(error)?.let { return http(it) }
         // Before the platform pass: Ktor's own timeout types are IOExceptions on every platform.
         when (error) {
@@ -69,6 +71,16 @@ object TelemetryErrorName {
         is RestException -> error.statusCode
         else -> null
     }
+}
+
+/**
+ * An app exception that carries its own telemetry name, for a failure worth telling apart from its parent type
+ * (an `IllegalStateException` that is really "the panel answered without a listings array"). The name is a fixed
+ * string literal in the implementing class, so R8 renaming the class cannot change it. Never put a message, host
+ * or any runtime value in it: the set must stay closed.
+ */
+interface NamedTelemetryError {
+    val telemetryErrorName: String
 }
 
 /**

@@ -1204,47 +1204,53 @@ private fun EmptyStateBlock(
     if (managedExplanation != null) {
         title = stringResource(Res.string.servers_managed_empty_title)
         message = stringResource(com.nuvio.app.features.servers.managedNoticeText(managedExplanation))
-    } else when (reason) {
-        // Store builds hide the addon system, so point at IPTV setup — unless a playlist is already
-        // there and simply has no match for this title (M3U playlists have no TMDB match lane) (UX38).
-        StreamsEmptyStateReason.NoAddonsInstalled -> when (noAddonsCard) {
-            HomeNoAddonsCard.NoActiveAddons -> {
+    } else {
+        val copyKey = StreamsEmptyCopyPolicy.copy(
+            reason = reason,
+            addonStreamSourcesEnabled = AppFeaturePolicy.addonStreamSourcesEnabled,
+            noAddonsCard = noAddonsCard,
+        )
+        when (copyKey) {
+            StreamsEmptyCopy.NoActiveAddons -> {
                 title = stringResource(Res.string.compose_search_empty_no_active_addons_title)
                 message = stringResource(Res.string.streams_empty_no_addons_message)
             }
-            HomeNoAddonsCard.AddIptvPlaylist -> {
+            StreamsEmptyCopy.AddIptvPlaylist -> {
                 title = stringResource(Res.string.home_empty_iptv_hint_title)
                 message = stringResource(Res.string.home_empty_iptv_hint_message)
             }
-            HomeNoAddonsCard.None -> {
+            StreamsEmptyCopy.NoPlaylistMatch -> {
                 title = stringResource(Res.string.compose_player_no_streams_found)
                 message = stringResource(Res.string.streams_empty_no_playlist_match_message)
             }
-        }
-
-        StreamsEmptyStateReason.SourcesStillLoading -> {
-            title = stringResource(Res.string.streams_empty_iptv_loading_title)
-            message = stringResource(Res.string.streams_empty_iptv_loading_message)
-        }
-
-        StreamsEmptyStateReason.NoCompatibleAddons -> {
-            title = stringResource(Res.string.playback_unavailable)
-            message = stringResource(Res.string.playback_unavailable_message)
-        }
-
-        StreamsEmptyStateReason.StreamFetchFailed -> {
-            title = stringResource(Res.string.streams_empty_load_failed_title)
-            message = stringResource(Res.string.streams_empty_load_failed_message)
-        }
-
-        StreamsEmptyStateReason.ProviderSourceUnavailable -> {
-            title = stringResource(Res.string.playback_unavailable)
-            message = stringResource(Res.string.provider_source_resolve_failed)
-        }
-
-        StreamsEmptyStateReason.NoStreamsFound, null -> {
-            title = stringResource(Res.string.compose_player_no_streams_found)
-            message = stringResource(Res.string.streams_empty_no_streams_message)
+            StreamsEmptyCopy.SourcesLoading -> {
+                title = stringResource(Res.string.streams_empty_iptv_loading_title)
+                message = stringResource(Res.string.streams_empty_iptv_loading_message)
+            }
+            StreamsEmptyCopy.PlaybackUnavailableAddons -> {
+                title = stringResource(Res.string.playback_unavailable)
+                message = stringResource(Res.string.playback_unavailable_message)
+            }
+            StreamsEmptyCopy.PlaybackUnavailableStoreBuild -> {
+                title = stringResource(Res.string.playback_unavailable)
+                message = stringResource(Res.string.streams_empty_store_build_message)
+            }
+            StreamsEmptyCopy.LoadFailed -> {
+                title = stringResource(Res.string.streams_empty_load_failed_title)
+                message = stringResource(Res.string.streams_empty_load_failed_message)
+            }
+            StreamsEmptyCopy.ProviderSourceUnavailable -> {
+                title = stringResource(Res.string.playback_unavailable)
+                message = stringResource(Res.string.provider_source_resolve_failed)
+            }
+            StreamsEmptyCopy.NoStreamsFromAddons -> {
+                title = stringResource(Res.string.compose_player_no_streams_found)
+                message = stringResource(Res.string.streams_empty_no_streams_message)
+            }
+            StreamsEmptyCopy.NoStreamsStoreBuild -> {
+                title = stringResource(Res.string.compose_player_no_streams_found)
+                message = stringResource(Res.string.streams_empty_store_no_match_message)
+            }
         }
     }
 

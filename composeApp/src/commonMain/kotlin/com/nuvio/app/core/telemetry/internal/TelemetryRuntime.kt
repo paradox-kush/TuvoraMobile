@@ -1,5 +1,6 @@
 package com.nuvio.app.core.telemetry.internal
 
+import com.nuvio.app.core.telemetry.api.TelemetryLabGate
 import kotlinx.atomicfu.atomic
 
 /**
@@ -11,10 +12,17 @@ internal object TelemetryRuntime {
 
     val service: TelemetryService? get() = current.value
 
-    /** Idempotent: a second call returns the running service. */
-    fun start(host: TelemetryHost): TelemetryService {
+    /** True when the running service was started for the QA lab: platform code then never sets up an analytics SDK. */
+    val qaLab: Boolean get() = TelemetryLabGate.active
+
+    /**
+     * Idempotent: a second call returns the running service. [qaLab] (the platform read the lab flag before calling)
+     * runs the service over a [LabSilentTelemetryHost], so nothing it does can leave the device.
+     */
+    fun start(host: TelemetryHost, qaLab: Boolean = false): TelemetryService {
         current.value?.let { return it }
-        val created = TelemetryService(host)
+        if (qaLab) TelemetryLabGate.activate()
+        val created = TelemetryService(if (qaLab) LabSilentTelemetryHost(host) else host)
         if (!current.compareAndSet(null, created)) return current.value!!
         created.start()
         return created
@@ -25,5 +33,8 @@ internal object TelemetryRuntime {
         try { current.value?.handleCrash(threadName, error) } catch (_: Throwable) { }
     }
 
-    internal fun resetForTest() { current.value = null }
+    internal fun resetForTest() {
+        current.value = null
+        TelemetryLabGate.resetForTest()
+    }
 }

@@ -62,15 +62,21 @@ internal object SupabaseEndpointConfig {
     private fun Int.isOriginFailureStatus(): Boolean =
         this in 520..526 || this == 502 || this == 503 || this == 504
 
-    private fun Throwable.isOriginFailure(): Boolean {
-        val text = generateSequence(this) { it.cause }
-            .joinToString(separator = " ") { error ->
-                listOfNotNull(error::class.simpleName, error.message).joinToString(separator = " ")
-            }
-            .lowercase()
-
+    /**
+     * Timeout, TLS, unreachable and dropped-connection failures, by `is` check along the cause chain. This
+     * used to search each class's `simpleName` along with its message, which R8 renames in release builds
+     * (`SSLHandshakeException` -> `a`), so the type half silently stopped matching. The message markers stay
+     * as a fallback for what a type cannot tell apart: a plain `SocketException` is a reset connection only
+     * when its message says "connection reset", and OkHttp reports some drops as a bare `IOException("closed")`.
+     */
+    internal fun isOriginFailure(error: Throwable): Boolean {
+        val chain = TransportFailures.causeChain(error)
+        if (chain.any { TransportFailures.kindOf(it) != null }) return true
+        val text = chain.joinToString(separator = " ") { it.message.orEmpty() }.lowercase()
         return originFailureMarkers.any(text::contains)
     }
+
+    private fun Throwable.isOriginFailure(): Boolean = isOriginFailure(this)
 
     private val originFailureMarkers = listOf(
         "ssl",

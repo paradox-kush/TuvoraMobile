@@ -31,8 +31,11 @@ struct TuvoraTVApp: App {
             RecEventSettings.shared.setEnabled(value: false)
         }
         #endif
+        // QA lab (`TUVORA_QA_LAB=1` in the environment, set by the lab's simulator launches): NO telemetry at all.
+        // The SDK is never set up and no sink is registered; the Kotlin service runs silent (TvTelemetry.start reads it too).
+        let qaLab = IosTelemetry.shared.isQaLab
         // PostHog with crash autocapture, the iPhone app's scrubbing and its consent switch.
-        TuvoraTelemetry.start()
+        if !qaLab { TuvoraTelemetry.start() }
         // Playback telemetry (Apple lane): QA mirror sink (only with -TUVORA_QA 1) and memory probe, registered BEFORE
         // the Kotlin service starts (its host reads the mirror switch once, at creation).
         TuvoraQaLog.installIfRequested()
@@ -40,19 +43,21 @@ struct TuvoraTVApp: App {
         // Telemetry v2: the Kotlin service and its crash hook come up before any other shared code runs.
         TvTelemetry.shared.start()
         // Lets shared Kotlin capture without linking PostHog; only the telemetry service calls these.
-        AnalyticsSink.shared.register { event, properties in
-            PostHogSDK.shared.capture(event, properties: properties)
+        if !qaLab {
+            AnalyticsSink.shared.register { event, properties in
+                PostHogSDK.shared.capture(event, properties: properties)
+            }
+            AnalyticsSink.shared.registerTimed { event, properties, atEpochMs in
+                PostHogSDK.shared.capture(event, properties: properties,
+                                          timestamp: Date(timeIntervalSince1970: TimeInterval(atEpochMs.int64Value) / 1000.0))
+            }
+            AnalyticsSink.shared.registerSuperProperties { properties in
+                PostHogSDK.shared.register(properties as [String: Any])
+            }
+            AnalyticsSink.shared.registerFlush { PostHogSDK.shared.flush() }
+            // The HDR / Dolby Vision half of the hardware profile (the model and RAM come from the shared Kotlin).
+            TvTelemetryBootstrap.registerSuperProperties()
         }
-        AnalyticsSink.shared.registerTimed { event, properties, atEpochMs in
-            PostHogSDK.shared.capture(event, properties: properties,
-                                      timestamp: Date(timeIntervalSince1970: TimeInterval(atEpochMs.int64Value) / 1000.0))
-        }
-        AnalyticsSink.shared.registerSuperProperties { properties in
-            PostHogSDK.shared.register(properties as [String: Any])
-        }
-        AnalyticsSink.shared.registerFlush { PostHogSDK.shared.flush() }
-        // The HDR / Dolby Vision half of the hardware profile (the model and RAM come from the shared Kotlin).
-        TvTelemetryBootstrap.registerSuperProperties()
         IosTelemetry.shared.onSdkReady()
         // Unclean-exit marker (MetricKit has no tvOS equivalent), memory-warning counter, playback breadcrumbs.
         AppleRunLifecycle.shared.start()

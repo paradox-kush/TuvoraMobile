@@ -51,6 +51,16 @@ class TelemetryErrorNameTest {
         assertEquals("UnsupportedOperationException", TelemetryErrorName.of(UnsupportedOperationException("x")))
     }
 
+    // A renamed (minified) app class that names itself: the fixed string wins over its readable parent.
+    private class k9 : IllegalStateException("portal.example.com said no"), com.nuvio.app.core.telemetry.api.NamedTelemetryError {
+        override val telemetryErrorName: String get() = "EpgTableMissingListingsException"
+    }
+
+    @Test
+    fun `a self-named app failure reports its own fixed name and never the message`() {
+        assertEquals("EpgTableMissingListingsException", TelemetryErrorName.of(k9()))
+    }
+
     @Test
     fun `an unknown throwable is other and null is none`() {
         assertEquals("other", TelemetryErrorName.of(zz()))

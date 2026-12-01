@@ -19,7 +19,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.decodeFromJsonElement
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.collections_import_error_collection_blank_id
 import nuvio.composeapp.generated.resources.collections_import_error_collection_blank_title
@@ -47,6 +46,8 @@ object CollectionRepository {
     private val _localChangeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val localChangeEvents: SharedFlow<Unit> = _localChangeEvents.asSharedFlow()
     private var rawCollectionsJson: JsonElement = JsonArray(emptyList())
+    // Raw entries this build cannot model; re-emitted verbatim by every persist/export.
+    private var undecodableEntries: List<JsonElement> = emptyList()
 
     private var hasLoaded = false
 
@@ -59,7 +60,13 @@ object CollectionRepository {
         runCatching {
             val parsed = json.parseToJsonElement(payload)
             rawCollectionsJson = parsed
-            val decoded = json.decodeFromJsonElement<List<Collection>>(parsed)
+            val result = CollectionListDecoder.decode(json, parsed)
+                ?: error("stored collections payload is not a JSON array")
+            undecodableEntries = result.undecodable
+            if (result.undecodable.isNotEmpty()) {
+                log.w { "Kept ${result.undecodable.size} undecodable collection entries raw (local storage)" }
+            }
+            val decoded = result.collections
             val normalized = normalizeCollections(decoded, source = "local storage")
             _collections.value = CollectionMobileSettingsRepository.applyToCollections(normalized)
             if (normalized.size != decoded.size) {
@@ -74,12 +81,14 @@ object CollectionRepository {
         hasLoaded = false
         _collections.value = emptyList()
         rawCollectionsJson = JsonArray(emptyList())
+        undecodableEntries = emptyList()
     }
 
     fun clearLocalState() {
         hasLoaded = false
         _collections.value = emptyList()
         rawCollectionsJson = JsonArray(emptyList())
+        undecodableEntries = emptyList()
     }
 
     fun getCollection(id: String): Collection? =
@@ -145,6 +154,7 @@ object CollectionRepository {
                 throw IllegalArgumentException(validation.error.orEmpty())
             }
             rawCollectionsJson = json.parseToJsonElement(jsonString)
+            undecodableEntries = emptyList()
             val imported = json.decodeFromString<List<Collection>>(jsonString).deduplicatedById()
             _collections.value = CollectionMobileSettingsRepository.applyToCollections(imported)
             persist()
@@ -225,8 +235,13 @@ object CollectionRepository {
         }
     }
 
-    internal fun applyFromRemote(collections: List<Collection>, rawJson: JsonElement) {
+    internal fun applyFromRemote(
+        collections: List<Collection>,
+        rawJson: JsonElement,
+        undecodable: List<JsonElement> = emptyList(),
+    ) {
         rawCollectionsJson = rawJson
+        undecodableEntries = undecodable
         val normalized = normalizeCollections(collections, source = "remote sync")
         _collections.value = CollectionMobileSettingsRepository.applyToCollections(normalized)
         persist(sync = false)
@@ -265,7 +280,7 @@ object CollectionRepository {
     }
 
     private fun mergedCollectionsJson(): JsonArray =
-        CollectionJsonPreserver.merge(json, rawCollectionsJson, _collections.value).also {
+        CollectionJsonPreserver.merge(json, rawCollectionsJson, _collections.value, undecodableEntries).also {
             rawCollectionsJson = it
         }
 }

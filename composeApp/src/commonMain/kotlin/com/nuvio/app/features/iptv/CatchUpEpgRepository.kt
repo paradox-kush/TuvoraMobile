@@ -6,6 +6,7 @@ import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One channel's history, fetched lazily and kept on disk.
@@ -29,6 +30,18 @@ internal object CatchUpEpgRepository {
 
     private val gate = Mutex()
     private val inFlight = HashMap<String, CompletableDeferred<LoadStatus>>()
+
+    /**
+     * One history fetch in flight per PLAYLIST (guarded by [gate]). Panels frequently allow one connection in total,
+     * and Apple TV's guide asks for several rows at once (TvGuideEpg's two-worker queue plus the focused row), so a
+     * second channel of the same playlist waits for the first rather than stacking a parallel request. Waiting, not
+     * cancelling: the earlier request has already reached the panel, so cancelling it saves the panel nothing, and
+     * the waiter re-checks [refusals] — a run of refusals ends the queue without another request.
+     */
+    private val playlistGates = HashMap<String, Mutex>()
+
+    /** Per-playlist refusal memory: stops re-asking a panel that keeps refusing the history call. */
+    internal var refusals = GuideHistoryRefusalPolicy(clock = { TraktPlatformClock.nowEpochMs() })
 
     /** `server_info` costs a whole panel round trip, so it is asked once per account per session. */
     private val clockOffsets = HashMap<String, Long?>()
@@ -66,8 +79,12 @@ internal object CatchUpEpgRepository {
      * deadline and a failure is reported (`iptv_load`) and RETURNED as [LoadStatus.Failed] — never read as "this
      * channel has no history". The guide still falls back to now-and-next and re-asks on its next travel step
      * (a failure stamps nothing). [LoadStatus.Idle] = nothing was asked (not Xtream, or the stored table is fresh).
+     *
+     * A playlist whose panel keeps refusing the call is not asked again for a while ([GuideHistoryRefusalPolicy]):
+     * the answer is [LoadStatus.Failed] with NO request and NO report. [userRetry] (the viewer's own Retry) asks
+     * through that cooldown once. At most one fetch per playlist is in flight ([playlistGates]).
      */
-    suspend fun ensureHistory(account: XtreamAccount, streamId: Int): LoadStatus {
+    suspend fun ensureHistory(account: XtreamAccount, streamId: Int, userRetry: Boolean = false): LoadStatus {
         // A Stalker portal has no per-channel history call: its aired programmes (and the ids a replay is
         // addressed by) come from the ONE bulk guide, so "history is on disk" means that fetch has landed.
         // The window read that follows waits on it instead of racing it on a first open.
@@ -81,6 +98,8 @@ internal object CatchUpEpgRepository {
 
         val fetchedAt = runCatching { IptvContentDb.epgChannelFetchedAt(account.id, channelId) }.getOrNull()
         if (!CatchUpEpgPolicy.shouldFetch(fetchedAt, nowMs)) return LoadStatus.Idle
+        // The panel is refusing this playlist's history: no request, no report, and Failed — never Empty.
+        if (!refusals.admit(account.id, userRetry)) return REFUSED
 
         val key = "${account.id}#$channelId"
         val (deferred, isOwner) = gate.withLock {
@@ -90,20 +109,70 @@ internal object CatchUpEpgRepository {
             d to true
         }
         if (!isOwner) return deferred.await()
+        // Failed unless a fetch settles: an owner cancelled before it does (focus moved) leaves its joiners Failed,
+        // which they treat like any other failed fetch — fall back to now-and-next.
         var status: LoadStatus = LoadStatus.Failed(timedOut = false)
         try {
-            val outcome = BoundedLoad.run(
-                surface = LoadSurface.GUIDE_HISTORY,
-                isEmpty = { rows: Int -> rows == 0 },
-                report = mapOf("source_type" to account.sourceType),
-            ) { fetchChannel(account, streamId, channelId, nowMs) }
-            status = outcome.status
+            status = fetchOnePerPlaylist(account, streamId, channelId, userRetry)
         } finally {
             gate.withLock { inFlight.remove(key) }
             deferred.complete(status)
         }
         return status
     }
+
+    /**
+     * The fetch behind the playlist's gate, under ONE [LoadSurface.GUIDE_HISTORY] deadline that starts BEFORE the
+     * wait: Apple TV's focused row can queue behind one or two neighbour prefetches, and a deadline that only began
+     * once the gate was held let that row spin for 40-60 s (bounded-load rule: the deadline covers the wait). The
+     * work gets what is left of the deadline.
+     *
+     * A fetch whose deadline ran out while it was still queued made no request: it ends Failed(timedOut), but
+     * reports nothing (there was no load at the panel to report) and is not counted by [refusals] (the panel did
+     * not refuse anything — it was busy answering this playlist's previous request).
+     */
+    private suspend fun fetchOnePerPlaylist(
+        account: XtreamAccount,
+        streamId: Int,
+        channelId: String,
+        userRetry: Boolean,
+    ): LoadStatus {
+        val budgetMs = BoundedLoad.stallMs(LoadSurface.GUIDE_HISTORY)
+        val queuedAt = BoundedLoad.clock()
+        val playlistGate = gate.withLock { playlistGates.getOrPut(account.id) { Mutex() } }
+        // `acquired`, not the timeout's result, decides: the timeout can fire right as lock() returns, and a held
+        // gate must be used (and released) rather than leaked.
+        var acquired = false
+        withTimeoutOrNull(budgetMs) {
+            playlistGate.lock()
+            acquired = true
+        }
+        if (!acquired) return QUEUED_PAST_DEADLINE
+        try {
+            // Re-asked after the wait: the fetch this one queued behind may have just opened the cooldown.
+            if (!refusals.admit(account.id, userRetry)) return REFUSED
+            val remainingMs = budgetMs - (BoundedLoad.clock() - queuedAt)
+            if (remainingMs <= 0L) return QUEUED_PAST_DEADLINE
+            val outcome = BoundedLoad.run(
+                surface = LoadSurface.GUIDE_HISTORY,
+                isEmpty = { rows: Int -> rows == 0 },
+                report = mapOf("source_type" to account.sourceType),
+                budgetMs = remainingMs,
+            ) { fetchChannel(account, streamId, channelId, TraktPlatformClock.nowEpochMs()) }
+            // Recorded only for a SETTLED fetch: a caller that left mid-fetch throws past this, and a
+            // cancelled fetch says nothing about the panel.
+            if (outcome is LoadOutcome.Failed) refusals.recordFailure(account.id) else refusals.recordSuccess(account.id)
+            return outcome.status
+        } finally {
+            playlistGate.unlock()
+        }
+    }
+
+    /** A fetch whose deadline ran out while it waited for the playlist's previous fetch: no request was made. */
+    private val QUEUED_PAST_DEADLINE: LoadStatus = LoadStatus.Failed(timedOut = true)
+
+    /** What a fetch the refusal cooldown skipped reads as: a failure (the panel refused), not a deadline. */
+    private val REFUSED: LoadStatus = LoadStatus.Failed(timedOut = false)
 
     private suspend fun fetchChannel(
         account: XtreamAccount,
@@ -182,8 +251,9 @@ internal object CatchUpEpgRepository {
         )
     }
 
-    /** Drops the session's cached panel facts — used when a playlist's options change. */
+    /** Drops the session's cached panel facts and its history refusals — used when a playlist's options change or it is removed. */
     fun forget(accountId: String) {
+        refusals.forget(accountId)
         panelFactsFetched.remove(accountId)
         clockOffsets.remove(accountId)
         allowedFormats.remove(accountId)

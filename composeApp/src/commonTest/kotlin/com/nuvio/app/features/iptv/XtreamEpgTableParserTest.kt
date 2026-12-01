@@ -245,7 +245,8 @@ class XtreamEpgTableParserTest {
     /** A panel answering an error object where the table should be must not read as "no guide". */
     @Test
     fun `a body with no listings array throws rather than reading as empty`() {
-        assertFailsWith<IllegalStateException> {
+        // Its own type, so iptv_load's error_type tells a refusing panel from a cut-off body.
+        assertFailsWith<EpgTableMissingListingsException> {
             val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
             parser.feed("""{"user_info":{"auth":0}}""")
             parser.finish()
@@ -258,11 +259,94 @@ class XtreamEpgTableParserTest {
      */
     @Test
     fun `a truncated body throws rather than committing a partial channel`() {
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<EpgTableTruncatedException> {
             val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
             parser.feed("""{"epg_listings":[""" + row("half", now - hour, now))
             parser.finish()
         }
+    }
+
+    /** Both stay IllegalStateExceptions, as the `check` throws they replace were: callers treat them alike (Failed). */
+    @Test
+    fun `both parse failures are still illegal states with distinct telemetry names`() {
+        val missing = assertFailsWith<IllegalStateException> {
+            XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}.apply { feed("""{"user_info":{"auth":0}}""") }.finish()
+        }
+        val truncated = assertFailsWith<IllegalStateException> {
+            XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}.apply { feed("""{"epg_listings":[""") }.finish()
+        }
+        assertEquals("EpgTableMissingListingsException", com.nuvio.app.core.telemetry.api.TelemetryErrorName.of(missing))
+        assertEquals("EpgTableTruncatedException", com.nuvio.app.core.telemetry.api.TelemetryErrorName.of(truncated))
+    }
+
+    // --- body shapes, matched case for case with NuvioTV's XtreamSimpleDataTable --------------
+
+    private fun finishOf(body: String, chunkSize: Int = Int.MAX_VALUE): Int {
+        val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
+        body.chunked(chunkSize).forEach(parser::feed)
+        return parser.finish()
+    }
+
+    /** PHP encodes an empty list as `[]`: an honest empty table that must not start the refusal cooldown. */
+    @Test
+    fun `a bare empty array is an empty table`() {
+        assertEquals(0, finishOf("[]"))
+        assertEquals(0, finishOf("  [ \n ]  ", chunkSize = 1), "whitespace and chunking do not change the answer")
+    }
+
+    /**
+     * Regression: the shape check read a UTF-8 BOM as "not a table", so a PHP panel that prefixes one answered every
+     * channel with EpgTableMissingListingsException and three of them opened the refusal cooldown on a healthy panel.
+     */
+    @Test
+    fun `a BOM before the body is ignored`() {
+        val bom = "\uFEFF"
+        val listings = bom + body(row("show", now - 2 * hour, now - hour))
+        assertEquals(1, parse(listings).programmes.size, "a BOM-prefixed table still yields its rows")
+        assertEquals(1, parse(listings, chunkSize = 1).programmes.size, "also fed one char at a time")
+        assertEquals(0, finishOf(bom + "[]"), "a BOM-prefixed bare empty array is still an empty table")
+        assertEquals(0, finishOf(bom + "[]", chunkSize = 1), "also fed one char at a time")
+    }
+
+    @Test
+    fun `null listings are an empty table`() {
+        assertEquals(0, finishOf("""{"epg_listings":null}"""))
+        assertEquals(0, finishOf("""{"user_info":{"auth":1}, "epg_listings" : null}""", chunkSize = 3))
+    }
+
+    @Test
+    fun `false listings are an empty table`() {
+        assertEquals(0, finishOf("""{"epg_listings":false}"""))
+    }
+
+    @Test
+    fun `a body with no listings at all is missing listings`() {
+        val bodies = listOf(
+            """{}""",
+            "",
+            "   ",
+            "\"Access denied\"",
+            "<html><body>blocked</body></html>",
+            """[{"title":"x"}]""",
+        )
+        for (body in bodies) {
+            assertFailsWith<EpgTableMissingListingsException>("body <$body> has no listings") { finishOf(body) }
+        }
+    }
+
+    @Test
+    fun `a body cut off right after the listings key is truncated`() {
+        assertFailsWith<EpgTableTruncatedException> { finishOf("""{"epg_listings":""") }
+    }
+
+    /** A few panels key the listings by index; one character of difference must not lose the whole guide. */
+    @Test
+    fun `listings keyed by index are read like an array`() {
+        val body = """{"epg_listings":{"0":""" + row("first", now - 2 * hour, now - hour) +
+            ""","1":""" + row("second", now - hour, now) + "}}"
+        val parser = XtreamEpgTableParser(json, nowMs = now, catchUpDays = 7) {}
+        body.chunked(5).forEach(parser::feed)
+        assertEquals(2, parser.finish())
     }
 
     /** An empty but well-formed table is a real answer: this channel has no guide. */
