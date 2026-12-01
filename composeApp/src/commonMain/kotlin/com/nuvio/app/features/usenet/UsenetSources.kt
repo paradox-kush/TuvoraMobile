@@ -6,11 +6,11 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 
 /**
- * How Nuvio names itself to indexers and NZB servers. Built from the installed version, so it
+ * How Tuvora names itself to indexers and NZB servers. Built from the installed version, so it
  * follows every update.
  */
 internal val NUVIO_USER_AGENT: String
-    get() = "Nuvio/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}"
+    get() = "Tuvora/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}"
 
 internal const val USER_AGENT = "User-Agent"
 
