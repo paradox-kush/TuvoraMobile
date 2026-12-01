@@ -27,6 +27,12 @@ class TvAssSubtitleStylePolicyTest {
     }
 
     @Test
+    fun `an add-on subtitle badge comes from its URL`() {
+        assertEquals("ASS", TvAssSubtitleStylePolicy.addonBadgeLabel(addon("https://x/sub.SSA?x=1#t")))
+        assertNull(TvAssSubtitleStylePolicy.addonBadgeLabel(addon("https://x/sub.srt")))
+    }
+
+    @Test
     fun `an embedded ASS track on libmpv uses the ASS style`() {
         assertTrue(TvAssSubtitleStylePolicy.isActive(rendersAssNatively = true, addonSubtitle = null, selectedTrackCodec = "ass"))
         assertFalse(TvAssSubtitleStylePolicy.isActive(rendersAssNatively = true, addonSubtitle = null, selectedTrackCodec = "subrip"))

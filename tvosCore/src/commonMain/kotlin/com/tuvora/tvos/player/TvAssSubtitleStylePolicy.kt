@@ -23,6 +23,9 @@ object TvAssSubtitleStylePolicy {
     /** The badge label for a track's codec, or null when the track is plain text. */
     fun badgeLabel(codec: String?): String? = subtitleFormatBadgeForCodec(codec)?.label
 
+    /** An add-on subtitle's badge, from its URL (upstream AddonSubtitle.formatBadge: .ass / .ssa). */
+    fun addonBadgeLabel(subtitle: AddonSubtitle): String? = subtitle.formatBadge?.label
+
     fun isActive(
         rendersAssNatively: Boolean,
         addonSubtitle: AddonSubtitle?,
