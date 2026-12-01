@@ -32,7 +32,6 @@ import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PictureMemoryScope
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
-import com.nuvio.app.features.player.StreamInfoLine
 import com.nuvio.app.features.player.SubtitleAutoSyncUiState
 import com.nuvio.app.features.player.SubtitleModal
 import com.nuvio.app.features.player.SubtitleTrack
@@ -60,9 +59,6 @@ internal fun LiveFullscreenControls(
     resizeMode: PlayerResizeMode,
     zoom: VideoZoom,
     channelCount: Int,
-    streamInfoLines: List<StreamInfoLine>,
-    showStreamInfo: Boolean,
-    onStreamInfoAnimationComplete: () -> Unit,
     onStreamInfoClick: () -> Unit,
     onPlayPause: () -> Unit,
     onPreviousChannel: () -> Unit,
@@ -127,9 +123,6 @@ internal fun LiveFullscreenControls(
                 isLocked = false,
                 onInteraction = onInteraction,
                 isLive = true,
-                streamInfoLines = streamInfoLines,
-                showStreamInfo = showStreamInfo,
-                onStreamInfoAnimationComplete = onStreamInfoAnimationComplete,
                 onLockToggle = null,
                 onBack = onBack,
                 onTogglePlayback = onPlayPause,

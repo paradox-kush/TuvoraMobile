@@ -2778,8 +2778,6 @@
     <string name="settings_playback_picture_in_picture_description">Keep playing in a floating window when you leave the app.</string>
     <string name="settings_playback_picture_in_picture_blocked">Blocked by system settings</string>
     <string name="settings_playback_picture_in_picture_blocked_description">Android is blocking Picture-in-Picture for Tuvora, so playback continues as audio only. Tap to allow it.</string>
-    <string name="settings_playback_stream_info">Stream info</string>
-    <string name="settings_playback_stream_info_description">Briefly show quality, codec and bitrate when playback starts</string>
     <string name="theme_marigold">Marigold</string>
     <string name="home_empty_iptv_hint_title">No content yet</string>
     <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add IPTV provider to add your playlist.</string>
@@ -2802,12 +2800,6 @@
     <string name="profile_make_primary_failed">Couldn't change the main profile. Check your connection and try again.</string>
     <string name="profile_make_primary_title">Change main profile</string>
     <string name="profile_pin_current_required">This profile already has a PIN. Enter the current PIN to change it.</string>
-    <string name="stream_info_frame_rate_value">%1$s fps</string>
-    <string name="stream_info_bitrate_mbps">%1$s Mbps</string>
-    <string name="stream_info_bitrate_kbps">%1$s kbps</string>
-    <string name="stream_info_channels_mono">Mono</string>
-    <string name="stream_info_channels_stereo">Stereo</string>
-    <string name="stream_info_channels_other">%1$dch</string>
     <string name="settings_donate_description">Support the development of Tuvora</string>
     <string name="announcement_dismiss">Dismiss announcement</string>
     <string name="external_link_open_failed_copied">Couldn't open a browser. Link copied: %1$s</string>
