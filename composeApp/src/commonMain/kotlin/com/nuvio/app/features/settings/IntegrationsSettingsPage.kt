@@ -13,6 +13,9 @@ import nuvio.composeapp.generated.resources.settings_integrations_mdblist_descri
 import nuvio.composeapp.generated.resources.settings_integrations_debrid_description
 import nuvio.composeapp.generated.resources.settings_integrations_section_title
 import nuvio.composeapp.generated.resources.settings_integrations_tmdb_description
+import nuvio.composeapp.generated.resources.compose_settings_page_usenet
+import nuvio.composeapp.generated.resources.settings_integrations_usenet_description
+import com.nuvio.app.features.usenet.UsenetRepository
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.integrationsContent(
@@ -21,6 +24,7 @@ internal fun LazyListScope.integrationsContent(
     onMdbListClick: () -> Unit,
     onDebridClick: () -> Unit,
     onIptvClick: () -> Unit,
+    onUsenetClick: () -> Unit,
     /** Null when no media-server feature is registered: the row is simply absent. */
     onMediaServersClick: (() -> Unit)? = null,
 ) {
@@ -53,6 +57,16 @@ internal fun LazyListScope.integrationsContent(
                         description = stringResource(Res.string.settings_integrations_debrid_description),
                         isTablet = isTablet,
                         onClick = onDebridClick,
+                    )
+                }
+                // Directly after Debrid, where NuvioTV lists it (store builds: usenetEnabled=false hides it).
+                if (UsenetRepository.isSupported) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.compose_settings_page_usenet),
+                        description = stringResource(Res.string.settings_integrations_usenet_description),
+                        isTablet = isTablet,
+                        onClick = onUsenetClick,
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)

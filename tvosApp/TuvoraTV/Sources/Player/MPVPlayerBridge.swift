@@ -188,6 +188,9 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
         guard let t = playerVC?.subtitleTracks, Int(at) < t.count else { return false }
         return t[Int(at)].selected
     }
+    // Upstream subtitle format badge (2026-12-01 sync). Apple TV's track list does not carry the codec yet,
+    // so no badge is shown (named gap; the iPhone bridge reads it from its property shadow).
+    func getSubtitleTrackCodec(at: Int32) -> String { "" }
 
     func selectAudioTrack(trackId: Int32) { playerVC?.selectAudio(Int(trackId)) }
     func applyAudioLanguagePreferences(languages: [String]) {
@@ -212,7 +215,11 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
         fontSize: Float,
         subPos: Int32,
         stripSdh: Bool,
-        styledOverlay: Bool
+        styledOverlay: Bool,
+        // Upstream ASS/SSA styling (2026-12-01 sync). Apple TV keeps mpv's own ASS rendering
+        // (sub-ass-override=no) and has no ASS style settings: named gap, accepted and ignored.
+        customizeAss: Bool,
+        assScale: Double
     ) {
         playerVC?.applySubtitleStyle(
             textColor: textColor,

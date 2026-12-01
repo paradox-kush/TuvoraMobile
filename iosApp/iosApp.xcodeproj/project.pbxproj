@@ -13,6 +13,7 @@
 		5950F0BCA7E4790326ACD8ED /* captions.srt in Resources */ = {isa = PBXBuildFile; fileRef = E27F0F006756F30DE4E82AEC /* captions.srt */; };
 		7397CF462F80FE3A00AC0F84 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6A7B8C9D0E1F2 /* MPVKit */; };
 		7397CF472F80FE3A00AC0F85 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = C0C1C2C3C4C5C6C7C8C9CACB /* PostHog */; };
+		00D03D91225651D5731ABC43 /* sherpa-onnx in Frameworks */ = {isa = PBXBuildFile; productRef = E603BFE30915ECF4124745D6 /* sherpa-onnx */; };
 		C775C0E7A7F486CE63FEB866 /* SubtitlePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */; };
 		E13BB6F776079BECB1C385AE /* styled.ass in Resources */ = {isa = PBXBuildFile; fileRef = 392AF87E6B301A2EF4CDCAC6 /* styled.ass */; };
 /* End PBXBuildFile section */
@@ -114,6 +115,7 @@
 			files = (
 				7397CF462F80FE3A00AC0F84 /* MPVKit in Frameworks */,
 				7397CF472F80FE3A00AC0F85 /* PostHog in Frameworks */,
+				00D03D91225651D5731ABC43 /* sherpa-onnx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,6 +256,7 @@
 			packageProductDependencies = (
 				A1B2C3D4E5F6A7B8C9D0E1F2 /* MPVKit */,
 				C0C1C2C3C4C5C6C7C8C9CACB /* PostHog */,
+				E603BFE30915ECF4124745D6 /* sherpa-onnx */,
 			);
 			productName = iosApp;
 			productReference = 07921B4E8F8546BEE682C2FE /* Tuvora.app */;
@@ -289,6 +292,7 @@
 			packageReferences = (
 				F1E2D3C4B5A6F7E8D9C0B1A2 /* XCLocalSwiftPackageReference "../MPVKit" */,
 				B0B1B2B3B4B5B6B7B8B9BABB /* XCRemoteSwiftPackageReference "posthog-ios" */,
+				75DBC0B8F3AD53303D6E38D2 /* XCRemoteSwiftPackageReference "sherpa-onnx" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AD93033A33973C81BB77B73A /* Products */;
@@ -805,6 +809,14 @@
 				minimumVersion = 3.63.1;
 			};
 		};
+		75DBC0B8F3AD53303D6E38D2 /* XCRemoteSwiftPackageReference "sherpa-onnx" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/k2-fsa/sherpa-onnx";
+			requirement = {
+				kind = exactVersion;
+				version = 1.13.8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -817,6 +829,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B0B1B2B3B4B5B6B7B8B9BABB /* XCRemoteSwiftPackageReference "posthog-ios" */;
 			productName = PostHog;
+		};
+		E603BFE30915ECF4124745D6 /* sherpa-onnx */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 75DBC0B8F3AD53303D6E38D2 /* XCRemoteSwiftPackageReference "sherpa-onnx" */;
+			productName = "sherpa-onnx";
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

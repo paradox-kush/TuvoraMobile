@@ -56,9 +56,13 @@ object HomeRepository {
     // Rows whose last fetch failed; fetched again by [AddonLoadRetryPolicy], never the ones that loaded.
     private var failedCacheKeys: Set<String> = emptySet()
 
-    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+    fun refresh(
+        addons: List<ManagedAddon>,
+        force: Boolean = false,
+        definitions: List<HomeCatalogDefinition>? = null,
+    ) {
         val activeAddons = addons.enabledAddons()
-        val requests = buildHomeCatalogDefinitions(activeAddons)
+        val requests = definitions ?: buildHomeCatalogDefinitions(activeAddons)
         currentDefinitions = requests
         val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)

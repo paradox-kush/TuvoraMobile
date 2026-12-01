@@ -16,6 +16,8 @@ actual object AppFeaturePolicy {
     // Store builds ship without torrent streaming, same posture as addons above;
     // sideload full builds keep it (upstream sets true here).
     actual val p2pEnabled: Boolean = false
+    // Usenet is a download-source engine: same store posture as P2P and debrid (upstream sets true).
+    actual val usenetEnabled: Boolean = false
     actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.EXTERNAL
     actual val heroTrailerPlaybackSupported: Boolean = false
     actual val inAppUpdaterEnabled: Boolean = false

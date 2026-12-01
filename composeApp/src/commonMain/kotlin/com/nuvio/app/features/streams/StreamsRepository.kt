@@ -18,6 +18,10 @@ import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.servers.loadBounded
 import kotlin.concurrent.Volatile
+import com.nuvio.app.features.usenet.BuiltInUsenetOrder
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -51,6 +56,18 @@ object StreamsRepository {
     private var manifestWaitJob: Job? = null
     @Volatile
     private var addonManifestsPending = false
+
+    init {
+        // A release that just failed for good, or played, is relabelled and moved in the list on screen.
+        scope.launch {
+            UsenetPlayback.outcomeChanges.drop(1).collect {
+                _uiState.update { current ->
+                    val groups = UsenetPlayback.arrangeOutcomes(current.groups)
+                    if (groups === current.groups) current else current.copy(groups = groups)
+                }
+            }
+        }
+    }
 
     fun requestToken(
         type: String,
@@ -270,6 +287,8 @@ object StreamsRepository {
             repositories = pluginUiState.repositories,
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
+        // Built-in sources are searched on play, so a title can play even with no addon installed.
+        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
         // Xtream IPTV as a stream source for TMDB content: each enabled account gets a
         // group; the TMDB->stream match runs per account (index + verify + cache).
@@ -280,7 +299,7 @@ object StreamsRepository {
         val xtreamSourceGroups = streamProvider.matchSourceGroups(type)
         log.d { "Xtream match targets: ${xtreamSourceGroups.size} type=$type" }
 
-        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty()) {
+        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 isAnyLoading = false,
@@ -299,6 +318,7 @@ object StreamsRepository {
                     addonName = addon.displayTitle.ifBlank { manifest.name },
                     addonId = addon.streamAddonInstanceId(manifest.id),
                     manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
                 )
             }
 
@@ -321,7 +341,7 @@ object StreamsRepository {
             )
         }
 
-        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty()) {
+        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             when (StreamSourcePresentationPolicy.noLaneOutcome(addonCounts, manifestWaitElapsed)) {
                 NoLaneOutcome.WaitForAddons -> {
                     addonManifestsPending = true
@@ -351,7 +371,13 @@ object StreamsRepository {
         }
 
         // Initialise loading placeholders
-        val installedAddonOrder = streamAddons.map { it.addonName }
+        // Built-in Usenet is listed where it was placed among the addons, and counts as one for auto-play.
+        val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
+            addonNames = streamAddons.map { it.addonName },
+            addonUrls = streamAddons.map { it.manifestUrl },
+            usenetName = usenetSource?.addonName,
+            addonsAbove = UsenetRepository.sources().addonsAbove,
+        )
         val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
@@ -373,7 +399,8 @@ object StreamsRepository {
                 streams = emptyList(),
                 isLoading = true,
             )
-        } + serverSources.map { it.loadingGroup() }, installedAddonOrder, preferredGroupIds)
+        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
+            installedAddonOrder, preferredGroupIds)
         addonManifestsPending = waitForManifests
         val isInitiallyLoading = initialGroups.any { it.isLoading } || addonManifestsPending
         _uiState.value = StreamsUiState(
@@ -424,11 +451,13 @@ object StreamsRepository {
             val totalTasks = streamAddons.size +
                 pluginProviderGroups.sumOf { it.scrapers.size } +
                 xtreamSourceGroups.size +
-                serverSources.size
+                serverSources.size +
+                (if (usenetSource != null) 1 else 0)
 
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
             val debridAvailabilityJobs = mutableListOf<Job>()
+            val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
@@ -518,7 +547,7 @@ object StreamsRepository {
                 if (
                     _uiState.value.groups.areAutoPlaySourcesLoaded(
                         source = playerSettings.streamAutoPlaySource,
-                        installedAddonIds = installedAddonIds,
+                        installedAddonIds = autoPlayAddonIds,
                     )
                 ) {
                     settleAutoPlay(evaluateAutoPlay())
@@ -532,10 +561,12 @@ object StreamsRepository {
             }
 
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
+                // Results held from earlier predate releases tried since: label and arrange them again.
+                val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
                 val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(group),
+                    groups = listOf(arrangedGroup),
                     rules = streamBadgeRules,
-                ).firstOrNull() ?: group
+                ).firstOrNull() ?: arrangedGroup
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,
@@ -699,6 +730,28 @@ object StreamsRepository {
 
             serverSources.forEach { source ->
                 launch { publishCompletion(StreamLoadCompletion.Addon(source.loadBounded())) }
+            }
+
+            // Upstream's built-in Usenet lane. Its search emits a group per indexer answer and stays loading
+            // until the last one; the fork counts one completion per lane, so intermediate groups are
+            // published directly and only the settled group goes through the completion channel.
+            usenetSource?.let { source ->
+                nonIptvLoads += launch {
+                    var last: AddonStreamGroup? = null
+                    val settled = try {
+                        source.search().collect { group ->
+                            last = group
+                            if (group.isLoading) publishAddonGroup(presentStreamGroup(group))
+                        }
+                        (last ?: source.loadingGroup()).copy(isLoading = false)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        // A failed lane is reported on its group, never allowed to cancel the whole list.
+                        (last ?: source.loadingGroup()).copy(isLoading = false, error = error.laneFailureMessage() ?: error.message)
+                    }
+                    publishCompletion(StreamLoadCompletion.Addon(settled))
+                }
             }
 
             pluginProviderGroups.forEach { providerGroup ->

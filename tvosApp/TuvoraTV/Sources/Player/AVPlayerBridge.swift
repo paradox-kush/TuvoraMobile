@@ -150,6 +150,7 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func getSubtitleTrackLabel(at: Int32) -> String { options(.legible).flatMap { Int(at) < $0.1.count ? label($0.1[Int(at)]) : nil } ?? "" }
     func getSubtitleTrackLang(at: Int32) -> String { options(.legible).flatMap { Int(at) < $0.1.count ? lang($0.1[Int(at)]) : nil } ?? "" }
     func isSubtitleTrackSelected(at: Int32) -> Bool { selected(.legible, at) }
+    func getSubtitleTrackCodec(at: Int32) -> String { "" }
 
     func selectAudioTrack(trackId: Int32) {
         guard let (group, opts) = options(.audible), Int(trackId) < opts.count else { return }
@@ -177,7 +178,8 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     // Styled-overlay subtitles are an iPhone feature; Apple TV keeps mpv subtitle rendering (styledOverlay = false).
     func setSubtitleTextHandler(handler: SubtitleTextHandler?) {}
     func applySubtitleStyle(textColor: String, backgroundColor: String, outlineColor: String, outlineSize: Float,
-                            bold: Bool, fontSize: Float, subPos: Int32, stripSdh: Bool, styledOverlay: Bool) {}
+                            bold: Bool, fontSize: Float, subPos: Int32, stripSdh: Bool, styledOverlay: Bool,
+                            customizeAss: Bool, assScale: Double) {}
 
     func getIsLoading() -> Bool {
         guard let item = player.currentItem else { return true }

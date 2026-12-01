@@ -7,6 +7,8 @@ import com.nuvio.app.core.telemetry.api.funnelSaveTried
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.core.build.AppFeaturePolicy
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.SyncSession
 import com.nuvio.app.core.sync.putSyncOriginClientId
@@ -57,6 +59,9 @@ private data class AddonPushItem(
 )
 
 private const val ADDON_PUSH_DEBOUNCE_MS = 500L
+
+internal fun shouldPushAddonsToServer(authState: AuthState): Boolean =
+    authState is AuthState.Authenticated && !authState.isAnonymous
 
 object AddonRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -528,6 +533,11 @@ object AddonRepository {
         pushJob = scope.launch {
             try {
                 delay(ADDON_PUSH_DEBOUNCE_MS)
+                // Upstream re-check after the debounce: the session may have ended meanwhile.
+                if (!SyncSession.canPush()) {
+                    log.d { "pushToServer() — cancelled: signed-in session no longer active" }
+                    return@launch
+                }
                 sendToServer(profileId, addons)
             } catch (error: CancellationException) {
                 throw error

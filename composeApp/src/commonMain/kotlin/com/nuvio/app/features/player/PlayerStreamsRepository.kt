@@ -39,6 +39,10 @@ import com.nuvio.app.features.streams.supportsStream
 import com.nuvio.app.features.streams.toEmptyStateReason
 import com.nuvio.app.features.streams.toPluginProviderGroups
 import com.nuvio.app.features.streams.toStreamItem
+import com.nuvio.app.features.usenet.BuiltInUsenetOrder
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.features.usenet.UsenetRepository
+import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -75,10 +80,26 @@ object PlayerStreamsRepository {
     private var episodeStreamsJob: Job? = null
     private var episodeStreamsRequestKey: String? = null
 
+    init {
+        // A release that just failed for good, or played, is relabelled and moved in both panels.
+        scope.launch {
+            UsenetPlayback.outcomeChanges.drop(1).collect {
+                for (state in listOf(_sourceState, _episodeStreamsState)) {
+                    state.update { current ->
+                        val groups = UsenetPlayback.arrangeOutcomes(current.groups)
+                        if (groups === current.groups) current else current.copy(groups = groups)
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * [forceMintIptv] — set ONLY by the in-player expired-link refresh: a Stalker row whose policy
      * verdict is static would otherwise rebuild the very URL that just 401'd; the refresh needs a
      * freshly minted create_link (see StalkerPlaybackLinkPolicy / resolveMovieUrl's forceMint).
+     *
+     * [parentMetaId] is the title's own id, which built-in Usenet maps an anime catalog's episode by.
      */
     fun loadSources(
         type: String,
@@ -87,6 +108,7 @@ object PlayerStreamsRepository {
         episode: Int? = null,
         forceRefresh: Boolean = false,
         forceMintIptv: Boolean = false,
+        parentMetaId: String? = null,
     ) {
         fetchStreams(
             type = type,
@@ -95,6 +117,7 @@ object PlayerStreamsRepository {
             episode = episode,
             forceRefresh = forceRefresh,
             forceMintIptv = forceMintIptv,
+            parentMetaId = parentMetaId,
             stateFlow = _sourceState,
             requestKeyHolder = { sourceRequestKey },
             setRequestKey = { sourceRequestKey = it },
@@ -109,6 +132,7 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
+        parentMetaId: String? = null,
     ) {
         fetchStreams(
             type = type,
@@ -117,6 +141,7 @@ object PlayerStreamsRepository {
             episode = episode,
             forceRefresh = forceRefresh,
             forceMintIptv = false,
+            parentMetaId = parentMetaId,
             stateFlow = _episodeStreamsState,
             requestKeyHolder = { episodeStreamsRequestKey },
             setRequestKey = { episodeStreamsRequestKey = it },
@@ -202,6 +227,7 @@ object PlayerStreamsRepository {
         episode: Int?,
         forceRefresh: Boolean,
         forceMintIptv: Boolean,
+        parentMetaId: String?,
         stateFlow: MutableStateFlow<StreamsUiState>,
         requestKeyHolder: () -> String?,
         setRequestKey: (String?) -> Unit,
@@ -320,7 +346,10 @@ object PlayerStreamsRepository {
         // fetch (next episode, episode switch, source switch) comes back empty for them.
         val xtreamSourceGroups = streamProvider.matchSourceGroups(type)
 
-        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty()) {
+        // The same built-in Usenet source as the stream screen.
+        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
+
+        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             stateFlow.value = StreamsUiState(
                 isAnyLoading = false,
                 emptyStateReason = com.nuvio.app.features.streams.StreamsEmptyStateReason.NoAddonsInstalled,
@@ -337,10 +366,11 @@ object PlayerStreamsRepository {
                     addonName = addon.displayTitle.ifBlank { manifest.name },
                     addonId = addon.streamAddonInstanceId(manifest.id),
                     manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
                 )
             }
 
-        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty()) {
+        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             // B162: add-ons still loading their manifests are not "no compatible add-on"; failed ones are not "empty".
             val addonCounts = StreamSourcePresentationPolicy.counts(installedAddons)
             when (StreamSourcePresentationPolicy.noLaneOutcome(addonCounts, manifestWaitElapsed)) {
@@ -358,6 +388,7 @@ object PlayerStreamsRepository {
                                 episode = episode,
                                 forceRefresh = false,
                                 forceMintIptv = forceMintIptv,
+                                parentMetaId = parentMetaId,
                                 stateFlow = stateFlow,
                                 requestKeyHolder = requestKeyHolder,
                                 setRequestKey = setRequestKey,
@@ -382,7 +413,12 @@ object PlayerStreamsRepository {
             return
         }
 
-        val installedAddonOrder = streamAddons.map { it.addonName }
+        val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
+            addonNames = streamAddons.map { it.addonName },
+            addonUrls = streamAddons.map { it.manifestUrl },
+            usenetName = usenetSource?.addonName,
+            addonsAbove = UsenetRepository.sources().addonsAbove,
+        )
         val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
             AddonStreamGroup(
                 addonName = addon.addonName,
@@ -404,7 +440,8 @@ object PlayerStreamsRepository {
                 streams = emptyList(),
                 isLoading = true,
             )
-        } + serverSources.map { it.loadingGroup() }, installedAddonOrder, preferredGroupIds)
+        } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
+            installedAddonOrder, preferredGroupIds)
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         stateFlow.value = StreamsUiState(
             groups = initialGroups,
@@ -422,7 +459,8 @@ object PlayerStreamsRepository {
             val totalTasks = streamAddons.size +
                 pluginProviderGroups.sumOf { it.scrapers.size } +
                 xtreamSourceGroups.size +
-                serverSources.size
+                serverSources.size +
+                (if (usenetSource != null) 1 else 0)
             val completions = Channel<StreamLoadCompletion>(capacity = Channel.BUFFERED)
             val debridAvailabilityJobs = mutableListOf<Job>()
 
@@ -433,10 +471,11 @@ object PlayerStreamsRepository {
             }
 
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
+                val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
                 val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(group),
+                    groups = listOf(arrangedGroup),
                     rules = streamBadgeRules,
-                ).firstOrNull() ?: group
+                ).firstOrNull() ?: arrangedGroup
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,
@@ -534,6 +573,26 @@ object PlayerStreamsRepository {
 
             serverSources.forEach { source ->
                 launch { publishCompletion(StreamLoadCompletion.Addon(source.loadBounded())) }
+            }
+
+            // Upstream's built-in Usenet lane (see StreamsRepository): intermediate per-indexer groups are
+            // published directly; only the settled group counts as this lane's one completion.
+            usenetSource?.let { source ->
+                nonIptvLoads += launch {
+                    var last: AddonStreamGroup? = null
+                    val settled = try {
+                        source.search().collect { group ->
+                            last = group
+                            if (group.isLoading) publishStreamGroup(presentStreamGroup(group))
+                        }
+                        (last ?: source.loadingGroup()).copy(isLoading = false)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        (last ?: source.loadingGroup()).copy(isLoading = false, error = error.laneFailureMessage() ?: error.message)
+                    }
+                    publishCompletion(StreamLoadCompletion.Addon(settled))
+                }
             }
 
             pluginProviderGroups.forEach { providerGroup ->
