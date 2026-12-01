@@ -3,6 +3,7 @@ package com.nuvio.app.core.telemetry.internal
 import com.nuvio.app.core.analytics.AnalyticsSink
 import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.storage.AppleDataDirectory
+import com.nuvio.app.core.telemetry.api.TelemetryLabGate
 import com.nuvio.app.core.telemetry.api.TelemetryStartup
 import com.nuvio.app.features.settings.SentrySettingsRepository
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -142,10 +143,19 @@ internal class IosTelemetryHost : TelemetryHost {
 object IosTelemetry {
     private var started = false
 
+    /**
+     * QA lab (`TUVORA_QA_LAB=1` in the process environment: simctl `SIMCTL_CHILD_TUVORA_QA_LAB=1`, XCUITest
+     * `launchEnvironment`), read once. Swift reads it BEFORE setting up the analytics SDK and skips the SDK and every
+     * sink when true; [start] runs the shared service silent. Apple TV's start reads the same value.
+     */
+    val isQaLab: Boolean by lazy {
+        TelemetryLabGate.isLab(NSProcessInfo.processInfo.environment[TelemetryLabGate.ENV_VAR] as? String)
+    }
+
     fun start() {
         if (started) return
         started = true
-        TelemetryRuntime.start(IosTelemetryHost())
+        TelemetryRuntime.start(IosTelemetryHost(), isQaLab)
         // Hooks chain: the one MainViewController installs later calls back into this one for real crashes.
         var previous: ((Throwable) -> Unit)? = null
         previous = setUnhandledExceptionHook { throwable ->

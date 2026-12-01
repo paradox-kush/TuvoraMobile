@@ -3,6 +3,9 @@ package com.nuvio.app.core.telemetry.internal
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.util.Log
+import com.nuvio.app.core.telemetry.api.QaMirror
+import com.nuvio.app.core.telemetry.api.TelemetryLabGate
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -17,7 +20,11 @@ object AndroidTelemetry {
     fun start(app: Application) {
         if (started) return
         started = true
-        TelemetryRuntime.start(AndroidTelemetryHost(app))
+        // QA lab (`setprop debug.tuvora.qa_lab 1`), read before anything can send: the service runs silent and the
+        // SDK is never set up (configurePostHog), so the lab's runs send nothing at all.
+        val qaLab = TelemetryLabGate.isLab(AndroidProcFacts.readQaLabProperty())
+        if (qaLab) Log.i(QaMirror.TAG, QA_LAB_LINE)
+        TelemetryRuntime.start(AndroidTelemetryHost(app), qaLab)
         installCrashHandler()
         trackForeground(app)
     }
@@ -38,13 +45,21 @@ object AndroidTelemetry {
 
     /** PostHog setup lives with the host so the SDK is named in one place. */
     fun configurePostHog(app: Application, crashReportsEnabled: Boolean) {
+        // QA lab: no SDK at all. Its static calls are no-ops until set up, and the service's host is already silent.
+        if (TelemetryRuntime.qaLab) return
         AndroidPostHogSetup.setup(app, crashReportsEnabled)
         // Re-wrap now that the SDK has installed its handler, then register super properties (needs a set-up SDK).
         installCrashHandler()
         TelemetryRuntime.service?.onSdkReady()
     }
 
-    fun setOptIn(enabled: Boolean) = AndroidPostHogSetup.setOptIn(enabled)
+    fun setOptIn(enabled: Boolean) {
+        if (TelemetryRuntime.qaLab) return
+        AndroidPostHogSetup.setOptIn(enabled)
+    }
+
+    /** One logcat line (tag `TuvoraQa`) so the lab can assert the switch took: the app saw the flag and sends nothing. */
+    private const val QA_LAB_LINE = """{"ev":"qa_lab","telemetry":"off"}"""
 
     private fun trackForeground(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
