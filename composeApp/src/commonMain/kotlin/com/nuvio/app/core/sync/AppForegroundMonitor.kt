@@ -13,6 +13,9 @@ internal enum class AppVisibility {
 
 internal expect object AppForegroundMonitor {
     fun events(): Flow<AppVisibility>
+
+    /** What a [AppVisibility.Foreground] from [events] means on this platform (see [ForegroundSignal]). */
+    val foregroundSignal: ForegroundSignal
 }
 
 /**

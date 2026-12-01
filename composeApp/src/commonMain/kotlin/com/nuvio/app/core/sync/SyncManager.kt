@@ -37,6 +37,8 @@ import kotlinx.coroutines.launch
 
 // Cadence (activity vs full, intervals, fork layers) lives in SyncCadencePolicy; this file executes it.
 private const val FOREGROUND_PULL_DELAY_MS = 2500L
+/** An overdue tick waits past the foreground pull, so on resume it finds that pull recent and skips. */
+private const val PERIODIC_OVERDUE_DELAY_MS = 10_000L
 
 internal enum class ProfileSyncStep {
     Addons,
@@ -348,7 +350,13 @@ object SyncManager {
     private var activityPullFreshness = ProfilePullFreshness()
     private var fullPullFreshness = ProfilePullFreshness()
     private var appVisible = false
-    private val periodicLoop = PeriodicSyncLoop(SyncCadencePolicy.PERIODIC_INTERVAL_MS) { profileId ->
+    /** When the app last went to the background (wall clock, so sleep counts as away); null = unknown. */
+    private var backgroundedAtEpochMs: Long? = null
+    private val periodicLoop = PeriodicSyncLoop(
+        intervalMs = SyncCadencePolicy.PERIODIC_INTERVAL_MS,
+        overdueDelayMs = PERIODIC_OVERDUE_DELAY_MS,
+        nowMs = EpisodeReleaseDatePlatform::nowEpochMs,
+    ) { profileId ->
         periodicTick(profileId)
     }
 
@@ -418,7 +426,7 @@ object SyncManager {
         accountScope
     }
 
-    private fun decide(trigger: SyncTrigger, profileId: Int): SyncPlan {
+    private fun decide(trigger: SyncTrigger, profileId: Int, awayMs: Long? = null): SyncPlan {
         val sources = if (trigger == SyncTrigger.PeriodicTick) activitySources() else null
         return synchronized(pullStateLock) {
             SyncCadencePolicy.decide(
@@ -431,6 +439,8 @@ object SyncManager {
                     activity = activityPullFreshness,
                     full = fullPullFreshness,
                     appVisible = appVisible,
+                    foregroundSignal = AppForegroundMonitor.foregroundSignal,
+                    awayMs = awayMs,
                     libraryIsNuvioSynced = sources?.first ?: true,
                     watchIsNuvioSynced = sources?.second ?: true,
                 ),
@@ -466,7 +476,19 @@ object SyncManager {
      */
     fun requestForegroundPull(profileId: Int, force: Boolean = false) {
         val trigger = if (force) SyncTrigger.ForcedActivity else SyncTrigger.Foreground
-        scheduleActivityPull(profileId, trigger, delayMs = if (force) 0L else FOREGROUND_PULL_DELAY_MS, reason = "foreground")
+        // Time away is captured now (and carried through the delay): the policy weighs a Desktop
+        // window-focus gain by it.
+        val awayMs = synchronized(pullStateLock) {
+            backgroundedAtEpochMs?.let { EpisodeReleaseDatePlatform.nowEpochMs() - it }
+                .also { backgroundedAtEpochMs = null }
+        }
+        scheduleActivityPull(
+            profileId,
+            trigger,
+            delayMs = if (force) 0L else FOREGROUND_PULL_DELAY_MS,
+            reason = "foreground",
+            awayMs = awayMs,
+        )
     }
 
     /** Connectivity came back after a drop: an activity pull + catch-up, not held by a network backoff. */
@@ -474,8 +496,14 @@ object SyncManager {
         scheduleActivityPull(profileId, SyncTrigger.NetworkRestored, delayMs = 0L, reason = "reconnect")
     }
 
-    private fun scheduleActivityPull(profileId: Int, trigger: SyncTrigger, delayMs: Long, reason: String) {
-        val firstPlan = decide(trigger, profileId)
+    private fun scheduleActivityPull(
+        profileId: Int,
+        trigger: SyncTrigger,
+        delayMs: Long,
+        reason: String,
+        awayMs: Long? = null,
+    ) {
+        val firstPlan = decide(trigger, profileId, awayMs)
         if (firstPlan is SyncPlan.Skip) {
             log.d { "Sync skipped profile=$profileId reason=$reason skip=${firstPlan.reason}" }
             return
@@ -497,7 +525,7 @@ object SyncManager {
                 try {
                     if (delayMs > 0) delay(delayMs)
                     // Re-decided after the delay: a full pull may have landed meanwhile.
-                    execute(profileId, decide(trigger, profileId), reason)
+                    execute(profileId, decide(trigger, profileId, awayMs), reason)
                 } finally {
                     synchronized(pullStateLock) {
                         if (foregroundPullJob === requestJob) {
@@ -702,7 +730,10 @@ object SyncManager {
 
     /** App backgrounded, signed out or disposed: no loop runs, and a racing tick skips. */
     fun stopPeriodicNuvioSyncPull() {
-        synchronized(pullStateLock) { appVisible = false }
+        synchronized(pullStateLock) {
+            if (appVisible) backgroundedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs()
+            appVisible = false
+        }
         periodicLoop.stop()
     }
 

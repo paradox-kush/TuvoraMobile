@@ -14,16 +14,24 @@ import kotlinx.coroutines.launch
  * for the same profile is a no-op, so repeated foreground events and recompositions cannot stack loops
  * (the recurring-network rule's "lifecycle-bound, never duplicated").
  *
- * The first tick waits a full [intervalMs]: the foreground event that started the loop already ran its
- * own pull.
+ * The schedule keeps its phase across a stop/start for the same profile: the next tick stays due at the
+ * previous tick + [intervalMs]. Without that, a Desktop user switching windows more often than the
+ * interval would restart the wait on every focus gain and never get a tick at all. A tick that fell due
+ * while the loop was stopped runs [overdueDelayMs] after the restart: later than the foreground pull, so
+ * on a resume it finds that pull recent and makes no request of its own. A first start, or another
+ * profile, waits a full interval (the event that started it already pulled).
  */
 internal class PeriodicSyncLoop(
     private val intervalMs: Long,
+    private val overdueDelayMs: Long = intervalMs,
+    private val nowMs: () -> Long,
     private val onTick: suspend (profileId: Int) -> Unit,
 ) {
     private val lock = SynchronizedObject()
     private var job: Job? = null
     private var profileId: Int? = null
+    private var scheduleProfileId: Int? = null
+    private var nextDueAtMs: Long? = null
 
     val isRunning: Boolean
         get() = synchronized(lock) { job?.isActive == true }
@@ -35,10 +43,22 @@ internal class PeriodicSyncLoop(
             if (job?.isActive == true && this.profileId == profileId) return false
             previous = job
             this.profileId = profileId
+            val now = nowMs()
+            val due = nextDueAtMs.takeIf { scheduleProfileId == profileId }
+            val firstDelay = when {
+                due == null -> intervalMs
+                due > now -> due - now
+                else -> minOf(overdueDelayMs, intervalMs)
+            }
+            scheduleProfileId = profileId
+            nextDueAtMs = now + firstDelay
             job = scope.launch {
+                var wait = firstDelay
                 while (isActive) {
-                    delay(intervalMs)
+                    delay(wait)
+                    synchronized(lock) { nextDueAtMs = nowMs() + intervalMs }
                     onTick(profileId)
+                    wait = intervalMs
                 }
             }
         }
@@ -46,6 +66,7 @@ internal class PeriodicSyncLoop(
         return true
     }
 
+    /** Stops the loop; the schedule's phase is kept for the next [start] of the same profile. */
     fun stop() {
         val running = synchronized(lock) {
             job.also {

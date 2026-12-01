@@ -16,7 +16,11 @@ package com.nuvio.app.core.sync
  *  - full-pull fallback (B03): a backend that cannot answer the version vector gets the pre-WP4
  *    guarantee instead, a full pull on foreground at most every [FULL_FALLBACK_INTERVAL_MS];
  *  - periodic tick skips when the slate is idle or an activity pull just ran (egress rule: no request
- *    when nothing is due).
+ *    when nothing is due);
+ *  - honest foreground signals: a phone/Apple TV resume is a real return to the app, but a Desktop
+ *    window-focus gain is not on its own (owner decision 2026-12-01). It counts only after the window was
+ *    away for [WINDOW_FOCUS_MIN_AWAY_MS] (which also covers a screen unlock or wake, where the OS takes
+ *    focus away); quick window switches rely on the 15-min tick and Realtime.
  */
 internal object SyncCadencePolicy {
     /** Upstream: a foreground activity pull at most this often. */
@@ -27,6 +31,9 @@ internal object SyncCadencePolicy {
 
     /** Upstream: the foreground-only periodic activity tick (the fork ran 4 min). */
     const val PERIODIC_INTERVAL_MS: Long = 15 * 60_000L
+
+    /** Owner: a Desktop window-focus gain is a foreground only after the window was away this long. */
+    const val WINDOW_FOCUS_MIN_AWAY_MS: Long = 5 * 60_000L
 
     /** Fork: the B03 fallback full pull when the version vector is unavailable (the old fork cadence). */
     const val FULL_FALLBACK_INTERVAL_MS: Long = 30 * 60_000L
@@ -58,6 +65,7 @@ internal object SyncCadencePolicy {
             SyncTrigger.ForcedActivity -> SyncPlan.Activity(pullLibrary = true, pullWatchActivity = true, catchUp = true)
 
             SyncTrigger.Foreground -> when {
+                input.isBriefWindowSwitch() -> SyncPlan.Skip(SyncSkipReason.BriefWindowSwitch)
                 input.isInRetryBackoff() -> SyncPlan.Skip(SyncSkipReason.RetryBackoff)
                 input.activityIsRecent() -> SyncPlan.Skip(SyncSkipReason.RecentlyPulled)
                 else -> SyncPlan.Activity(pullLibrary = true, pullWatchActivity = true, catchUp = true)
@@ -91,6 +99,11 @@ internal object SyncCadencePolicy {
         nowEpochMs: Long,
     ): Boolean = outcome == CatchUpOutcome.VersionsUnavailable &&
         !full.isRecent(profileId, nowEpochMs, FULL_FALLBACK_INTERVAL_MS)
+
+    /** A window-focus gain with no proof the user was away long enough (unknown = launch, already pulled). */
+    private fun SyncCadenceInput.isBriefWindowSwitch(): Boolean =
+        foregroundSignal == ForegroundSignal.WindowFocus &&
+            (awayMs == null || awayMs < WINDOW_FOCUS_MIN_AWAY_MS)
 
     private fun SyncCadenceInput.activityIsRecent(): Boolean =
         activity.isRecent(profileId, nowEpochMs, ACTIVITY_MIN_INTERVAL_MS) ||
@@ -130,11 +143,27 @@ internal data class SyncCadenceInput(
     val full: ProfilePullFreshness = ProfilePullFreshness(),
     /** Whether the app is in front (only the periodic tick consults it; the other triggers imply it). */
     val appVisible: Boolean = true,
+    /** What kind of "came to the front" the platform reports (only [SyncTrigger.Foreground] consults it). */
+    val foregroundSignal: ForegroundSignal = ForegroundSignal.AppResumed,
+    /** How long the app was in the background before this foreground; null = unknown (e.g. launch). */
+    val awayMs: Long? = null,
     /** Effective library source is Tuvora's own synced library (not Trakt/Simkl only). Periodic only. */
     val libraryIsNuvioSynced: Boolean = true,
     /** Effective watch-progress source is Tuvora sync. Periodic only. */
     val watchIsNuvioSynced: Boolean = true,
 )
+
+/**
+ * The platform's foreground signal, neutral of OS: each platform states which one it emits
+ * ([AppForegroundMonitor.foregroundSignal]); none fakes the other.
+ */
+internal enum class ForegroundSignal {
+    /** The OS resumed the app (Android ON_START, iOS/tvOS didBecomeActive). A real return. */
+    AppResumed,
+
+    /** A window gained focus (Desktop). Also fires on every alt-tab, so it is weighed by time away. */
+    WindowFocus,
+}
 
 internal sealed interface SyncPlan {
     data class Skip(val reason: SyncSkipReason) : SyncPlan
@@ -153,6 +182,7 @@ internal enum class SyncSkipReason {
     NoSession,
     InactiveProfile,
     Backgrounded,
+    BriefWindowSwitch,
     IdleSlate,
     RetryBackoff,
     RecentlyPulled,

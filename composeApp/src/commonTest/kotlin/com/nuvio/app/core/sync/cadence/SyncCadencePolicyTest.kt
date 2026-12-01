@@ -24,6 +24,8 @@ class SyncCadencePolicyTest {
         appVisible: Boolean = true,
         library: Boolean = true,
         watch: Boolean = true,
+        signal: ForegroundSignal = ForegroundSignal.AppResumed,
+        awayMs: Long? = null,
     ) = SyncCadenceInput(
         trigger = trigger,
         profileId = 1,
@@ -35,6 +37,8 @@ class SyncCadencePolicyTest {
         appVisible = appVisible,
         libraryIsNuvioSynced = library,
         watchIsNuvioSynced = watch,
+        foregroundSignal = signal,
+        awayMs = awayMs,
     )
 
     private fun pulledAt(atMs: Long) = ProfilePullFreshness(profileId = 1, completedAtEpochMs = atMs)
@@ -157,6 +161,65 @@ class SyncCadencePolicyTest {
     }
 
     @Test
+    fun `frequent desktop window switches within five minutes make no request`() {
+        val awayTimes = listOf<Long?>(null, 0L, 30_000L, SyncCadencePolicy.WINDOW_FOCUS_MIN_AWAY_MS - 1)
+        awayTimes.forEach { away ->
+            assertEquals(
+                SyncPlan.Skip(SyncSkipReason.BriefWindowSwitch),
+                SyncCadencePolicy.decide(input(SyncTrigger.Foreground, signal = ForegroundSignal.WindowFocus, awayMs = away)),
+                "window focus after ${away}ms away",
+            )
+        }
+    }
+
+    @Test
+    fun `desktop return after five minutes away runs one activity pull`() {
+        val plan = SyncCadencePolicy.decide(
+            input(
+                SyncTrigger.Foreground,
+                signal = ForegroundSignal.WindowFocus,
+                awayMs = SyncCadencePolicy.WINDOW_FOCUS_MIN_AWAY_MS,
+            ),
+        )
+
+        assertEquals(SyncPlan.Activity(pullLibrary = true, pullWatchActivity = true, catchUp = true), plan)
+    }
+
+    @Test
+    fun `desktop return still respects the two minute window`() {
+        val plan = SyncCadencePolicy.decide(
+            input(
+                SyncTrigger.Foreground,
+                activity = pulledAt(now - minute),
+                signal = ForegroundSignal.WindowFocus,
+                awayMs = 10 * minute,
+            ),
+        )
+
+        assertEquals(SyncPlan.Skip(SyncSkipReason.RecentlyPulled), plan)
+    }
+
+    @Test
+    fun `mobile resume is a foreground however short the time away`() {
+        listOf<Long?>(null, 0L, 1_000L, 10 * minute).forEach { away ->
+            assertEquals(
+                SyncPlan.Activity(pullLibrary = true, pullWatchActivity = true, catchUp = true),
+                SyncCadencePolicy.decide(input(SyncTrigger.Foreground, signal = ForegroundSignal.AppResumed, awayMs = away)),
+                "resume after ${away}ms away",
+            )
+        }
+    }
+
+    @Test
+    fun `window focus signal does not change the tick or reconnect`() {
+        val tick = SyncCadencePolicy.decide(input(SyncTrigger.PeriodicTick, signal = ForegroundSignal.WindowFocus))
+        val reconnect = SyncCadencePolicy.decide(input(SyncTrigger.NetworkRestored, signal = ForegroundSignal.WindowFocus))
+
+        assertTrue(tick is SyncPlan.Activity)
+        assertTrue(reconnect is SyncPlan.Activity)
+    }
+
+    @Test
     fun `cadence matches upstream intervals`() {
         assertEquals(15 * minute, SyncCadencePolicy.PERIODIC_INTERVAL_MS)
         assertEquals(2 * minute, SyncCadencePolicy.ACTIVITY_MIN_INTERVAL_MS)
@@ -167,7 +230,7 @@ class SyncCadencePolicyTest {
     @Test
     fun `periodic loop ticks once per interval and never stacks`() = runTest {
         val ticks = mutableListOf<Int>()
-        val loop = PeriodicSyncLoop(intervalMs = 1_000L) { ticks += it }
+        val loop = PeriodicSyncLoop(intervalMs = 1_000L, nowMs = { testScheduler.currentTime }) { ticks += it }
 
         assertTrue(loop.start(backgroundScope, profileId = 1))
         assertFalse(loop.start(backgroundScope, profileId = 1), "a second start for the same profile is a no-op")
@@ -184,7 +247,7 @@ class SyncCadencePolicyTest {
     @Test
     fun `no loop runs once the app is backgrounded`() = runTest {
         val ticks = mutableListOf<Int>()
-        val loop = PeriodicSyncLoop(intervalMs = 1_000L) { ticks += it }
+        val loop = PeriodicSyncLoop(intervalMs = 1_000L, nowMs = { testScheduler.currentTime }) { ticks += it }
 
         loop.start(backgroundScope, profileId = 1)
         advanceTimeBy(1_001L)
@@ -200,13 +263,58 @@ class SyncCadencePolicyTest {
     @Test
     fun `starting for another profile replaces the loop`() = runTest {
         val ticks = mutableListOf<Int>()
-        val loop = PeriodicSyncLoop(intervalMs = 1_000L) { ticks += it }
+        val loop = PeriodicSyncLoop(intervalMs = 1_000L, nowMs = { testScheduler.currentTime }) { ticks += it }
 
         loop.start(backgroundScope, profileId = 1)
         assertTrue(loop.start(backgroundScope, profileId = 2))
         advanceTimeBy(1_001L)
         runCurrent()
         assertEquals(listOf(2), ticks)
+        loop.stop()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `window switching faster than the interval still gets the tick on schedule`() = runTest {
+        val ticks = mutableListOf<Long>()
+        val loop = PeriodicSyncLoop(intervalMs = 1_000L, overdueDelayMs = 100L, nowMs = { testScheduler.currentTime }) {
+            ticks += testScheduler.currentTime
+        }
+
+        // Focus for 400 ms then blur for 100 ms over and over: every focus restarts the loop.
+        repeat(6) {
+            loop.start(backgroundScope, profileId = 1)
+            advanceTimeBy(400L)
+            runCurrent()
+            loop.stop()
+            advanceTimeBy(100L)
+            runCurrent()
+        }
+
+        // Without the kept phase every restart would wait a full interval again and nothing would ever tick.
+        // Ticks that fall due during a blur run on the next focus (after the overdue delay).
+        assertEquals(listOf(1_100L, 2_100L), ticks, "the phase survives each stop and start")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an overdue tick waits past the resume pull`() = runTest {
+        val ticks = mutableListOf<Long>()
+        val loop = PeriodicSyncLoop(intervalMs = 1_000L, overdueDelayMs = 100L, nowMs = { testScheduler.currentTime }) {
+            ticks += testScheduler.currentTime
+        }
+
+        loop.start(backgroundScope, profileId = 1)
+        loop.stop()
+        advanceTimeBy(5_000L)
+        runCurrent()
+        loop.start(backgroundScope, profileId = 1)
+        advanceTimeBy(99L)
+        runCurrent()
+        assertEquals(emptyList<Long>(), ticks)
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf(5_100L), ticks)
         loop.stop()
     }
 }
