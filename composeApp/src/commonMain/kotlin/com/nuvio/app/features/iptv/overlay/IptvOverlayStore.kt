@@ -2,8 +2,7 @@ package com.nuvio.app.features.iptv.overlay
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.nuvio.app.core.db.DbGate
 
 /**
  * On-disk store for the IPTV personalization overlay — the durable hide / pin / reorder / custom-group
@@ -14,11 +13,11 @@ import kotlinx.coroutines.sync.withLock
  * reads ignore `deleted = 1`.
  *
  * Same idioms as [com.nuvio.app.features.iptv.match.XtreamMatchIndex]: one lazily-opened connection,
- * Mutex-guarded, WAL + synchronous=NORMAL (a torn write at worst loses an edit the next sync re-pulls).
+ * Gate-guarded (off the caller thread, see DbGate), WAL + synchronous=NORMAL (a torn write at worst loses an edit the next sync re-pulls).
  */
 internal object IptvOverlayStore {
 
-    private val mutex = Mutex()
+    internal val gate = DbGate("iptv_overlay")
     private var conn: SQLiteConnection? = null
 
     private fun connection(): SQLiteConnection = conn ?: OverlayDbDriver.openConnection().also {
@@ -77,20 +76,20 @@ internal object IptvOverlayStore {
 
     // ---- delta-sync cursor + remote apply (used by IptvOverlaySyncAdapter) ------------------------
 
-    suspend fun getCursor(profileId: Int): Long = mutex.withLock {
+    suspend fun getCursor(profileId: Int): Long = gate.withLock {
         connection().prepare("SELECT cursor FROM overlay_cursor WHERE profile_id = ?").use { st ->
             st.bindLong(1, profileId.toLong()); if (st.step()) st.getLong(0) else 0L
         }
     }
 
-    suspend fun setCursor(profileId: Int, cursor: Long): Unit = mutex.withLock {
+    suspend fun setCursor(profileId: Int, cursor: Long): Unit = gate.withLock {
         connection().prepare("INSERT INTO overlay_cursor(profile_id, cursor) VALUES(?,?) ON CONFLICT(profile_id) DO UPDATE SET cursor=excluded.cursor").use { st ->
             st.bindLong(1, profileId.toLong()); st.bindLong(2, cursor); st.step()
         }
     }
 
     /** Apply a pulled channel event (deleted = the event was a 'delete'). Overwrites (LWW handled by the server order). */
-    suspend fun applyRemoteChannel(profileId: Int, entityId: String, playlistId: String?, o: ChannelOverlay, updatedAt: Long, deleted: Boolean): Unit = mutex.withLock {
+    suspend fun applyRemoteChannel(profileId: Int, entityId: String, playlistId: String?, o: ChannelOverlay, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO channel_overlay(profile_id, entity_id, playlist_id, hidden, pinned, position, rename, updated_at, deleted) " +
                 "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id, entity_id) DO UPDATE SET playlist_id=excluded.playlist_id, " +
@@ -107,7 +106,7 @@ internal object IptvOverlayStore {
         }
     }
 
-    suspend fun applyRemoteCategory(profileId: Int, playlistId: String, contentType: String, categoryKey: String, o: CategoryOverlay, updatedAt: Long, deleted: Boolean): Unit = mutex.withLock {
+    suspend fun applyRemoteCategory(profileId: Int, playlistId: String, contentType: String, categoryKey: String, o: CategoryOverlay, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO category_overlay(profile_id, playlist_id, content_type, category_key, hidden, pinned, position, rename, updated_at, deleted) " +
                 "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id, playlist_id, content_type, category_key) DO UPDATE SET " +
@@ -123,7 +122,7 @@ internal object IptvOverlayStore {
         }
     }
 
-    suspend fun applyRemoteGroup(profileId: Int, groupId: String, playlistId: String?, contentType: String, name: String, position: Int, updatedAt: Long, deleted: Boolean): Unit = mutex.withLock {
+    suspend fun applyRemoteGroup(profileId: Int, groupId: String, playlistId: String?, contentType: String, name: String, position: Int, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO custom_group(profile_id, group_id, playlist_id, content_type, name, position, updated_at, deleted) " +
                 "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_id, group_id) DO UPDATE SET playlist_id=excluded.playlist_id, " +
@@ -136,7 +135,7 @@ internal object IptvOverlayStore {
         }
     }
 
-    suspend fun applyRemoteMember(profileId: Int, groupId: String, entityId: String, position: Int, updatedAt: Long, deleted: Boolean): Unit = mutex.withLock {
+    suspend fun applyRemoteMember(profileId: Int, groupId: String, entityId: String, position: Int, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO custom_group_member(profile_id, group_id, entity_id, position, updated_at, deleted) VALUES(?,?,?,?,?,?) " +
                 "ON CONFLICT(profile_id, group_id, entity_id) DO UPDATE SET position=excluded.position, updated_at=excluded.updated_at, deleted=excluded.deleted, dirty=0 WHERE excluded.updated_at >= custom_group_member.updated_at",
@@ -147,7 +146,7 @@ internal object IptvOverlayStore {
     }
 
     /** Apply a pulled "epg" event (F14). LWW-guarded like every other kind. */
-    suspend fun applyRemoteEpg(profileId: Int, entityId: String, playlistId: String?, guideId: String?, guideName: String?, updatedAt: Long, deleted: Boolean): Unit = mutex.withLock {
+    suspend fun applyRemoteEpg(profileId: Int, entityId: String, playlistId: String?, guideId: String?, guideName: String?, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO epg_override(profile_id, entity_id, playlist_id, guide_id, guide_name, updated_at, deleted) VALUES(?,?,?,?,?,?,?) " +
                 "ON CONFLICT(profile_id, entity_id) DO UPDATE SET playlist_id=excluded.playlist_id, guide_id=excluded.guide_id, " +
@@ -164,7 +163,7 @@ internal object IptvOverlayStore {
     }
 
     /** A local manual guide pick (F14); a null [guideId] clears it (tombstone, pushed as a delete). */
-    suspend fun setEpgOverride(profileId: Int, entityId: String, playlistId: String?, guideId: String?, guideName: String?, updatedAt: Long): Unit = mutex.withLock {
+    suspend fun setEpgOverride(profileId: Int, entityId: String, playlistId: String?, guideId: String?, guideName: String?, updatedAt: Long): Unit = gate.withLock {
         connection().prepare(
             "INSERT INTO epg_override(profile_id, entity_id, playlist_id, guide_id, guide_name, updated_at, deleted, dirty) VALUES(?,?,?,?,?,?,?,1) " +
                 "ON CONFLICT(profile_id, entity_id) DO UPDATE SET playlist_id=excluded.playlist_id, guide_id=excluded.guide_id, " +
@@ -180,7 +179,7 @@ internal object IptvOverlayStore {
     }
 
     /** One profile's manual guide picks for a playlist: entity id -> guide channel id (F14). */
-    suspend fun epgOverrides(profileId: Int, playlistId: String): Map<String, String> = mutex.withLock {
+    suspend fun epgOverrides(profileId: Int, playlistId: String): Map<String, String> = gate.withLock {
         connection().prepare("SELECT entity_id, guide_id FROM epg_override WHERE profile_id = ? AND playlist_id = ? AND deleted = 0 AND guide_id IS NOT NULL").use { st ->
             st.bindLong(1, profileId.toLong()); st.bindText(2, playlistId)
             val out = HashMap<String, String>()
@@ -190,7 +189,7 @@ internal object IptvOverlayStore {
     }
 
     /** Every (entity id, guide id) pick ANY profile on this device made for a playlist (guide ids are what the ingest keeps). */
-    suspend fun epgOverridePicks(playlistId: String): List<Pair<String, String>> = mutex.withLock {
+    suspend fun epgOverridePicks(playlistId: String): List<Pair<String, String>> = gate.withLock {
         connection().prepare("SELECT entity_id, guide_id FROM epg_override WHERE playlist_id = ? AND deleted = 0 AND guide_id IS NOT NULL").use { st ->
             st.bindText(1, playlistId)
             val out = ArrayList<Pair<String, String>>()
@@ -203,7 +202,7 @@ internal object IptvOverlayStore {
      * Every guide id ANY profile on this device picked for a playlist — the ingest keeps those
      * channels' programmes (the guide store is shared across profiles; the pick is per profile).
      */
-    suspend fun epgOverrideGuideIds(playlistId: String): Set<String> = mutex.withLock {
+    suspend fun epgOverrideGuideIds(playlistId: String): Set<String> = gate.withLock {
         connection().prepare("SELECT DISTINCT guide_id FROM epg_override WHERE playlist_id = ? AND deleted = 0 AND guide_id IS NOT NULL").use { st ->
             st.bindText(1, playlistId)
             val out = HashSet<String>()
@@ -217,7 +216,7 @@ internal object IptvOverlayStore {
      * (each edit sets dirty=1; [markChannelsPushed] clears it on ack). This is the delta — pushing
      * every row for the profile on each edit is what caused the 2026-09-19 write-amplification.
      */
-    suspend fun rowsForPush(profileId: Int): List<OverlayPushRow> = mutex.withLock {
+    suspend fun rowsForPush(profileId: Int): List<OverlayPushRow> = gate.withLock {
         val c = connection()
         val out = ArrayList<OverlayPushRow>()
         c.prepare("SELECT entity_id, playlist_id, hidden, pinned, position, rename, updated_at, deleted FROM channel_overlay WHERE profile_id = ? AND dirty = 1").use { st ->
@@ -273,7 +272,7 @@ internal object IptvOverlayStore {
      * AND the pushed updated_at, so a row edited again *during* the push (newer updated_at) stays
      * dirty and is re-sent next time instead of being silently dropped.
      */
-    suspend fun markChannelsPushed(profileId: Int, rows: List<OverlayPushRow>): Unit = mutex.withLock {
+    suspend fun markChannelsPushed(profileId: Int, rows: List<OverlayPushRow>): Unit = gate.withLock {
         if (rows.isEmpty()) return@withLock
         val c = connection()
         c.prepare("UPDATE channel_overlay SET dirty = 0 WHERE profile_id = ? AND entity_id = ? AND updated_at = ? AND dirty = 1").use { st ->
@@ -312,7 +311,7 @@ internal object IptvOverlayStore {
     }
 
     /** Load the whole (sparse) overlay for a profile — the read layer consults this while composing. */
-    suspend fun snapshot(profileId: Int): OverlaySnapshot = mutex.withLock {
+    suspend fun snapshot(profileId: Int): OverlaySnapshot = gate.withLock {
         val c = connection()
         val channels = HashMap<String, ChannelOverlay>()
         c.prepare("SELECT entity_id, hidden, pinned, position, rename FROM channel_overlay WHERE profile_id = ? AND deleted = 0").use { st ->
@@ -366,7 +365,7 @@ internal object IptvOverlayStore {
     }
 
     /** Upsert a channel edit (or tombstone it when the edit is a no-op), stamping [updatedAt]. */
-    suspend fun setChannel(profileId: Int, entityId: String, playlistId: String?, o: ChannelOverlay, updatedAt: Long): Unit = mutex.withLock {
+    suspend fun setChannel(profileId: Int, entityId: String, playlistId: String?, o: ChannelOverlay, updatedAt: Long): Unit = gate.withLock {
         val c = connection()
         c.prepare(
             "INSERT INTO channel_overlay(profile_id, entity_id, playlist_id, hidden, pinned, position, rename, updated_at, deleted, dirty) " +
@@ -384,7 +383,7 @@ internal object IptvOverlayStore {
         }
     }
 
-    suspend fun setCategory(profileId: Int, playlistId: String, contentType: String, categoryKey: String, o: CategoryOverlay, updatedAt: Long): Unit = mutex.withLock {
+    suspend fun setCategory(profileId: Int, playlistId: String, contentType: String, categoryKey: String, o: CategoryOverlay, updatedAt: Long): Unit = gate.withLock {
         val c = connection()
         c.prepare(
             "INSERT INTO category_overlay(profile_id, playlist_id, content_type, category_key, hidden, pinned, position, rename, updated_at, deleted, dirty) " +
@@ -402,7 +401,7 @@ internal object IptvOverlayStore {
     }
 
     /** Create/replace a custom group and its ordered membership in one transaction. */
-    suspend fun putGroup(profileId: Int, group: CustomGroup, updatedAt: Long): Unit = mutex.withLock {
+    suspend fun putGroup(profileId: Int, group: CustomGroup, updatedAt: Long): Unit = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -437,7 +436,7 @@ internal object IptvOverlayStore {
         }
     }
 
-    suspend fun deleteGroup(profileId: Int, groupId: String, updatedAt: Long): Unit = mutex.withLock {
+    suspend fun deleteGroup(profileId: Int, groupId: String, updatedAt: Long): Unit = gate.withLock {
         val c = connection()
         c.prepare("UPDATE custom_group SET deleted = 1, updated_at = ?, dirty = 1 WHERE profile_id = ? AND group_id = ?").use { st ->
             st.bindLong(1, updatedAt); st.bindLong(2, profileId.toLong()); st.bindText(3, groupId); st.step()
@@ -448,7 +447,7 @@ internal object IptvOverlayStore {
     }
 
     /** Drop a removed playlist's channel + category overlay (custom groups may span playlists — left alone). */
-    suspend fun purgePlaylist(profileId: Int, playlistId: String): Unit = mutex.withLock {
+    suspend fun purgePlaylist(profileId: Int, playlistId: String): Unit = gate.withLock {
         val c = connection()
         c.prepare("DELETE FROM channel_overlay WHERE profile_id = ? AND playlist_id = ?").use { st ->
             st.bindLong(1, profileId.toLong()); st.bindText(2, playlistId); st.step()
@@ -462,7 +461,7 @@ internal object IptvOverlayStore {
     }
 
     /** Test hook: close so the next call re-opens (verifies persistence across reopen). */
-    internal suspend fun closeForTests(): Unit = mutex.withLock {
+    internal suspend fun closeForTests(): Unit = gate.withLock {
         conn?.close(); conn = null
     }
 }

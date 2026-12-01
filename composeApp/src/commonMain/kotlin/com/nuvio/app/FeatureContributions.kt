@@ -1,6 +1,8 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.db.DbSlowOpAccess
 import com.nuvio.app.core.diag.installLogRedaction
+import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.core.telemetry.api.TelemetryStartup
 import com.nuvio.app.core.telemetry.internal.FirstRunInstallSignals
 import com.nuvio.app.features.addons.AddonStorage
@@ -76,6 +78,10 @@ fun registerLogicFeatureContributions() {
     installLogRedaction()
     // Telemetry v2: publish the service the platform started first (crash handler up before DI) as the app's port.
     TelemetryStartup.registerPort()
+    // B302: a slow SQLite operation (store name, duration, whether the caller was on Main). No SQL, ids or hosts.
+    DbSlowOpAccess.register { store, durationMs, callerOnMain ->
+        TelemetryAccess.emit("db_slow_op", mapOf("store" to store, "duration_ms" to durationMs, "caller_on_main" to callerOnMain))
+    }
     // First-run funnel: decides new vs existing install ONCE, here, before anything else creates user state.
     TelemetryStartup.startFirstRunFunnel(FirstRunExistingInstallProbe::hasUserState)
     // Continue Watching order: "Pick up where I left off" is the default for NEW installs only. The probe is

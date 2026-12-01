@@ -5,8 +5,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
 import com.nuvio.app.features.iptv.content.EpgProgrammeRow
 import com.nuvio.app.features.trakt.TraktPlatformClock
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.nuvio.app.core.db.DbGate
 
 private inline fun <R> SQLiteStatement.use(block: (SQLiteStatement) -> R): R =
     try { block(this) } finally { close() }
@@ -38,8 +37,11 @@ internal expect object EpgMirrorDbDriver {
  */
 internal object EpgMirrorDb {
 
-    private val mutex = Mutex()
+    internal val gate = DbGate("epg_mirror")
     private var conn: SQLiteConnection? = null
+
+    /** Test seam: drops the cached connection so the next call reopens (and re-migrates) the database. */
+    internal suspend fun closeForTests() = gate.withLock { runCatching { conn?.close() }; conn = null }
 
     private fun connection(): SQLiteConnection = conn ?: EpgMirrorDbDriver.openConnection().also {
         val version = it.prepare("PRAGMA user_version").use { st -> if (st.step()) st.getLong(0) else 0L }
@@ -64,28 +66,28 @@ internal object EpgMirrorDb {
 
     // --- meta ----------------------------------------------------------------
 
-    suspend fun meta(key: String): String? = mutex.withLock {
+    suspend fun meta(key: String): String? = gate.withLock {
         connection().prepare("SELECT v FROM meta WHERE k = ?").use { st ->
             st.bindText(1, key)
             if (st.step()) st.getText(0) else null
         }
     }
 
-    suspend fun setMeta(key: String, value: String): Unit = mutex.withLock {
+    suspend fun setMeta(key: String, value: String): Unit = gate.withLock {
         connection().prepare("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)").use { st ->
             st.bindText(1, key); st.bindText(2, value); st.step()
         }
     }
 
     /** Meta keys starting with [prefix] — used to clear every account's stamp at once. */
-    suspend fun metaKeysWithPrefix(prefix: String): List<String> = mutex.withLock {
+    suspend fun metaKeysWithPrefix(prefix: String): List<String> = gate.withLock {
         connection().prepare("SELECT k FROM meta WHERE k LIKE ? || '%'").use { st ->
             st.bindText(1, prefix)
             buildList { while (st.step()) add(st.getText(0)) }
         }
     }
 
-    suspend fun deleteMeta(key: String): Unit = mutex.withLock {
+    suspend fun deleteMeta(key: String): Unit = gate.withLock {
         connection().prepare("DELETE FROM meta WHERE k = ?").use { st ->
             st.bindText(1, key); st.step()
         }
@@ -94,7 +96,7 @@ internal object EpgMirrorDb {
     // --- published sources (region picker) --------------------------------------
 
     /** Full replace of the published source list (one row per mirror source). */
-    suspend fun replaceSources(rows: List<EpgSourceInfo>): Unit = mutex.withLock {
+    suspend fun replaceSources(rows: List<EpgSourceInfo>): Unit = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -114,11 +116,11 @@ internal object EpgMirrorDb {
         }
     }
 
-    suspend fun sourcesAreEmpty(): Boolean = mutex.withLock {
+    suspend fun sourcesAreEmpty(): Boolean = gate.withLock {
         connection().prepare("SELECT 1 FROM sources LIMIT 1").use { st -> !st.step() }
     }
 
-    suspend fun sources(): List<EpgSourceInfo> = mutex.withLock {
+    suspend fun sources(): List<EpgSourceInfo> = gate.withLock {
         connection().prepare("SELECT slug, label, countries, channel_count FROM sources").use { st ->
             buildList {
                 while (st.step()) {
@@ -138,7 +140,7 @@ internal object EpgMirrorDb {
     // --- channels index -------------------------------------------------------
 
     /** Full replace of the channels index (small: one row per display name). */
-    suspend fun replaceIndex(rows: List<EpgIndexRow>): Unit = mutex.withLock {
+    suspend fun replaceIndex(rows: List<EpgIndexRow>): Unit = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -163,20 +165,20 @@ internal object EpgMirrorDb {
     /**
      * Shadow-swap channels-index refresh, driven by the repository's PHASE 2 (promote-from-staging).
      *
-     * Each call takes and RELEASES the mutex on its own, so a guide read can interleave BETWEEN
+     * Each call takes and RELEASES the gate on its own, so a guide read can interleave BETWEEN
      * batches — the network stream (phase 1) never reaches this table and never holds this lock. The
      * live `index_channels` keeps serving until [commitIndexShadow]; if the caller aborts, it calls
      * [dropIndexShadow] and the previous generation stands. Overlapping ingests are prevented upstream
      * (the repository single-flights `ensureFresh`), so there is at most one open shadow at a time.
      */
-    suspend fun beginIndexShadow(): Unit = mutex.withLock {
+    suspend fun beginIndexShadow(): Unit = gate.withLock {
         val c = connection()
         c.execSQL("DROP TABLE IF EXISTS index_channels_shadow")
         c.execSQL("CREATE TABLE index_channels_shadow(slug TEXT NOT NULL, epg_id TEXT NOT NULL, name TEXT NOT NULL)")
     }
 
     /** Insert one bounded batch into the shadow (short lock hold; the caller clears its buffer after). */
-    suspend fun insertIndexShadow(rows: List<EpgIndexRow>): Unit = mutex.withLock {
+    suspend fun insertIndexShadow(rows: List<EpgIndexRow>): Unit = gate.withLock {
         if (rows.isEmpty()) return@withLock
         indexInsertObserver?.invoke(rows.size)
         val c = connection()
@@ -196,7 +198,7 @@ internal object EpgMirrorDb {
     }
 
     /** Atomically swap the filled shadow in as the live index (and rebuild its slug lookup). */
-    suspend fun commitIndexShadow(): Unit = mutex.withLock {
+    suspend fun commitIndexShadow(): Unit = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -210,23 +212,23 @@ internal object EpgMirrorDb {
     }
 
     /** Drops an orphaned shadow (an aborted/cancelled refresh) without touching the live index. */
-    suspend fun dropIndexShadow(): Unit = mutex.withLock {
+    suspend fun dropIndexShadow(): Unit = gate.withLock {
         connection().execSQL("DROP TABLE IF EXISTS index_channels_shadow")
     }
 
     /** Stream every index row (build the transient [EpgChannelIndex] without a big copy). */
-    suspend fun forEachIndexRow(block: (EpgIndexRow) -> Unit): Unit = mutex.withLock {
+    suspend fun forEachIndexRow(block: (EpgIndexRow) -> Unit): Unit = gate.withLock {
         connection().prepare("SELECT slug, epg_id, name FROM index_channels").use { st ->
             while (st.step()) block(EpgIndexRow(st.getText(0), st.getText(1), st.getText(2)))
         }
     }
 
-    suspend fun indexIsEmpty(): Boolean = mutex.withLock {
+    suspend fun indexIsEmpty(): Boolean = gate.withLock {
         connection().prepare("SELECT 1 FROM index_channels LIMIT 1").use { st -> !st.step() }
     }
 
     /** Display name of one EPG channel (first index row wins). */
-    suspend fun indexNameFor(epgId: String): String? = mutex.withLock {
+    suspend fun indexNameFor(epgId: String): String? = gate.withLock {
         connection().prepare("SELECT name FROM index_channels WHERE epg_id = ? LIMIT 1").use { st ->
             st.bindText(1, epgId)
             if (st.step()) st.getText(0) else null
@@ -241,14 +243,14 @@ internal object EpgMirrorDb {
      * atomically — the old up-front DELETE left the guide empty for the whole streamed feed
      * download. An orphaned shadow (crash mid-refresh) is dropped here on the next run.
      */
-    suspend fun beginProgrammesRefresh(): Unit = mutex.withLock {
+    suspend fun beginProgrammesRefresh(): Unit = gate.withLock {
         val c = connection()
         c.execSQL("DROP TABLE IF EXISTS programmes_shadow")
         c.execSQL("CREATE TABLE programmes_shadow(epg_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, title TEXT NOT NULL, desc TEXT)")
     }
 
     /** Swaps the filled shadow in as the live programme table (single instant transaction). */
-    suspend fun commitProgrammesRefresh(): Unit = mutex.withLock {
+    suspend fun commitProgrammesRefresh(): Unit = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -264,7 +266,7 @@ internal object EpgMirrorDb {
     }
 
     /** Chunk-insert programmes into the shadow table (short lock holds during a feed parse). */
-    suspend fun insertProgrammes(rows: List<EpgProgrammeRow>): Unit = mutex.withLock {
+    suspend fun insertProgrammes(rows: List<EpgProgrammeRow>): Unit = gate.withLock {
         if (rows.isEmpty()) return@withLock
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
@@ -285,7 +287,7 @@ internal object EpgMirrorDb {
     }
 
     /** Now + next for one EPG channel (rows start-ordered, all ending after [nowMs]). */
-    suspend fun nowNext(epgId: String, nowMs: Long): List<EpgProgrammeRow> = mutex.withLock {
+    suspend fun nowNext(epgId: String, nowMs: Long): List<EpgProgrammeRow> = gate.withLock {
         connection().prepare(
             "SELECT epg_id, start_ms, end_ms, title, desc FROM programmes WHERE epg_id = ? AND end_ms > ? ORDER BY start_ms LIMIT 2"
         ).use { st ->
@@ -307,7 +309,7 @@ internal object EpgMirrorDb {
         val safe = tokens.map { t -> t.lowercase().filter { it.isLetterOrDigit() || it == ' ' } }
             .filter { it.length > 2 }.distinct().take(8)
         if (safe.isEmpty()) return emptyList()
-        return mutex.withLock {
+        return gate.withLock {
             val likes = safe.joinToString(" OR ") { "title LIKE ?" }
             connection().prepare(
                 "SELECT epg_id, start_ms, end_ms, title, desc FROM programmes WHERE start_ms < ? AND end_ms > ? AND ($likes) LIMIT $limit"
@@ -326,7 +328,7 @@ internal object EpgMirrorDb {
     // --- provider mappings ------------------------------------------------------
 
     /** Full replace of one provider's channel→EPG mappings. */
-    suspend fun replaceMapping(providerKey: String, rows: List<EpgMappingRow>): Unit = mutex.withLock {
+    suspend fun replaceMapping(providerKey: String, rows: List<EpgMappingRow>): Unit = gate.withLock {
         val c = connection()
         val now = TraktPlatformClock.nowEpochMs()
         c.execSQL("BEGIN IMMEDIATE")
@@ -349,7 +351,7 @@ internal object EpgMirrorDb {
     }
 
     /** streamId → epgId for one provider. */
-    suspend fun mappingFor(providerKey: String): Map<Int, String> = mutex.withLock {
+    suspend fun mappingFor(providerKey: String): Map<Int, String> = gate.withLock {
         connection().prepare("SELECT stream_id, epg_id FROM mapping WHERE provider_key = ?").use { st ->
             st.bindText(1, providerKey)
             buildMap { while (st.step()) put(st.getLong(0).toInt(), st.getText(1)) }
@@ -357,13 +359,13 @@ internal object EpgMirrorDb {
     }
 
     /** Every distinct EPG id any provider channel mapped onto (the programme-parse filter). */
-    suspend fun mappedEpgIds(): Set<String> = mutex.withLock {
+    suspend fun mappedEpgIds(): Set<String> = gate.withLock {
         connection().prepare("SELECT DISTINCT epg_id FROM mapping").use { st ->
             buildSet { while (st.step()) add(st.getText(0)) }
         }
     }
 
-    suspend fun purgeProvider(providerKey: String): Unit = mutex.withLock {
+    suspend fun purgeProvider(providerKey: String): Unit = gate.withLock {
         connection().prepare("DELETE FROM mapping WHERE provider_key = ?").use { st ->
             st.bindText(1, providerKey); st.step()
         }

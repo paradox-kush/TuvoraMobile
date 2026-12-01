@@ -13,10 +13,12 @@ import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -446,7 +448,9 @@ internal object EpgMirrorRepository {
                 if (batch.isNotEmpty()) EpgMirrorDb.insertIndexShadow(batch)
                 if (promoted > 0) { EpgMirrorDb.commitIndexShadow(); committed = true } else EpgMirrorDb.dropIndexShadow()
             } catch (t: Throwable) {
-                EpgMirrorDb.dropIndexShadow()
+                // Runs on the cancel path too: the gate hops dispatcher, and a hop refuses to start in a cancelled
+                // coroutine, so the cleanup must not be cancellable (B302).
+                withContext(NonCancellable) { EpgMirrorDb.dropIndexShadow() }
                 throw t
             }
             EpgMirrorDb.replaceSources(published) // full catalog parsed → publish for the region picker
