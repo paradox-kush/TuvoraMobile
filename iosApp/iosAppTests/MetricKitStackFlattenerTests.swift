@@ -63,7 +63,7 @@ final class MetricKitStackFlattenerTests: XCTestCase {
 
     func testPathsAreStrippedToLastComponentAndSanitised() {
         XCTAssertEqual(MetricKitStackFlattener.binaryName("/private/var/containers/Bundle/Application/X/Tuvora.app/Tuvora"), "Tuvora")
-        XCTAssertEqual(MetricKitStackFlattener.binaryName("libc++ abi?.dylib"), "libc___abi_.dylib")
+        XCTAssertEqual(MetricKitStackFlattener.binaryName("libc++ abi?.dylib"), "libc++_abi_.dylib")
         XCTAssertEqual(MetricKitStackFlattener.binaryName(nil), "?")
         XCTAssertEqual(MetricKitStackFlattener.binaryName("///"), "?")
         XCTAssertEqual(MetricKitStackFlattener.binaryUUID("12AB-cd34-zz/.."), "12AB-cd34-")
