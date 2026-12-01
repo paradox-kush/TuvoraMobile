@@ -23,6 +23,13 @@ internal data class CrashRecord(
     val trail: String? = null,
     val memory: Map<String, Long> = emptyMap(),
     val screen: String? = null,
+    /**
+     * R8-proof name ([com.nuvio.app.core.telemetry.api.TelemetryErrorName]), readable without a mapping.
+     * [exception_type] stays the raw runtime name: minified on Android release, turned back only by
+     * `scripts/retrace-crash.sh` with that build's archived mapping (PostHog symbolicates `$exception`, not
+     * this event). Null on records written before this field existed.
+     */
+    val exception_name: String? = null,
 )
 
 internal object CrashRecordCodec {

@@ -1,7 +1,9 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.telemetry.api.TelemetryErrorName
 import com.nuvio.app.features.addons.HttpStatusException
 import com.nuvio.app.features.iptv.stalker.StalkerAuthException
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceConflictException
 import com.nuvio.app.features.iptv.stalker.StalkerPortalRefusedException
 import com.nuvio.app.features.iptv.stalker.StalkerSessionUnavailableException
 
@@ -106,7 +108,13 @@ object IptvLoadFailurePolicy {
     private fun detailOf(error: Throwable?, host: String?): String {
         val reason = when {
             error is HttpStatusException -> "HTTP ${error.status}"
-            error != null -> error::class.simpleName ?: UNKNOWN_REASON
+            // Never the runtime class name: an Android release build renames it (`h3`), useless in a
+            // screenshot. Our own refusals by fixed string (subclass first); the rest R8-proof.
+            error is StalkerDeviceConflictException -> "StalkerDeviceConflictException"
+            error is StalkerPortalRefusedException -> "StalkerPortalRefusedException"
+            error is StalkerAuthException -> "StalkerAuthException"
+            error is StalkerSessionUnavailableException -> "StalkerSessionUnavailableException"
+            error != null -> TelemetryErrorName.of(error)
             else -> UNKNOWN_REASON
         }
         return listOfNotNull(reason, host?.takeIf { it.isNotBlank() }).joinToString(" · ")

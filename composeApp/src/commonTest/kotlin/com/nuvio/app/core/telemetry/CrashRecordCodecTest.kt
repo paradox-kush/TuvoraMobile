@@ -31,6 +31,14 @@ class CrashRecordCodecTest {
     }
 
     @Test
+    fun `a record written before the readable name existed still decodes`() {
+        val old = CrashRecordCodec.encode(record()).replace(",\"exception_name\":null", "")
+        assertFalse("exception_name" in old, old)
+        assertNull(CrashRecordCodec.decode(old)?.exception_name)
+        assertNotNull(CrashRecordCodec.decode(old))
+    }
+
+    @Test
     fun `unknown fields from a newer writer are ignored`() {
         val text = CrashRecordCodec.encode(record()).dropLast(1) + ",\"future_field\":\"x\"}"
         assertNotNull(CrashRecordCodec.decode(text))

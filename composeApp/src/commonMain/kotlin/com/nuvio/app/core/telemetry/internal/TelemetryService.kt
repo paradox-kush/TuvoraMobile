@@ -6,6 +6,7 @@ import com.nuvio.app.core.telemetry.api.ReportCategory
 import com.nuvio.app.core.telemetry.api.ReportContext
 import com.nuvio.app.core.telemetry.api.ReportResult
 import com.nuvio.app.core.telemetry.api.ReportSurface
+import com.nuvio.app.core.telemetry.api.TelemetryErrorName
 import com.nuvio.app.core.telemetry.api.TelemetryPort
 import com.nuvio.app.core.telemetry.api.FirstRunNote
 import com.nuvio.app.core.telemetry.api.FirstRunStep
@@ -400,6 +401,7 @@ internal class TelemetryService(
                 at_ms = now,
                 thread = DiagTrailPolicy.threadLabel(threadName),
                 exception_type = CrashRecordCodec.exceptionType(error),
+                exception_name = runCatching { TelemetryErrorName.of(error) }.getOrNull(),
             )
             host.store.writeAtomic(PENDING_CRASH_FILE, CrashRecordCodec.encode(minimal))
             val full = minimal.copy(
@@ -465,6 +467,7 @@ internal class TelemetryService(
         put("crashed_app_version", r.app_version)
         put("thread", r.thread)
         put("exception_type", r.exception_type)
+        r.exception_name?.let { put("exception_name", it) }
         put("stack", r.stack.joinToString("\n"))
         r.trail?.let { put("diag_trail", it) }
         r.screen?.let { put("screen", it) }
