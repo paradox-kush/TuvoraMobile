@@ -78,18 +78,24 @@ object CollectionSyncService {
                 return
             }
 
-            val remoteCollections = runCatching {
-                json.decodeFromString<List<Collection>>(remoteJson)
-            }.getOrNull()
+            // Per-entry decode: one malformed entry must not stop the rest (and is kept raw).
+            val decoded = CollectionListDecoder.decode(json, remoteCollectionsJson)
 
-            if (remoteCollections != null) {
+            if (decoded != null) {
                 if (ProfileRepository.activeProfileId != profileId) return@runCatching
                 isSyncingFromRemote = true
-                CollectionRepository.applyFromRemote(remoteCollections, remoteCollectionsJson)
+                CollectionRepository.applyFromRemote(
+                    decoded.collections,
+                    remoteCollectionsJson,
+                    decoded.undecodable,
+                )
                 isSyncingFromRemote = false
-                log.i { "pullFromServer — applied ${remoteCollections.size} collections from remote" }
+                log.i {
+                    "pullFromServer — applied ${decoded.collections.size} collections from remote" +
+                        if (decoded.undecodable.isEmpty()) "" else " (${decoded.undecodable.size} kept raw, undecodable)"
+                }
             } else {
-                log.w { "pullFromServer — failed to parse remote collections JSON" }
+                log.w { "pullFromServer — remote collections JSON is not an array; nothing applied" }
             }
         }.onFailure { e ->
             isSyncingFromRemote = false
