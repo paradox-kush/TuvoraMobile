@@ -598,9 +598,16 @@ class TvPlayerSession(
     fun subtitleTracks(): List<TvTrack> {
         val b = bridge ?: return emptyList()
         return (0 until b.getSubtitleTrackCount()).map { i ->
-            TvTrackLanguagePolicy.subtitleTrack(b.getSubtitleTrackId(i).toIntOrNull() ?: i, b.getSubtitleTrackLabel(i), b.getSubtitleTrackLang(i), b.isSubtitleTrackSelected(i))
+            TvTrackLanguagePolicy.subtitleTrack(
+                b.getSubtitleTrackId(i).toIntOrNull() ?: i, b.getSubtitleTrackLabel(i), b.getSubtitleTrackLang(i),
+                b.isSubtitleTrackSelected(i), b.getSubtitleTrackCodec(i),
+            )
         }
     }
+
+    /** The codec of the embedded subtitle track playing, or null (none, or the engine does not say). */
+    private fun selectedSubtitleCodec(b: NuvioPlayerBridge): String? =
+        (0 until b.getSubtitleTrackCount()).firstOrNull { b.isSubtitleTrackSelected(it) }?.let { b.getSubtitleTrackCodec(it) }
 
     fun selectAudio(trackId: Int) { bridge?.selectAudioTrack(trackId) }
 
@@ -882,7 +889,14 @@ class TvPlayerSession(
 
     // ---- Subtitle style (in-player, persisted through the shared subtitle settings) ------------
 
-    fun subtitleStyleView(): TvSubtitleStyleView = TvSubtitleStyleEditor.view(PlayerSettingsRepository.uiState.value.subtitleStyle)
+    /**
+     * The Style tab edits the style the picture uses: upstream's separate ASS/SSA style while an ASS
+     * subtitle plays on libmpv ([TvAssSubtitleStylePolicy]), the normal one otherwise.
+     */
+    fun subtitleStyleView(): TvSubtitleStyleView = TvSubtitleStyleEditor.view(activeSubtitleStyle(), assStyleActive())
+
+    /** Upstream "Customize ASS/SSA styling": shown only while the ASS style is the one being edited. */
+    fun toggleCustomizeAss() = editStyle { TvSubtitleStyleEditor.customizeAss(it) }
 
     fun subtitleSizeStep(up: Boolean) = editStyle { TvSubtitleStyleEditor.size(it, up) }
     fun subtitleOffsetStep(up: Boolean) = editStyle { TvSubtitleStyleEditor.offset(it, up) }
@@ -894,23 +908,54 @@ class TvPlayerSession(
 
     private fun editStyle(edit: (com.nuvio.app.features.player.SubtitleStyleState) -> com.nuvio.app.features.player.SubtitleStyleState): TvSubtitleStyleView {
         PlayerSettingsRepository.ensureLoaded()
-        PlayerSettingsRepository.setSubtitleStyle(edit(PlayerSettingsRepository.uiState.value.subtitleStyle))
+        val assActive = assStyleActive()
+        val edited = edit(activeSubtitleStyle(assActive))
+        // Upstream onSubtitleStyleChanged: the ASS style saves on its own (and carries the shared SDH /
+        // forced / preferred-language switches over to the normal style).
+        if (assActive) PlayerSettingsRepository.setAssSubtitleStyle(edited) else PlayerSettingsRepository.setSubtitleStyle(edited)
         bridge?.let(::applySubtitleStyle)
         return subtitleStyleView()
     }
 
+    /** Whether the picked subtitle is ASS/SSA and the engine draws ASS itself (libmpv). */
+    private fun assStyleActive(b: NuvioPlayerBridge? = bridge): Boolean {
+        val addon = _state.value.addonSubtitleId?.let { id -> SubtitleRepository.addonSubtitles.value.firstOrNull { it.id == id } }
+        return TvAssSubtitleStylePolicy.isActive(
+            rendersAssNatively = b != null && _state.value.lane == PlaybackLane.Libmpv,
+            addonSubtitle = addon,
+            selectedTrackCodec = b?.let(::selectedSubtitleCodec),
+        )
+    }
+
+    private fun activeSubtitleStyle(assActive: Boolean = assStyleActive()): com.nuvio.app.features.player.SubtitleStyleState {
+        val settings = PlayerSettingsRepository.uiState.value
+        return TvAssSubtitleStylePolicy.activeStyle(assActive, settings.subtitleStyle, settings.assSubtitleStyle)
+    }
+
+    /** Which style the engine was last given; the poll re-applies when the picked track changes format. */
+    private var appliedAssStyle: Boolean? = null
+
+    private fun reapplyStyleIfFormatChanged(b: NuvioPlayerBridge) {
+        if (appliedAssStyle != null && appliedAssStyle != assStyleActive(b)) applySubtitleStyle(b)
+    }
+
     private fun applySubtitleStyle(b: NuvioPlayerBridge) {
-        val subStyle = TvSubtitleStyle.forMpv(PlayerSettingsRepository.uiState.value.subtitleStyle)
+        val assActive = assStyleActive(b)
+        appliedAssStyle = assActive
+        val style = activeSubtitleStyle(assActive)
+        val subStyle = TvSubtitleStyle.forMpv(style)
         b.applySubtitleStyle(
             textColor = subStyle.textColor, backgroundColor = subStyle.backgroundColor, outlineColor = subStyle.outlineColor,
             outlineSize = subStyle.outlineSize, bold = subStyle.bold, fontSize = subStyle.fontSize,
             subPos = subStyle.subPos, stripSdh = subStyle.stripSdh,
             styledOverlay = false, // native TV retains mpv subtitle rendering
-
+            // Upstream ASS/SSA styling: the bridge turns these into sub-ass-override / sub-scale from the
+            // playing track's codec (SubtitleRendering.assOverride), so a text track is unaffected.
+            customizeAss = TvAssSubtitleStylePolicy.customizeAss(style, assActive),
+            assScale = TvAssSubtitleStylePolicy.assScale(style, assActive),
         )
         // UX61/F47: shared box/outline/side-padding mapping. Takes effect once the Apple TV MPV bridge
         // adopts NuvioPlayerPropertyBridge (tvosApp, lane E); until then this is a no-op.
-        val style = PlayerSettingsRepository.uiState.value.subtitleStyle
         b.setMpvProperties(
             com.nuvio.app.features.player.SubtitleStyleMpvMapping.properties(
                 backgroundColorHex = subStyle.backgroundColor,
@@ -1018,6 +1063,7 @@ class TvPlayerSession(
         if (error != null && handleFailure(lane, error)) return
         if (snapshot.isPlaying && snapshot.positionMs > 0L) TvLaneMemory.put(progressKey, lane)
         applyLanguagePreferences(b)
+        reapplyStyleIfFormatChanged(b)
         val settings = PlayerSettingsRepository.uiState.value
         val showNext = _state.value.nextEpisode != null && snapshot.durationMs > 0 &&
             com.nuvio.app.features.player.skip.PlayerNextEpisodeRules.shouldShowNextEpisodeCard(

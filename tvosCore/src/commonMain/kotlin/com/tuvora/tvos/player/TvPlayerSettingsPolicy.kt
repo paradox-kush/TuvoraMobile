@@ -36,6 +36,10 @@ data class TvSubtitleStyleView(
     val backgroundIndex: Int,
     val textColors: List<Long>,
     val backgrounds: List<Long>,
+    /** Editing upstream's separate ASS/SSA style (an ASS subtitle is playing on libmpv). */
+    val assStyle: Boolean = false,
+    /** Upstream "Customize ASS/SSA styling": force these settings over the file's own ASS styles. */
+    val customizeAss: Boolean = false,
 )
 
 /**
@@ -75,12 +79,14 @@ object TvSubtitleStyleEditor {
 
     fun bold(style: SubtitleStyleState) = style.copy(bold = !style.bold)
     fun outline(style: SubtitleStyleState) = style.copy(outlineEnabled = !style.outlineEnabled)
+    fun customizeAss(style: SubtitleStyleState) =
+        style.copy(appearance = style.appearance.copy(customizeAss = !style.appearance.customizeAss))
     fun reset(style: SubtitleStyleState) = SubtitleStyleState.DEFAULT.copy(
         stripSdh = style.stripSdh, useForcedSubtitles = style.useForcedSubtitles,
         showOnlyPreferredLanguages = style.showOnlyPreferredLanguages,
     )
 
-    fun view(style: SubtitleStyleState): TvSubtitleStyleView {
+    fun view(style: SubtitleStyleState, assStyle: Boolean = false): TvSubtitleStyleView {
         val rgb = style.textColor.toArgb().toLong() and 0x00FFFFFF
         return TvSubtitleStyleView(
             fontSizeSp = style.fontSizeSp,
@@ -91,6 +97,8 @@ object TvSubtitleStyleEditor {
             backgroundIndex = BACKGROUNDS.indexOfFirst { it.toInt() == style.backgroundColor.toArgb() },
             textColors = TEXT_COLORS,
             backgrounds = BACKGROUNDS,
+            assStyle = assStyle,
+            customizeAss = assStyle && style.appearance.customizeAss,
         )
     }
 }

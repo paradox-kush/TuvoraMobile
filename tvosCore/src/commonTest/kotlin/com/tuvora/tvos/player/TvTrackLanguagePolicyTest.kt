@@ -34,4 +34,17 @@ class TvTrackLanguagePolicyTest {
         assertEquals(TvTrack(2, "Closed captions", "en", true), TvTrackLanguagePolicy.subtitleTrack(2, "eia_608", "en", true))
         assertEquals(TvTrack(3, "English", "en", false), TvTrackLanguagePolicy.subtitleTrack(3, "English", "en", false))
     }
+
+    /** The label no longer carries the codec (the format badge replaced it), so the codec alone finds a caption track. */
+    @Test
+    fun `an untitled caption track is known by its codec`() {
+        assertEquals(TvTrack(1, "Closed captions", "", false), TvTrackLanguagePolicy.subtitleTrack(1, "Subtitle 1", "", false, codec = "eia_608"))
+    }
+
+    @Test
+    fun `a subtitle track carries its format badge`() {
+        assertEquals(TvTrack(4, "English", "en", true, formatBadge = "ASS"), TvTrackLanguagePolicy.subtitleTrack(4, "English", "en", true, codec = "ass"))
+        assertEquals(TvTrack(5, "English", "en", false, formatBadge = "PGS"), TvTrackLanguagePolicy.subtitleTrack(5, "English", "en", false, codec = "hdmv_pgs_subtitle"))
+        assertEquals(TvTrack(6, "English", "en", false), TvTrackLanguagePolicy.subtitleTrack(6, "English", "en", false, codec = "subrip"))
+    }
 }
