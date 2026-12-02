@@ -31,7 +31,7 @@ class ArchitectureTest {
     private val forkPaths = listOf(
         "/features/radar/", "/features/iptv/", "/features/epg/", "/features/livetv/", "/features/dev/", "/features/recordings/",
         "/features/announcements/", "/features/calendar/", "/features/sportsdetail/",
-        "/core/analytics/", "/core/diag/", "/core/memory/", "/core/rec/", "/core/telemetry/",
+        "/core/analytics/", "/core/db/", "/core/diag/", "/core/memory/", "/core/rec/", "/core/telemetry/",
     )
     private val forkFiles = listOf("ImmersivePlaybackGate.kt")
     private fun isForkFile(path: String) =
@@ -135,6 +135,37 @@ class ArchitectureTest {
         assertTrue(
             violations.isEmpty(),
             "IPTV/Live TV loading state entered outside BoundedLoad — use BoundedLoad.begin/run so it always ends:\n" +
+                violations.joinToString("\n"),
+        )
+    }
+
+    /**
+     * B302 — SQLite stores serialise through DbGate, never a bare Mutex. A Mutex guarding a SQLiteConnection only
+     * suspends the waiters: once it is held, the SQL (lazy open, schema migrations with DROP TABLE, big write
+     * transactions) runs on the CALLER's thread, which is very often Main, and iOS kills the app when Main is blocked
+     * for seconds (0x8badf00d). DbGate hops to a per-store IO lane FIRST and takes the lock second. Main sources of
+     * features/iptv and features/epg only; no baseline — the four stores were converted in the same change.
+     */
+    @Test
+    fun `the gate rule catches a Mutex in a SQLite store (self-check)`() {
+        assertTrue(sqliteMutexRef.containsMatchIn("import kotlinx.coroutines.sync.Mutex"))
+        assertTrue(!sqliteMutexRef.containsMatchIn("import com.nuvio.app.core.db.DbGate"))
+    }
+
+    private val sqliteMutexRef = Regex("""(?m)^\s*import\s+kotlinx\.coroutines\.sync\.Mutex\s*$""")
+
+    @Test
+    fun `SQLite stores in iptv and epg guard their connection with DbGate not a Mutex (B302)`() {
+        val mainSourceSet = Regex("""/composeApp/src/[A-Za-z]*Main/""")
+        val violations = files
+            .filter { (p, _) -> ("/features/iptv/" in p || "/features/epg/" in p) && mainSourceSet.containsMatchIn(p) }
+            .filter { (_, text) -> text.contains("SQLiteConnection") }
+            .filter { (_, text) -> sqliteMutexRef.containsMatchIn(stripComments(text)) }
+            .map { (p, _) -> rel(p) }
+            .sorted()
+        assertTrue(
+            violations.isEmpty(),
+            "a SQLite store imports kotlinx.coroutines.sync.Mutex — use core.db.DbGate so the SQL runs off the caller's thread:\n" +
                 violations.joinToString("\n"),
         )
     }

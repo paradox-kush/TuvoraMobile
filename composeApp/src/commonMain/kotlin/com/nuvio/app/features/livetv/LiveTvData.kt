@@ -32,7 +32,9 @@ import com.nuvio.app.features.iptv.XtreamSearchIndex
 import com.nuvio.app.features.iptv.resolveLivePlaybackUrl
 import com.nuvio.app.features.player.LiveLinkReconnectPolicy
 import com.nuvio.app.features.trakt.TraktPlatformClock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /** A resolved, ready-to-play live source (post DoH/IP-rewrite). */
 data class LiveChannelSource(
@@ -259,7 +261,12 @@ object LiveTvData {
      * Live channels for the account that owns [contentId], for the guide's channel column. The
      * current channel's own category is surfaced first so the guide opens on relevant neighbours.
      */
-    suspend fun guideChannels(contentId: String): List<LiveGuideChannel> {
+    suspend fun guideChannels(contentId: String): List<LiveGuideChannel> =
+        // B302: the whole lineup is mapped (a SHA-256 identity per channel), sorted and overlaid here, and the
+        // caller is a LaunchedEffect on Main that re-runs on every overlay change. Off Main, same result.
+        withContext(Dispatchers.Default) { guideChannelsOffMain(contentId) }
+
+    private suspend fun guideChannelsOffMain(contentId: String): List<LiveGuideChannel> {
         val parsed = XtreamItemRegistry.parseId(contentId) ?: return emptyList()
         if (parsed.kind != XtreamKind.LIVE) return emptyList()
         XtreamRepository.ensureLoaded()

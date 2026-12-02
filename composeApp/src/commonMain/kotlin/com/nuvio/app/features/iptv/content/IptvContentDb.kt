@@ -6,8 +6,7 @@ import androidx.sqlite.execSQL
 import com.nuvio.app.features.iptv.M3uCatchUpInfo
 import com.nuvio.app.features.iptv.M3uCatchUpType
 import com.nuvio.app.features.trakt.TraktPlatformClock
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.nuvio.app.core.db.DbGate
 
 private inline fun <R> SQLiteStatement.use(block: (SQLiteStatement) -> R): R =
     try { block(this) } finally { close() }
@@ -134,7 +133,7 @@ internal data class EpgProgrammeRow(
 /**
  * On-disk store for parsed M3U catalogs. One row-set per `playlist_id` (the M3U account id). Mirrors
  * [com.nuvio.app.features.iptv.match.XtreamMatchIndex]: a single lazily-opened connection, all access
- * Mutex-guarded, schema tracked via `PRAGMA user_version`, and full rebuilds done as chunked
+ * DbGate-guarded (serial, off the caller thread), schema tracked via `PRAGMA user_version`, and full rebuilds done as chunked
  * transactions with the meta row written LAST so a crashed ingest reads as "never ingested" rather
  * than "complete but partial".
  *
@@ -142,7 +141,7 @@ internal data class EpgProgrammeRow(
  */
 internal object IptvContentDb {
 
-    private val mutex = Mutex()
+    internal val gate = DbGate("iptv_content")
     private var conn: SQLiteConnection? = null
 
     /** The generation an in-flight M3U ingest (begin → chunks → finish) is writing, per playlist. */
@@ -161,7 +160,7 @@ internal object IptvContentDb {
     private val CATCHUP_COLUMNS = listOf("catchup_type" to "TEXT", "catchup_source" to "TEXT", "catchup_days" to "INTEGER")
 
     /** Test seam: drops the cached connection so the next call reopens (and re-migrates) the database. */
-    internal suspend fun closeForTests() = mutex.withLock { conn?.close(); conn = null }
+    internal suspend fun closeForTests() = gate.withLock { conn?.close(); conn = null }
 
     /** Staging table for the EPG generation swap ([beginEpg]→[insertEpgChunk]→[finishEpg]); holds
      *  only the in-flight refresh's rows, never what readers are serving. */
@@ -184,6 +183,14 @@ internal object IptvContentDb {
         }
 
     private fun connection(): SQLiteConnection = conn ?: IptvContentDbDriver.openConnection().also {
+        // Stated, not inherited (same as XtreamMatchIndex): the journal mode was whatever the platform decided and
+        // `synchronous` defaulted to FULL, so every COMMIT of a chunked ingest fsynced. Every table here is a
+        // rebuildable cache (the catalog re-ingests, the guide re-fetches), so a torn write at worst costs the
+        // refresh that is already the recovery path. `:memory:` ignores the pragma, hence runCatching.
+        runCatching {
+            it.prepare("PRAGMA journal_mode = WAL").use { st -> st.step() }
+            it.execSQL("PRAGMA synchronous = NORMAL")
+        }
         val version = it.prepare("PRAGMA user_version").use { st -> if (st.step()) st.getLong(0) else 0L }
         // v5 (Overlay Build Spec v1.3.3 §5, the generation swap): every catalog table gains a
         // `generation` column and it joins the primary key, so a refresh builds generation N+1 BESIDE
@@ -214,6 +221,9 @@ internal object IptvContentDb {
         }
         it.execSQL("CREATE TABLE IF NOT EXISTS epg_programmes(playlist_id TEXT NOT NULL, channel_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, title TEXT NOT NULL, desc TEXT, has_archive INTEGER NOT NULL DEFAULT 0)")
         it.execSQL("CREATE INDEX IF NOT EXISTS epg_lookup ON epg_programmes(playlist_id, channel_id, start_ms)")
+        // pruneEpg deletes `WHERE playlist_id = ? AND end_ms < ?`; epg_lookup cannot serve end_ms, so without this
+        // every prune scanned the whole programme table. IF NOT EXISTS = no version bump (self-healing, like the other EPG objects).
+        it.execSQL("CREATE INDEX IF NOT EXISTS epg_prune ON epg_programmes(playlist_id, end_ms)")
         // Staging table for the EPG generation swap ([beginEpg]/[insertEpgChunk] fill it; [finishEpg]
         // flips it into the live table). A failed/cancelled/empty refresh never touches the live guide.
         it.execSQL("CREATE TABLE IF NOT EXISTS $EPG_SHADOW(playlist_id TEXT NOT NULL, channel_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, title TEXT NOT NULL, desc TEXT, has_archive INTEGER NOT NULL DEFAULT 0)")
@@ -257,7 +267,7 @@ internal object IptvContentDb {
     private fun now(): Long = TraktPlatformClock.nowEpochMs()
 
     /** Non-null when a playlist has a completed ingest — the "already ingested" gate. */
-    suspend fun ingestMeta(playlistId: String): IngestMeta? = mutex.withLock {
+    suspend fun ingestMeta(playlistId: String): IngestMeta? = gate.withLock {
         connection().prepare("SELECT built_at, live_count, vod_count, series_count, epg_url, id_scheme FROM ingest_meta WHERE playlist_id = ?").use { st ->
             st.bindText(1, playlistId)
             if (st.step()) IngestMeta(
@@ -280,7 +290,7 @@ internal object IptvContentDb {
      * generation (a crash before its flip) are purged here. Then stream [insertChunk] calls; then
      * [finishIngest].
      */
-    suspend fun beginIngest(playlistId: String) = mutex.withLock {
+    suspend fun beginIngest(playlistId: String) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -309,7 +319,7 @@ internal object IptvContentDb {
         series: List<IptvSeriesRow>,
         episodes: List<IptvEpisodeRow>,
         categories: List<Triple<String, String, String>>, // (type, id, name)
-    ) = mutex.withLock {
+    ) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -389,7 +399,7 @@ internal object IptvContentDb {
      * guide with no catalog under it). Its presence is still the "ingest complete" signal.
      * [epgUrl] = the M3U `url-tvg`.
      */
-    suspend fun finishIngest(playlistId: String, liveCount: Int, vodCount: Int, seriesCount: Int, epgUrl: String? = null, idScheme: Int = 1) = mutex.withLock {
+    suspend fun finishIngest(playlistId: String, liveCount: Int, vodCount: Int, seriesCount: Int, epgUrl: String? = null, idScheme: Int = 1) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -420,7 +430,7 @@ internal object IptvContentDb {
     // --- EPG (XMLTV) -------------------------------------------------------------
 
     /** EPG freshness marker — non-null once XMLTV was ingested for this playlist. */
-    suspend fun epgMeta(playlistId: String): EpgMeta? = mutex.withLock {
+    suspend fun epgMeta(playlistId: String): EpgMeta? = gate.withLock {
         connection().prepare("SELECT built_at, programme_count FROM epg_meta WHERE playlist_id = ?").use { st ->
             st.bindText(1, playlistId)
             if (st.step()) EpgMeta(st.getLong(0), st.getLong(1).toInt()) else null
@@ -431,7 +441,7 @@ internal object IptvContentDb {
      * The distinct, non-blank tvg-ids of a playlist's live channels — the allow-set the XMLTV parse
      * filters programmes against (so a 50-100 MB guide only stores rows for channels we actually have).
      */
-    suspend fun distinctTvgIds(playlistId: String): List<String> = mutex.withLock {
+    suspend fun distinctTvgIds(playlistId: String): List<String> = gate.withLock {
         connection().prepare("SELECT DISTINCT tvg_id FROM channels WHERE playlist_id = ? AND $GEN AND tvg_id IS NOT NULL AND tvg_id <> ''").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId)
             val out = ArrayList<String>()
@@ -447,7 +457,7 @@ internal object IptvContentDb {
      * and [finishEpg] therefore leaves the previous complete guide serving (the old approach cleared
      * the live rows up front, so any failure left the guide empty until a later refresh succeeded).
      */
-    suspend fun beginEpg(playlistId: String) = mutex.withLock {
+    suspend fun beginEpg(playlistId: String) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -461,7 +471,7 @@ internal object IptvContentDb {
 
     /** Inserts one bounded batch of EPG programmes into the SHADOW (caller flushes every ~5k to keep
      *  RAM flat); [finishEpg] promotes the shadow to the live guide. */
-    suspend fun insertEpgChunk(playlistId: String, programmes: List<EpgProgrammeRow>) = mutex.withLock {
+    suspend fun insertEpgChunk(playlistId: String, programmes: List<EpgProgrammeRow>) = gate.withLock {
         if (programmes.isEmpty()) return@withLock
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
@@ -497,7 +507,7 @@ internal object IptvContentDb {
         channelId: String,
         programmes: List<EpgProgrammeRow>,
         fetchedAtMs: Long,
-    ) = mutex.withLock {
+    ) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -528,7 +538,7 @@ internal object IptvContentDb {
     }
 
     /** When this channel's EPG was last refilled (null = never — the lazy-fetch gate opens). */
-    suspend fun epgChannelFetchedAt(playlistId: String, channelId: String): Long? = mutex.withLock {
+    suspend fun epgChannelFetchedAt(playlistId: String, channelId: String): Long? = gate.withLock {
         connection().prepare("SELECT fetched_at FROM epg_channel_fetch WHERE playlist_id = ? AND channel_id = ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, channelId)
             if (st.step()) st.getLong(0) else null
@@ -536,7 +546,7 @@ internal object IptvContentDb {
     }
 
     /** Drops programmes that ended before [cutoffMs] — the guide never reads that far back. */
-    suspend fun pruneEpg(playlistId: String, cutoffMs: Long) = mutex.withLock {
+    suspend fun pruneEpg(playlistId: String, cutoffMs: Long) = gate.withLock {
         connection().prepare("DELETE FROM epg_programmes WHERE playlist_id = ? AND end_ms < ?").use { st ->
             st.bindText(1, playlistId); st.bindLong(2, cutoffMs)
             st.step()
@@ -551,7 +561,7 @@ internal object IptvContentDb {
      * changed the setting to fix exactly what they are looking at. Open stamps make the next focus
      * refetch-and-replace per channel; the stale rows stay readable until then.
      */
-    suspend fun resetEpgFetchStamps(playlistId: String) = mutex.withLock {
+    suspend fun resetEpgFetchStamps(playlistId: String) = gate.withLock {
         connection().prepare("DELETE FROM epg_channel_fetch WHERE playlist_id = ?").use { st ->
             st.bindText(1, playlistId)
             st.step()
@@ -570,7 +580,7 @@ internal object IptvContentDb {
         fromMs: Long,
         toMs: Long,
         limit: Int = 200,
-    ): List<EpgProgrammeRow> = mutex.withLock {
+    ): List<EpgProgrammeRow> = gate.withLock {
         connection().prepare(
             "SELECT channel_id, start_ms, end_ms, title, SUBSTR(desc, 1, 600), has_archive, programme_id FROM epg_programmes " +
                 "WHERE playlist_id = ? AND channel_id = ? AND start_ms < ? AND end_ms > ? ORDER BY start_ms LIMIT ?"
@@ -594,7 +604,7 @@ internal object IptvContentDb {
     }
 
     /** The FULL description of one programme (keyed by its start) — the details sheet's lazy read. */
-    suspend fun epgFullDesc(playlistId: String, channelId: String, startMs: Long): String? = mutex.withLock {
+    suspend fun epgFullDesc(playlistId: String, channelId: String, startMs: Long): String? = gate.withLock {
         connection().prepare(
             "SELECT desc FROM epg_programmes WHERE playlist_id = ? AND channel_id = ? AND start_ms = ? LIMIT 1"
         ).use { st ->
@@ -619,7 +629,7 @@ internal object IptvContentDb {
         programmeCount: Int,
         keepPriorIfEmpty: Boolean = false,
         mapping: EpgMappingWrite? = null,
-    ) = mutex.withLock {
+    ) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -695,7 +705,7 @@ internal object IptvContentDb {
     }
 
     /** The stored programme key a lineup channel reads (B10), or null when the map has no row for it. */
-    suspend fun epgGuideKey(playlistId: String, sid: Int): String? = mutex.withLock {
+    suspend fun epgGuideKey(playlistId: String, sid: Int): String? = gate.withLock {
         connection().prepare("SELECT guide_key FROM epg_channel_map WHERE playlist_id = ? AND sid = ?").use { st ->
             st.bindText(1, playlistId); st.bindLong(2, sid.toLong())
             if (st.step()) st.getText(0) else null
@@ -703,7 +713,7 @@ internal object IptvContentDb {
     }
 
     /** The stored key for a guide channel id (a manual pick), highest-priority source first. */
-    suspend fun epgGuideKeyForGuideId(playlistId: String, guideId: String): String? = mutex.withLock {
+    suspend fun epgGuideKeyForGuideId(playlistId: String, guideId: String): String? = gate.withLock {
         connection().prepare("SELECT guide_key FROM epg_guide_channels WHERE playlist_id = ? AND guide_id = ? ORDER BY source_idx LIMIT 1").use { st ->
             st.bindText(1, playlistId); st.bindText(2, guideId)
             if (st.step()) st.getText(0) else null
@@ -711,7 +721,7 @@ internal object IptvContentDb {
     }
 
     /** Whether this playlist has been matched at least once (a census row exists). */
-    suspend fun epgCensus(playlistId: String): EpgCensusRow? = mutex.withLock {
+    suspend fun epgCensus(playlistId: String): EpgCensusRow? = gate.withLock {
         connection().prepare("SELECT lineup, eligible, manual, by_id, by_name, fuzzy, sources, sources_failed, built_at FROM epg_census WHERE playlist_id = ?").use { st ->
             st.bindText(1, playlistId)
             if (!st.step()) null else EpgCensusRow(
@@ -726,7 +736,7 @@ internal object IptvContentDb {
      * The guide channels this playlist's sources offer, for the manual-assign picker (F14): name
      * contains [query] (case-insensitive), priority source first, capped at [limit].
      */
-    suspend fun epgGuideChannels(playlistId: String, query: String, limit: Int = 200): List<EpgGuideChannelRow> = mutex.withLock {
+    suspend fun epgGuideChannels(playlistId: String, query: String, limit: Int = 200): List<EpgGuideChannelRow> = gate.withLock {
         val q = "%" + query.trim().lowercase() + "%"
         connection().prepare(
             "SELECT guide_key, guide_id, name, source_idx FROM epg_guide_channels WHERE playlist_id = ? " +
@@ -740,7 +750,7 @@ internal object IptvContentDb {
     }
 
     /** The live lineup of an M3U / Stalker playlist as (sid, name, tvg-id) — the matcher's input. */
-    suspend fun liveLineup(playlistId: String): List<Triple<Int, String, String?>> = mutex.withLock {
+    suspend fun liveLineup(playlistId: String): List<Triple<Int, String, String?>> = gate.withLock {
         connection().prepare("SELECT sid, name, tvg_id FROM channels WHERE playlist_id = ? AND $GEN").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId)
             val out = ArrayList<Triple<Int, String, String?>>()
@@ -771,7 +781,7 @@ internal object IptvContentDb {
         fromMs: Long,
         toMs: Long,
         limit: Int = 400,
-    ): List<EpgProgrammeRow> = mutex.withLock {
+    ): List<EpgProgrammeRow> = gate.withLock {
         if (tokens.isEmpty()) return@withLock emptyList()
         val terms = tokens.take(8).map { "%${it.lowercase()}%" }
         val where = terms.joinToString(" OR ") { "(lower(title) LIKE ? OR lower(coalesce(desc,'')) LIKE ?)" }
@@ -799,7 +809,7 @@ internal object IptvContentDb {
         }
     }
 
-    suspend fun epgAround(playlistId: String, channelId: String, atMs: Long, limit: Int): List<EpgProgrammeRow> = mutex.withLock {
+    suspend fun epgAround(playlistId: String, channelId: String, atMs: Long, limit: Int): List<EpgProgrammeRow> = gate.withLock {
         // Grab the currently-airing programme (start <= now < end) plus the upcoming ones. Union keeps
         // it a single indexed pass without pulling the channel's whole day.
         connection().prepare(
@@ -827,7 +837,7 @@ internal object IptvContentDb {
      * new URL) — including the EPG shadow a refresh in flight at that moment had staged, which would
      * otherwise sit on disk until the same id is re-added.
      */
-    suspend fun clear(playlistId: String) = mutex.withLock {
+    suspend fun clear(playlistId: String) = gate.withLock {
         val c = connection()
         c.execSQL("BEGIN IMMEDIATE")
         try {
@@ -848,7 +858,7 @@ internal object IptvContentDb {
 
     // --- queries (all single indexed SELECTs, pinned to the served generation) ------
 
-    suspend fun categoriesFor(playlistId: String, kind: IptvContentKind): List<IptvCategoryRow> = mutex.withLock {
+    suspend fun categoriesFor(playlistId: String, kind: IptvContentKind): List<IptvCategoryRow> = gate.withLock {
         connection().prepare("SELECT id, name FROM categories WHERE playlist_id = ? AND $GEN AND type = ? ORDER BY name").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindText(3, kind.slug)
             val out = ArrayList<IptvCategoryRow>()
@@ -862,15 +872,15 @@ internal object IptvContentDb {
      * window and appends on row-end instead of materializing a 10k-row category as one List
      * (which is how "M3U has a DB" still bloated the heap: storage without paging).
      */
-    suspend fun pageChannels(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvStreamRow> = mutex.withLock {
+    suspend fun pageChannels(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvStreamRow> = gate.withLock {
         pagedStreamRows("channels", playlistId, categoryId, hasExt = false, offset = offset, limit = limit)
     }
 
-    suspend fun pageVod(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvStreamRow> = mutex.withLock {
+    suspend fun pageVod(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvStreamRow> = gate.withLock {
         pagedStreamRows("vod", playlistId, categoryId, hasExt = true, offset = offset, limit = limit)
     }
 
-    suspend fun pageSeries(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvSeriesRow> = mutex.withLock {
+    suspend fun pageSeries(playlistId: String, categoryId: String?, offset: Int, limit: Int): List<IptvSeriesRow> = gate.withLock {
         val sql = if (categoryId == null)
             "SELECT sid, name, logo, category_id FROM series WHERE playlist_id = ? AND $GEN ORDER BY name, sid LIMIT ? OFFSET ?"
         else
@@ -935,11 +945,11 @@ internal object IptvContentDb {
         }
     }
 
-    suspend fun channelsFor(playlistId: String, categoryId: String?): List<IptvStreamRow> = mutex.withLock {
+    suspend fun channelsFor(playlistId: String, categoryId: String?): List<IptvStreamRow> = gate.withLock {
         streamRows("channels", playlistId, categoryId, hasExt = false)
     }
 
-    suspend fun vodFor(playlistId: String, categoryId: String?): List<IptvStreamRow> = mutex.withLock {
+    suspend fun vodFor(playlistId: String, categoryId: String?): List<IptvStreamRow> = gate.withLock {
         streamRows("vod", playlistId, categoryId, hasExt = true)
     }
 
@@ -983,7 +993,7 @@ internal object IptvContentDb {
         }
     }
 
-    suspend fun seriesFor(playlistId: String, categoryId: String?): List<IptvSeriesRow> = mutex.withLock {
+    suspend fun seriesFor(playlistId: String, categoryId: String?): List<IptvSeriesRow> = gate.withLock {
         val sql = if (categoryId == null)
             "SELECT sid, name, logo, category_id FROM series WHERE playlist_id = ? AND $GEN ORDER BY name"
         else
@@ -1005,7 +1015,7 @@ internal object IptvContentDb {
     }
 
     /** B64 re-key: [limit] channel / movie URLs of the served catalog from [offset] (insertion-agnostic order). */
-    suspend fun pageUrls(playlistId: String, table: String, offset: Int, limit: Int): List<String> = mutex.withLock {
+    suspend fun pageUrls(playlistId: String, table: String, offset: Int, limit: Int): List<String> = gate.withLock {
         require(table == "channels" || table == "vod")
         connection().prepare("SELECT url FROM $table WHERE playlist_id = ? AND $GEN ORDER BY sid LIMIT ? OFFSET ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindLong(3, limit.toLong()); st.bindLong(4, offset.toLong())
@@ -1016,7 +1026,7 @@ internal object IptvContentDb {
     }
 
     /** B64 re-key: [limit] episodes of the served catalog from [offset], with their series' name. */
-    suspend fun pageEpisodeRefs(playlistId: String, offset: Int, limit: Int): List<IptvEpisodeRef> = mutex.withLock {
+    suspend fun pageEpisodeRefs(playlistId: String, offset: Int, limit: Int): List<IptvEpisodeRef> = gate.withLock {
         connection().prepare(
             "SELECT e.url, e.series_sid, e.season, e.episode, COALESCE(s.name, '') FROM episodes e " +
                 "LEFT JOIN series s ON s.playlist_id = e.playlist_id AND s.generation = e.generation AND s.sid = e.series_sid " +
@@ -1030,7 +1040,7 @@ internal object IptvContentDb {
     }
 
     /** All episodes of one series, ordered season→episode — backs synthetic get_series_info. */
-    suspend fun episodesFor(playlistId: String, seriesSid: Int): List<IptvEpisodeRow> = mutex.withLock {
+    suspend fun episodesFor(playlistId: String, seriesSid: Int): List<IptvEpisodeRow> = gate.withLock {
         connection().prepare("SELECT series_sid, episode_id, name, season, episode, logo, url, ext, cmd FROM episodes WHERE playlist_id = ? AND $GEN AND series_sid = ? ORDER BY season, episode").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindLong(3, seriesSid.toLong())
             val out = ArrayList<IptvEpisodeRow>()
@@ -1062,7 +1072,7 @@ internal object IptvContentDb {
         playlistId: String,
         channels: List<IptvStreamRow>,
         categories: List<Pair<String, String>>, // (id, name), type = live
-    ) = mutex.withLock {
+    ) = gate.withLock {
         // B179: every row is stored (a saved id must keep resolving); the count is what the lists will SHOW.
         val shownCount = channels.count { !com.nuvio.app.features.iptv.ChannelSeparatorPolicy.isSeparator(it.name, it.tvgId, it.hasArchive) }
         val c = connection()
@@ -1114,7 +1124,7 @@ internal object IptvContentDb {
     }
 
     /** One episode's stored stream URL (+ ext) by its string id — for building the play stream. */
-    suspend fun episodeUrl(playlistId: String, episodeId: String): Pair<String, String?>? = mutex.withLock {
+    suspend fun episodeUrl(playlistId: String, episodeId: String): Pair<String, String?>? = gate.withLock {
         connection().prepare("SELECT url, ext FROM episodes WHERE playlist_id = ? AND $GEN AND episode_id = ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindText(3, episodeId)
             if (st.step()) st.getText(0) to (if (st.isNull(1)) null else st.getText(1)) else null
@@ -1122,7 +1132,7 @@ internal object IptvContentDb {
     }
 
     /** The single series row for a sid (series-name lookup when building meta). */
-    suspend fun seriesRow(playlistId: String, seriesSid: Int): IptvSeriesRow? = mutex.withLock {
+    suspend fun seriesRow(playlistId: String, seriesSid: Int): IptvSeriesRow? = gate.withLock {
         connection().prepare("SELECT sid, name, logo, category_id FROM series WHERE playlist_id = ? AND $GEN AND sid = ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindLong(3, seriesSid.toLong())
             if (st.step()) IptvSeriesRow(
@@ -1135,7 +1145,7 @@ internal object IptvContentDb {
     }
 
     /** A single VOD row by sid — rebuilds a movie's stream URL (or Stalker cmd) after a cold launch. */
-    suspend fun vodRow(playlistId: String, sid: Int): IptvStreamRow? = mutex.withLock {
+    suspend fun vodRow(playlistId: String, sid: Int): IptvStreamRow? = gate.withLock {
         connection().prepare("SELECT sid, name, logo, NULL, category_id, url, ext, cmd FROM vod WHERE playlist_id = ? AND $GEN AND sid = ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindLong(3, sid.toLong())
             if (st.step()) IptvStreamRow(
@@ -1152,7 +1162,7 @@ internal object IptvContentDb {
     }
 
     /** A single channel row by sid — rebuilds a favorited channel's URL (or Stalker cmd) after a cold launch. */
-    suspend fun channelRow(playlistId: String, sid: Int): IptvStreamRow? = mutex.withLock {
+    suspend fun channelRow(playlistId: String, sid: Int): IptvStreamRow? = gate.withLock {
         connection().prepare("SELECT sid, name, logo, tvg_id, category_id, url, NULL, cmd, tv_archive, use_http_tmp_link, use_load_balancing, catchup_type, catchup_source, catchup_days, stream_headers FROM channels WHERE playlist_id = ? AND $GEN AND sid = ?").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId); st.bindLong(3, sid.toLong())
             if (st.step()) IptvStreamRow(
@@ -1175,7 +1185,7 @@ internal object IptvContentDb {
     }
 
     /** Stream id -> archive days for the playlist's M3U channels that carry catch-up (the guide's history depth). */
-    suspend fun liveCatchUpDays(playlistId: String): Map<Int, Int> = mutex.withLock {
+    suspend fun liveCatchUpDays(playlistId: String): Map<Int, Int> = gate.withLock {
         connection().prepare("SELECT sid, catchup_days FROM channels WHERE playlist_id = ? AND $GEN AND catchup_type IS NOT NULL").use { st ->
             st.bindText(1, playlistId); st.bindText(2, playlistId)
             val out = HashMap<Int, Int>()
@@ -1212,7 +1222,7 @@ internal object IptvContentDb {
     }
 
     /** Substring name search within one playlist + kind — backs the IPTV rows in Search. */
-    suspend fun searchByName(playlistId: String, kind: IptvContentKind, query: String, limit: Int): List<IptvStreamRow> = mutex.withLock {
+    suspend fun searchByName(playlistId: String, kind: IptvContentKind, query: String, limit: Int): List<IptvStreamRow> = gate.withLock {
         when (kind) {
             IptvContentKind.LIVE -> searchStreams("channels", playlistId, query, limit, hasExt = false, hasTvg = true)
             IptvContentKind.VOD -> searchStreams("vod", playlistId, query, limit, hasExt = true, hasTvg = false)
