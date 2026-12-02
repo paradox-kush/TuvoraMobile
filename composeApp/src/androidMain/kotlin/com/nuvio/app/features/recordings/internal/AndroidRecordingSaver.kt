@@ -32,10 +32,18 @@ import okhttp3.Request
  */
 internal class AndroidRecordingSaver(
     private val isOnline: () -> Boolean,
-    private val client: OkHttpClient = downloadHttpClient.newBuilder()
-        .readTimeout(RecordingStallPolicy.STALL_MS, TimeUnit.MILLISECONDS)
-        .build(),
+    private val baseClient: OkHttpClient = downloadHttpClient,
+    /** The client for the playlist a recording came from (its DNS choice, see [RecordingClientPolicy]); [base] when it has none. */
+    private val clientFor: (channelKey: String?, base: OkHttpClient) -> OkHttpClient = { _, base -> base },
 ) : RecordingSaver {
+
+    // The playlist's DNS choice is applied BEFORE the timeouts, once per save, so every request of the
+    // recording (each candidate link, each Range resume, each followed redirect) resolves the same way.
+    // callTimeout(0): a recording streams for hours, whichever client PlaylistDns derived the DoH one from.
+    private fun clientOf(req: SaveRequest): OkHttpClient = clientFor(req.channelKey, baseClient).newBuilder()
+        .readTimeout(RecordingStallPolicy.STALL_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
 
     override suspend fun save(req: SaveRequest, progress: (Long) -> Unit): SaveOutcome = withContext(Dispatchers.IO) {
         val target = File(req.targetPath)
@@ -45,9 +53,10 @@ internal class AndroidRecordingSaver(
         // A playlist answered (an HLS VOD where a file was expected) and no failure that a retry could cure.
         var sawHls = false
         var transient = false
+        val client = clientOf(req)
         for (url in req.candidates) {
             ensureActive()
-            when (val r = attempt(url, req, part, progress)) {
+            when (val r = attempt(client, url, req, part, progress)) {
                 is Attempt.Finished -> {
                     if (target.exists()) target.delete()
                     if (!part.renameTo(target)) {
@@ -92,7 +101,7 @@ internal class AndroidRecordingSaver(
         data class Stopped(val failure: SaveOutcome.Failed) : Attempt
     }
 
-    private suspend fun attempt(url: String, req: SaveRequest, part: File, progress: (Long) -> Unit): Attempt {
+    private suspend fun attempt(client: OkHttpClient, url: String, req: SaveRequest, part: File, progress: (Long) -> Unit): Attempt {
         // Resume only a partial that is known to come from THIS link; anything else would splice
         // bytes of a different file (another candidate, a re-minted link) into this one.
         val meta = ResumeMeta.read(part)

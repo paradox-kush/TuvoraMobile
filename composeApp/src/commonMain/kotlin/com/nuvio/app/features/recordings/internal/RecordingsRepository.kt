@@ -591,6 +591,7 @@ class RecordingsRepository(
             spaceCheck = { expected -> checkSpaceDuringCapture(expected) },
             onKnownTotal = { total, onDisk -> checkKnownSize(total, onDisk) },
             programmeMs = schedule.programmeEndMs - schedule.programmeStartMs,
+            channelKey = schedule.channel.key,
         )
         return Begin.Go(Run(schedule, token, request, target, d.fromMs, d.toMs, cancelJob, recordingId))
     }
