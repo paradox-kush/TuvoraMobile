@@ -2,6 +2,7 @@ package com.nuvio.app.features.iptv
 
 import com.nuvio.app.core.telemetry.RecordingTelemetryPort
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
+import com.nuvio.app.features.iptv.content.IptvContentDb
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -31,12 +32,21 @@ class CatchUpHistoryQueuedDeadlineTest {
         }
     }
 
+    private companion object {
+        val TEST_PLAYLISTS = listOf("slow", "queued")
+    }
+
     private fun account(id: String) = XtreamAccount(
         id = id, name = "P", baseUrl = "http://queued-$id.test", username = "u", password = "p",
     )
 
     @BeforeTest
     fun setUp() {
+        // The content database is a real file on the native (iOS) runner and outlives a run: a "fetched at" row
+        // left by an earlier run keeps channel 1 fresh for 6 h, so it answered Idle without asking the panel and
+        // both tests failed on every later run. Start each test with no history for its playlists.
+        // The Android host runner has no database (the app reads it under runCatching too): nothing to clear there.
+        runBlocking { TEST_PLAYLISTS.forEach { runCatching { IptvContentDb.clear(it) } } }
         BoundedLoad.resetReportsForTests()
         CatchUpEpgRepository.refusals = GuideHistoryRefusalPolicy(clock = { 5_000_000L })
         TelemetryAccess.register(RecordingTelemetryPort { name, props -> events += name to props })
