@@ -176,6 +176,12 @@ object XtreamRepository : IptvCatalog {
         return outcome.accounts
     }
 
+    /** Tests only: back to the cold-start state, as if nothing had read the playlists yet. */
+    internal fun unloadForTest() {
+        loaded = false
+        _uiState.value = XtreamUiState()
+    }
+
     override fun ensureLoaded() {
         if (loaded) return
         loaded = true
