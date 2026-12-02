@@ -245,6 +245,9 @@ object XtreamItemRegistry {
     /** The playlist's DNS provider for a content id (drives the P3 live-mpv DoH path). "system" if unknown. */
     fun dnsProviderFor(contentId: String): String {
         val accountId = parseId(contentId)?.accountId ?: return "system"
+        // A recording alarm can cold-start the app before anything has read the playlists: load them
+        // first (a no-op once loaded), or a DoH-only playlist silently falls back to System DNS.
+        XtreamRepository.ensureLoaded()
         return XtreamRepository.uiState.value.accounts.firstOrNull { it.id == accountId }?.dnsProvider ?: "system"
     }
 

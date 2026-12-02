@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.nuvio.app.core.network.PlaylistDns
+import com.nuvio.app.features.iptv.XtreamItemRegistry
 import com.nuvio.app.features.livetv.LiveTvData
 import com.nuvio.app.features.livetv.pause.LiveCaptureEnv
 import com.nuvio.app.features.player.PlayerPlaybackNetworking
@@ -16,6 +18,7 @@ import com.nuvio.app.features.recordings.internal.AndroidRecordingLiveCapturer
 import com.nuvio.app.features.recordings.internal.AndroidRecordingFiles
 import com.nuvio.app.features.recordings.internal.AndroidRecordingSaver
 import com.nuvio.app.features.recordings.internal.ExactAlarmSettingsLaunch
+import com.nuvio.app.features.recordings.internal.RecordingClientPolicy
 import com.nuvio.app.features.recordings.internal.RecordingNotifications
 import com.nuvio.app.features.recordings.internal.RecordingService
 import com.nuvio.app.features.recordings.internal.RecordingServiceLaunch
@@ -56,7 +59,13 @@ object RecordingsAndroid {
             stateDir = File(app.filesDir, "recordings-state"),
             recordingsDir = File(app.filesDir, "recordings"),
         )
-        val saver = AndroidRecordingSaver(isOnline = { isOnline(app) })
+        val saver = AndroidRecordingSaver(
+            isOnline = { isOnline(app) },
+            // The playlist's DNS choice: the same lookup live playback uses (XtreamItemRegistry.dnsProviderFor) through PlaylistDns.clientFor.
+            clientFor = { channelKey, base ->
+                RecordingClientPolicy.pick(channelKey, base, XtreamItemRegistry::dnsProviderFor) { provider, b -> PlaylistDns.clientFor(provider, b) }
+            },
+        )
         val liveCapturer = AndroidRecordingLiveCapturer(
             // The same HTTP stack and header policy live pause builds its own capture with (AndroidLivePauseWiring).
             env = LiveCaptureEnv(
