@@ -38,6 +38,7 @@ import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrentErrorRecoveryPolicy
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
@@ -384,6 +385,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             credentialRefreshAttempts = 0
                             credentialRefreshBaselinePositionMs = 0L
                         }
+                        // B296: a torrent restart that plays on for a few seconds re-arms its one retry.
+                        torrentRecovery = TorrentErrorRecoveryPolicy.onProgress(torrentRecovery, snapshot.positionMs)
                         if (!playbackStartRecorded.value && LivePlaybackStartupPolicy.hasStarted(snapshot)) {
                             playbackStartRecorded.value = true
                             TelemetryAccess.current().recordPlayback(
@@ -859,7 +862,14 @@ private fun BoxScope.RenderPlaybackOverlays(
             } else {
                 null
             },
-            onRetryError = if (vodStartFailed) {
+            onRetryError = if (torrentErrorFailed) {
+                {
+                    // The viewer's Retry gets a fresh automatic-restart budget (B296).
+                    torrentRecovery = TorrentErrorRecoveryPolicy.onUserRetry()
+                    torrentErrorFailed = false
+                    restartTorrentStreamAt(torrentRetryResume ?: sourceSwapStart())
+                }
+            } else if (vodStartFailed) {
                 {
                     vodStartFailed = false
                     errorMessage = null

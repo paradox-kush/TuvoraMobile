@@ -194,6 +194,25 @@ internal fun StreamItem.playerSourceIdentityKey(): String? {
         ?.joinToString(separator = "|", prefix = "meta:")
 }
 
+/**
+ * Reopens the active torrent stream at [resume] (B296). The shared start effect re-runs on
+ * [PlayerScreenRuntime.p2pRestartGeneration]; paused state is untouched ([PlayerScreenRuntime.shouldPlay]).
+ */
+internal fun PlayerScreenRuntime.restartTorrentStreamAt(resume: SourceSwapStart) {
+    P2pStreamingEngine.stopStream()
+    activeInitialPositionMs = resume.positionMs
+    activeInitialProgressFraction = resume.progressFraction
+    initialSeekApplied = resume.positionMs <= 0L && (resume.progressFraction ?: 0f) <= 0f
+    p2pResolvedSourceUrl = null
+    playerController = null
+    playerControllerSourceUrl = null
+    playbackSnapshot = PlayerPlaybackSnapshot()
+    initialLoadCompleted = false
+    resumePlaybackStarted = false
+    errorMessage = null
+    p2pRestartGeneration++
+}
+
 internal fun PlayerScreenRuntime.stopActiveP2pStream() {
     if (activeTorrentInfoHash != null || p2pResolvedSourceUrl != null) {
         P2pStreamingEngine.stopStream()

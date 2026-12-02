@@ -26,6 +26,7 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrentErrorRecoveryPolicy
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipIntroRepository
@@ -192,6 +193,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         activeTorrentFilename,
         activeTorrentTrackers,
         p2pSettingsUiState.p2pEnabled,
+        p2pRestartGeneration,
     ) {
         val infoHash = activeTorrentInfoHash
         if (infoHash == null) {
@@ -210,6 +212,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         val requestedFilename = activeTorrentFilename
         val requestedTrackers = activeTorrentTrackers
         errorMessage = null
+        torrentErrorFailed = false
         playerController = null
         playerControllerSourceUrl = null
         playbackSnapshot = PlayerPlaybackSnapshot()
@@ -243,9 +246,27 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
+    // A different torrent is a new budget (the restart's own re-run keeps the same hash and file).
+    LaunchedEffect(activeTorrentInfoHash, activeTorrentFileIdx) {
+        torrentRecovery = TorrentErrorRecoveryPolicy.onUserRetry()
+    }
+
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            // Read the resume point before the teardown below zeroes the snapshot.
+            val resume = sourceSwapStart()
+            if (TorrentErrorRecoveryPolicy.decide(torrentRecovery, resumePlaybackStarted) ==
+                TorrentErrorRecoveryPolicy.Decision.RESTART
+            ) {
+                // B296: a mid-stream engine error restarts the stream once at the current position
+                // with the normal loading UI; the budget is only re-armed by stable progress.
+                torrentRecovery = TorrentErrorRecoveryPolicy.afterAutomaticRestart(torrentRecovery, resume.positionMs)
+                restartTorrentStreamAt(resume)
+                return@LaunchedEffect
+            }
+            torrentRetryResume = resume
+            torrentErrorFailed = true
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null

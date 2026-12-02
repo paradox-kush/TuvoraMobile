@@ -16,6 +16,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.p2p.P2pSettingsUiState
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrentRecoveryState
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
@@ -176,6 +177,14 @@ internal class PlayerScreenRuntime(
     var errorMessage by mutableStateOf<String?>(null)
     /** The live reconnect ladder ran out: the error modal offers Retry beside Go back. */
     var liveReconnectFailed by mutableStateOf(false)
+    /** B296: automatic torrent-restart budget; see [TorrentErrorRecoveryPolicy]. */
+    var torrentRecovery by mutableStateOf(TorrentRecoveryState())
+    /** Bumped to re-run the torrent start effect (automatic restart or the viewer's Retry). */
+    var p2pRestartGeneration by mutableStateOf(0)
+    /** The terminal torrent error is showing, with Retry. */
+    var torrentErrorFailed by mutableStateOf(false)
+    /** Where Retry reopens a failed torrent stream. */
+    var torrentRetryResume by mutableStateOf<SourceSwapStart?>(null)
     /**
      * "Reconnecting… (attempt N of M)" + why, while the live reconnect ladder runs; mirrored from the surface's
      * [com.nuvio.app.core.analytics.LivePlaybackReconnector.status] on every live snapshot. Null otherwise.
