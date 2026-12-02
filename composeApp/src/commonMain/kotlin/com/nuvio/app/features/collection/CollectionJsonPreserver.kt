@@ -109,7 +109,15 @@ internal object CollectionJsonPreserver {
         source: CollectionSource,
     ): JsonObject {
         val encoded = json.encodeToJsonElement(CollectionSource.serializer(), source).jsonObject
-        return mergeObjects(raw, encoded)
+        // `filters` is a nested object: merge it key by key too, so a filter this build doesn't model survives a push.
+        val rawFilters = raw?.get("filters") as? JsonObject
+        val encodedFilters = encoded["filters"] as? JsonObject
+        val overrides = if (rawFilters != null && encodedFilters != null) {
+            mapOf("filters" to mergeObjects(rawFilters, encodedFilters))
+        } else {
+            emptyMap()
+        }
+        return mergeObjects(raw, encoded, overrides)
     }
 
     private fun mergeSource(

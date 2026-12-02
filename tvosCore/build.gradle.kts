@@ -313,6 +313,8 @@ kotlin {
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/sportsdetail"))
             // In-app sports alerts: the show / hold / drop policy, topics and settings Apple TV's banner runs on.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/radar/alerts"))
+            // MCP collection builder v1: the golden collection the MCP writes decodes and builds the same TMDB queries on Apple TV.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/collection/mcp"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.
