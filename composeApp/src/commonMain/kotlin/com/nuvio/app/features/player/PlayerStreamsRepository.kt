@@ -24,7 +24,6 @@ import com.nuvio.app.features.streams.StreamBadgePresentation
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLoadCompletion
-import com.nuvio.app.features.streams.StreamParser
 import com.nuvio.app.features.streams.NoLaneOutcome
 import com.nuvio.app.features.streams.StreamSourcePresentationPolicy
 import com.nuvio.app.features.streams.StreamsUiState
@@ -32,7 +31,7 @@ import com.nuvio.app.features.streams.asDirectSourceGroup
 import com.nuvio.app.features.streams.SourceLaneGuard
 import com.nuvio.app.features.streams.laneFailureMessage
 import com.nuvio.app.features.streams.registerDirectIptv
-import com.nuvio.app.features.streams.resolveParsedAddonGroup
+import com.nuvio.app.features.streams.loadAddonLane
 import com.nuvio.app.features.streams.sortedForGroupedDisplay
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.streams.supportsStream
@@ -546,17 +545,8 @@ object PlayerStreamsRepository {
                     )
 
                     val displayName = addon.addonName
-                    val group = resolveParsedAddonGroup(displayName, addon.addonId) {
-                        val payload = fetchAddonResponseText(
-                            url = url,
-                            forceRefresh = forceRefresh,
-                        )
-                        StreamParser.parseGroup(
-                            payload = payload,
-                            addonName = displayName,
-                            addonId = addon.addonId,
-                            addonLogo = addon.manifest.logoUrl,
-                        )
+                    val group = loadAddonLane(displayName, addon.addonId, addon.manifest.logoUrl) {
+                        fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
                     }
                     publishCompletion(StreamLoadCompletion.Addon(group))
                 }

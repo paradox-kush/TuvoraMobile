@@ -138,6 +138,25 @@ internal suspend fun resolveParsedAddonGroup(
     return if (group.error == null) group.copy(noLinkNote = parsed?.noLinkNote) else group
 }
 
+/**
+ * One add-on's stream lane, built from its raw answer: fetch, parse and guard in one place, so every caller keeps
+ * the add-on's own "no links" note (F38) and the guard's failure semantics. A failed fetch is a failed lane, never
+ * a no-link one.
+ */
+internal suspend fun loadAddonLane(
+    addonName: String,
+    addonId: String,
+    addonLogo: String?,
+    fetchPayload: suspend () -> String,
+): AddonStreamGroup = resolveParsedAddonGroup(addonName, addonId) {
+    StreamParser.parseGroup(
+        payload = fetchPayload(),
+        addonName = addonName,
+        addonId = addonId,
+        addonLogo = addonLogo,
+    )
+}
+
 private val directIptvLog = Logger.withTag("DirectIptvLane")
 
 /**
