@@ -167,6 +167,19 @@ object FolderDetailRepository {
                             isLoading = true,
                         ),
                     )
+                } else if (source.isTitles) {
+                    add(
+                        FolderTab(
+                            label = source.title?.takeIf { it.isNotBlank() } ?: "TMDB",
+                            typeLabel = "TMDB",
+                            source = source,
+                            sourceKey = source.catalogRouteKey(),
+                            type = "movie",
+                            catalogId = "titles_${PickedTitlesPolicy.itemsKey(source.items).hashCode()}",
+                            supportsPagination = true,
+                            isLoading = true,
+                        ),
+                    )
                 } else if (source.isTrakt) {
                     val mediaType = TmdbCollectionMediaType.fromString(source.mediaType)
                     val type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie"
@@ -261,7 +274,7 @@ object FolderDetailRepository {
             val tabIndex = if (showAll) sourceIndex + 1 else sourceIndex
             val catalogSource = source.addonCatalogSource()
             val resolvedCatalog = catalogSource?.let { addons.findCollectionCatalog(it) }
-            if (!source.isTmdb && !source.isTrakt && resolvedCatalog == null) {
+            if (!source.isTmdb && !source.isTrakt && !source.isTitles && resolvedCatalog == null) {
                 updateTab(tabIndex) { tab ->
                     tab.copy(
                         isLoading = false,
@@ -344,6 +357,7 @@ object FolderDetailRepository {
         if (
             currentSource?.isTmdb != true &&
             currentSource?.isTrakt != true &&
+            currentSource?.isTitles != true &&
             currentTab.manifestUrl == null
         ) {
             updateTab(index) { tab ->
@@ -382,7 +396,7 @@ object FolderDetailRepository {
             runCatching {
                 val source = currentTab.source
                 when {
-                    source?.isTmdb == true -> TmdbCollectionSourceResolver.resolve(
+                    source?.isTmdb == true || source?.isTitles == true -> TmdbCollectionSourceResolver.resolve(
                         source = source,
                         page = if (reset) 1 else requestedSkip,
                     )
@@ -494,7 +508,7 @@ object FolderDetailRepository {
         val collectionId = activeCollectionId ?: return emptyList()
 
         return current.tabs.filter { !it.isAllTab && it.items.isNotEmpty() }.mapNotNull { tab ->
-            val directSource = tab.source?.let { it.isTmdb || it.isTrakt } == true
+            val directSource = tab.source?.let { it.isTmdb || it.isTrakt || it.isTitles } == true
             val target = if (directSource) {
                 val sourceKey = tab.sourceKey ?: return@mapNotNull null
                 CatalogTarget.CollectionSource(

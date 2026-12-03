@@ -9,6 +9,11 @@ import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
 import com.nuvio.app.features.tmdb.normalizeTmdbLanguage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -36,6 +41,7 @@ object TmdbCollectionSourceResolver {
         val settings = TmdbSettingsRepository.snapshot()
         val apiKey = TmdbSettingsRepository.effectiveApiKey()
         val language = normalizeTmdbLanguage(settings.language)
+        if (source.isTitles) return@withContext resolveTitles(source, apiKey, language, page)
         val sourceType = source.tmdbType()
 
         when (sourceType) {
@@ -219,6 +225,41 @@ object TmdbCollectionSourceResolver {
             items = items,
             rawItemCount = items.size,
             nextSkip = if ((body.page ?: page) < (body.totalPages ?: page) && items.isNotEmpty()) page + 1 else null,
+        )
+    }
+
+    /** Picked titles: each item is loaded on the device from TMDB `movie/{id}` or `tv/{id}`. */
+    private suspend fun resolveTitles(
+        source: CollectionSource,
+        apiKey: String,
+        language: String,
+        page: Int,
+    ): CatalogPage {
+        val pageItems = PickedTitlesPolicy.pageItems(source.items, page)
+        val gate = Semaphore(PickedTitlesPolicy.MAX_CONCURRENT_FETCHES)
+        val previews = coroutineScope {
+            pageItems.map { item ->
+                async {
+                    gate.withPermit {
+                        val mediaType = PickedTitlesPolicy.normalizedMedia(item.mediaType)
+                        fetch<TmdbListItem>(
+                            endpoint = PickedTitlesPolicy.endpoint(item),
+                            apiKey = apiKey,
+                            query = mapOf("language" to language),
+                        )?.toPreview(mediaType)
+                    }
+                }
+            }.awaitAll()
+        }
+        val items = PickedTitlesPolicy.assemble(previews) { "${it.type}:${it.id}" }
+        // Every title of the first page unknown to TMDB: same "not found" path as a missing list.
+        if (items.isEmpty() && pageItems.isNotEmpty() && page <= 1) {
+            error(getString(Res.string.collections_tmdb_list_not_found))
+        }
+        return CatalogPage(
+            items = items,
+            rawItemCount = items.size,
+            nextSkip = PickedTitlesPolicy.nextPage(source.items, page),
         )
     }
 

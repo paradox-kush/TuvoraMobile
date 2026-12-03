@@ -151,7 +151,7 @@ private struct CollectionEditorScreen: View {
             }
         }.focusSection()
         ForEach(Array(folder.resolvedSources.enumerated()), id: \.offset) { index, source in
-            SettingsActionRow(title: source.title ?? source.catalogId ?? "Source", subtitle: source.filters.map { TvCollectionFilters.shared.fields(f: $0).filter { !$0.value.isEmpty }.map { "\($0.label): \($0.value)" }.joined(separator: " · ") } ?? source.genre, value: source.isTrakt ? "Edit" : "Options", showChevron: false) {
+            SettingsActionRow(title: source.title ?? source.catalogId ?? "Source", subtitle: source.items.map { "\($0.count) titles" } ?? source.filters.map { TvCollectionFilters.shared.fields(f: $0).filter { !$0.value.isEmpty }.map { "\($0.label): \($0.value)" }.joined(separator: " · ") } ?? source.genre, value: source.isTrakt ? "Edit" : "Options", showChevron: false) {
                 if source.isTrakt { editor.editTraktSource(index: Int32(index)) }
                 else if let catalog = TvCollectionSources.shared.catalog(index: Int32(index)), !catalog.genreOptions.isEmpty {
                     genreCatalog = CatalogGenreTarget(index: Int32(index), catalog: catalog)

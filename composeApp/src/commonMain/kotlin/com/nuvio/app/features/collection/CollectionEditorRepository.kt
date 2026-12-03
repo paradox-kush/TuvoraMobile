@@ -296,6 +296,7 @@ object CollectionEditorRepository {
         val existingIndex = sources.indexOfFirst {
             !it.isTmdb &&
                 !it.isTrakt &&
+                !it.isTitles &&
                 it.addonId == catalog.addonId &&
                 it.type == catalog.type &&
                 it.catalogId == catalog.catalogId
