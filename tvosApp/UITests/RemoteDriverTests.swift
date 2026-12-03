@@ -76,6 +76,36 @@ final class RemoteDriverTests: XCTestCase {
             let path = parts.count > 1 ? parts[1] : "\(dir)/shot.png"
             do { try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path)); return "ok \(path)" }
             catch { return "error: \(error)" }
+        case "type":
+            // Types into the focused text field (tvOS opens its keyboard on select first).
+            // The field must be focused; a select opens the keyboard. A failed typeText would end the driver, so check first.
+            if !app.keyboards.firstMatch.exists { remote.press(.select); _ = app.keyboards.firstMatch.waitForExistence(timeout: 4) }
+            guard app.keyboards.firstMatch.exists else { return "error: no keyboard (focus a text field first); focus: \(focusLine())" }
+            // tvOS keyboards take no typeText and their keys report no focus, so walk the D-pad over the known
+            // single-row layouts: row 1 = SPACE + letters (abc) or symbols (#+=), row 2 = digits and . - _ ! @ # $ % ^ & *
+            // (same in both), row 3 = the ABC / abc / #+= chooser. Position is tracked; each row change re-anchors at
+            // the row's left end. Upper-case letters are typed lower-case.
+            let abc = Array(" abcdefghijklmnopqrstuvwxyz"), sym = Array(" `'\";:~=+,?|/\\()[]{}<>"), digits = Array("1234567890.-_!@#$%^&*")
+            var row = 1, at = 0, mode = ""
+            func press(_ b: XCUIRemote.Button, _ n: Int = 1) { for _ in 0..<n { remote.press(b); Thread.sleep(forTimeInterval: 0.08) } }
+            func toRow1() { if row == 3 { press(.up) }; if row >= 2 { press(.up) }; press(.left, 30); row = 1; at = 0 }
+            func toRow2() { if row == 1 { press(.down) }; if row == 3 { press(.up) }; press(.left, 25); row = 2; at = 0 }
+            func setMode(_ m: String) {
+                guard mode != m else { return }
+                toRow2(); press(.down); press(.left, 3); press(.right, m == "abc" ? 1 : 2); press(.select)
+                Thread.sleep(forTimeInterval: 0.4); row = 3; mode = m
+            }
+            press(.left, 30)
+            for ch in parts.dropFirst().joined(separator: " ").lowercased() {
+                let target: Int
+                if let i = digits.firstIndex(of: ch) { if row != 2 { toRow2() }; target = i }
+                else if let i = abc.firstIndex(of: ch) { setMode("abc"); if row != 1 { toRow1() }; target = i }
+                else if let i = sym.firstIndex(of: ch) { setMode("sym"); if row != 1 { toRow1() }; target = i }
+                else { return "error: no key for '\(ch)'" }
+                press(target > at ? .right : .left, abs(target - at)); at = target
+                press(.select); Thread.sleep(forTimeInterval: 0.2)
+            }
+            return "ok typed; focus: \(focusLine())"
         case "wait":
             Thread.sleep(forTimeInterval: Double(parts.count > 1 ? parts[1] : "1") ?? 1); return "ok"
         case "stop":

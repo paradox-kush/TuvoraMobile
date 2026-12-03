@@ -2739,6 +2739,29 @@
     <string name="compose_livetv_pinned_channel">Pinned channel</string>
     <string name="compose_livetv_search_channels">Search channels</string>
     <string name="compose_livetv_search_no_match">No channels match “%1$s”</string>
+    <!-- F1/F2: copies of one channel (other qualities, other playlists) and the automatic backup switch. -->
+    <string name="compose_livetv_sources_chip">Sources · %1$d</string>
+    <string name="compose_livetv_backup_chip">Backup · %1$s</string>
+    <string name="compose_livetv_sources_title">Sources for %1$s</string>
+    <string name="compose_livetv_sources_hint">If a source stops working, Tuvora quietly switches to the next one.</string>
+    <string name="compose_livetv_sources_playing">Playing</string>
+    <string name="compose_livetv_sources_row">%1$s · %2$s</string>
+    <!-- F32 + F3: Live TV sort & filter -->
+    <string name="livetv_list_sort_button">Sort: %1$s</string>
+    <string name="livetv_list_sort_playlist">Playlist order</string>
+    <string name="livetv_list_sort_az">A–Z</string>
+    <string name="livetv_list_sort_custom">Custom</string>
+    <string name="livetv_list_options_title">Sort &amp; filter</string>
+    <string name="livetv_list_sort_channels">Sort channels</string>
+    <string name="livetv_list_sort_categories">Sort categories</string>
+    <string name="livetv_list_show_only">Show only</string>
+    <string name="livetv_list_filter_favourites">Favourites</string>
+    <string name="livetv_list_filter_has_guide">Has guide</string>
+    <string name="livetv_list_filter_catch_up">Catch-up</string>
+    <string name="livetv_list_filter_remove">Remove filter: %1$s</string>
+    <string name="livetv_list_filtered_empty">No channels match these filters</string>
+    <string name="livetv_list_clear_filters">Clear filters</string>
+    <string name="livetv_list_custom_hint">Long-press a channel and pick Move up or Move down to build your own order.</string>
     <string name="compose_livetv_search_channels_and_shows">Search channels and shows</string>
     <string name="compose_livetv_search_tab_channels">Channels (%1$d)</string>
     <string name="compose_livetv_search_tab_shows">Shows in the guide</string>
@@ -2772,6 +2795,7 @@
     <string name="compose_livetv_catchup_stalker_fault">The portal couldn’t build a playback link for this programme. Press Retry to try again.</string>
     <string name="compose_livetv_catchup_stalker_playback">The portal’s link for this programme stopped working. Press Retry to ask for a fresh one.</string>
     <string name="compose_livetv_catchup_no_answer">The provider didn’t start this replay in time. Press Retry to try again, or go back and pick another programme.</string>
+    <string name="compose_livetv_catchup_stalled">This replay stopped and didn’t pick up again. Press Retry to try again, or go back and pick another programme.</string>
     <string name="compose_livetv_catchup_no_recording">This provider didn't have a recording of this programme</string>
     <string name="compose_livetv_catchup_no_scrub">No scrub — the provider sent a stream, not a file</string>
     <string name="compose_livetv_catchup_session_limit">Your provider allows fewer connections than you're using · Close another device and try again</string>
@@ -2986,6 +3010,43 @@
     <string name="recordings_rec_badge">REC</string>
     <string name="recordings_confirm_clash">Heads up: this overlaps with %1$s on the same playlist. Both are kept, but your provider may limit connections.</string>
     <string name="recordings_cancelled_toast">Recording cancelled.</string>
+    <!-- Recording rules (R2): series new-only, repeating slots, keywords -->
+    <string name="recordings_action_skip">Skip this one</string>
+    <string name="recordings_action_more_rules">More ways to record</string>
+    <string name="recordings_action_series_new_only">New episodes only</string>
+    <string name="recordings_action_repeat_daily">Every day at %1$s</string>
+    <string name="recordings_action_repeat_weekdays">Weekdays at %1$s</string>
+    <string name="recordings_action_repeat_weekly">%1$s at %2$s, weekly</string>
+    <string name="recordings_action_keyword_channel">Anything called this, this channel</string>
+    <string name="recordings_action_keyword_any">Anything called this, any channel</string>
+    <string name="recordings_rule_saved">Rule saved. What it picks up appears under Scheduled in Recordings, and more are added each time the guide updates.</string>
+    <string name="recordings_rules_title">Rules</string>
+    <string name="recordings_rule_series">Every episode</string>
+    <string name="recordings_rule_new_only">New episodes only</string>
+    <string name="recordings_rule_daily">Every day at %1$s</string>
+    <string name="recordings_rule_weekdays">Weekdays at %1$s</string>
+    <string name="recordings_rule_weekly">%1$s at %2$s, weekly</string>
+    <string name="recordings_rule_keyword">Titles with “%1$s”</string>
+    <string name="recordings_rule_any_channel">Any channel</string>
+    <string name="recordings_rule_channels_more">%1$s and %2$d more</string>
+    <plurals name="recordings_rule_upcoming">
+        <item quantity="one">%1$d coming up</item>
+        <item quantity="other">%1$d coming up</item>
+    </plurals>
+    <string name="recordings_rule_nothing_yet">Nothing in the guide yet</string>
+    <string name="recordings_rule_guide_unreadable">Couldn’t read the guide. Tries again when the guide updates.</string>
+    <string name="recordings_rule_remove">Remove rule</string>
+    <string name="recordings_rule_from">From a rule</string>
+    <string name="recordings_keyword_label">Record any show with these words in its title</string>
+    <string name="recordings_keyword_add">Add</string>
+    <string name="recordings_keyword_new_only">Skip repeats</string>
+    <string name="recordings_weekday_0">Mon</string>
+    <string name="recordings_weekday_1">Tue</string>
+    <string name="recordings_weekday_2">Wed</string>
+    <string name="recordings_weekday_3">Thu</string>
+    <string name="recordings_weekday_4">Fri</string>
+    <string name="recordings_weekday_5">Sat</string>
+    <string name="recordings_weekday_6">Sun</string>
     <!-- Calendar + new-episode reminders (features/calendar) -->
     <string name="calendar_title">Calendar</string>
     <string name="calendar_open">Open calendar</string>

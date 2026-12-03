@@ -809,7 +809,11 @@ struct MatchChannelsSheet: View {
                                 .frame(width: dp(36), height: dp(36))
                                 .clipShape(RoundedRectangle(cornerRadius: dp(6)))
                             VStack(alignment: .leading, spacing: dp(2)) {
-                                Text(match.channel.name).font(NuvioType.bodyLarge).foregroundStyle(colors.textPrimary).lineLimit(1)
+                                HStack(spacing: dp(6)) {
+                                    Text(match.channel.name).font(NuvioType.bodyLarge).foregroundStyle(colors.textPrimary).lineLimit(1)
+                                    // F61: which channel is the sharp, smooth one — learned when it last played.
+                                    StreamQualityPill(label: TvLiveGuide.shared.qualityLabel(contentId: match.channel.contentId))
+                                }
                                 Text(TvSports.shared.matchDetail(match: match)).font(NuvioType.labelSmall).foregroundStyle(colors.textSecondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)

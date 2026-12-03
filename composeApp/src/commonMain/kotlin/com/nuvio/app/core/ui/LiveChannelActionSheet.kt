@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -24,6 +25,7 @@ import nuvio.composeapp.generated.resources.iptv_channel_action_choose_guide
 import nuvio.composeapp.generated.resources.iptv_channel_action_move_earlier
 import nuvio.composeapp.generated.resources.iptv_channel_action_move_later
 import nuvio.composeapp.generated.resources.iptv_channel_action_remove_favorite
+import nuvio.composeapp.generated.resources.stream_quality_recheck
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -44,6 +46,8 @@ fun NuvioLiveChannelActionSheet(
     /** F03: shown for a favourite on a favourites row, or a pinned channel in its group. */
     onMoveEarlier: (() -> Unit)? = null,
     onMoveLater: (() -> Unit)? = null,
+    /** F61: re-learn this channel's quality badge; null leaves the row out. */
+    onRecheckQuality: (() -> Unit)? = null,
 ) {
     if (channel == null) return
     val tokens = MaterialTheme.nuvio
@@ -101,6 +105,13 @@ fun NuvioLiveChannelActionSheet(
                     icon = Icons.Default.DateRange,
                     title = stringResource(Res.string.iptv_channel_action_choose_guide),
                     onClick = { dismissAfter(onChooseGuide) },
+                )
+            }
+            if (onRecheckQuality != null) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Default.Refresh,
+                    title = stringResource(Res.string.stream_quality_recheck),
+                    onClick = { dismissAfter(onRecheckQuality) },
                 )
             }
         }

@@ -47,9 +47,12 @@ private class FakePort(
     override val progress: StateFlow<Map<String, Long>> = progressFlow
     override suspend fun start(nowMs: Long) {}
     override suspend fun scheduleProgramme(channel: RecordingChannel, title: String, episode: String?, description: String?, startMs: Long, endMs: Long, nowMs: Long): ScheduleResult = ScheduleResult.CannotRecord
-    override suspend fun addSeriesRule(channel: RecordingChannel, title: String, keepLast: Int, listings: List<ListingInfo>, nowMs: Long): List<RecordingSchedule> = emptyList()
+    override suspend fun addSeriesRule(channel: RecordingChannel, title: String, keepLast: Int, listings: List<ListingInfo>, nowMs: Long, onlyNew: Boolean): List<RecordingSchedule> = emptyList()
     override suspend fun expandSeries(ruleId: String, listings: List<ListingInfo>, nowMs: Long): List<RecordingSchedule> = emptyList()
     override suspend fun removeSeriesRule(ruleId: String, cancelUpcoming: Boolean) {}
+    override suspend fun saveRule(rule: com.nuvio.app.features.recordings.api.RecordingRule) {}
+    override suspend fun applyRule(ruleId: String, candidates: List<com.nuvio.app.features.recordings.api.RuleCandidate>, nowMs: Long): List<RecordingSchedule> = emptyList()
+    override suspend fun skip(scheduleId: String) {}
     override suspend fun cancel(scheduleId: String) { cancelled += scheduleId }
     override suspend fun deleteRecording(id: String) {}
     override suspend fun retry(recordingId: String, nowMs: Long) {}

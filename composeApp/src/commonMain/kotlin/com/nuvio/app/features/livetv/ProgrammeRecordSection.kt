@@ -14,6 +14,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,10 +30,28 @@ import com.nuvio.app.features.recordings.api.ConfirmationKind
 import com.nuvio.app.features.recordings.api.ProgrammeRecordPolicy
 import com.nuvio.app.features.recordings.api.RecordOffer
 import com.nuvio.app.features.recordings.api.RecordUnavailable
+import com.nuvio.app.features.recordings.api.RecordingChannel
+import com.nuvio.app.features.recordings.api.RecordingRuleFactory
+import com.nuvio.app.features.recordings.api.RepeatCadence
 import com.nuvio.app.features.recordings.api.RecordingsPort
 import com.nuvio.app.features.recordings.api.ScheduleConfirmation
 import com.nuvio.app.features.recordings.api.SeriesOffer
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.recordings_rule_saved
+import nuvio.composeapp.generated.resources.recordings_action_more_rules
+import nuvio.composeapp.generated.resources.recordings_action_series_new_only
+import nuvio.composeapp.generated.resources.recordings_action_repeat_daily
+import nuvio.composeapp.generated.resources.recordings_action_repeat_weekdays
+import nuvio.composeapp.generated.resources.recordings_action_repeat_weekly
+import nuvio.composeapp.generated.resources.recordings_action_keyword_channel
+import nuvio.composeapp.generated.resources.recordings_action_keyword_any
+import nuvio.composeapp.generated.resources.recordings_weekday_0
+import nuvio.composeapp.generated.resources.recordings_weekday_1
+import nuvio.composeapp.generated.resources.recordings_weekday_2
+import nuvio.composeapp.generated.resources.recordings_weekday_3
+import nuvio.composeapp.generated.resources.recordings_weekday_4
+import nuvio.composeapp.generated.resources.recordings_weekday_5
+import nuvio.composeapp.generated.resources.recordings_weekday_6
 import nuvio.composeapp.generated.resources.recordings_action_allow_exact
 import nuvio.composeapp.generated.resources.recordings_action_cancel
 import nuvio.composeapp.generated.resources.recordings_action_record
@@ -89,6 +112,11 @@ internal fun ProgrammeRecordSection(
                     ConfirmationBlock(confirmed.confirmation, controller, onViewRecordings)
                     return@Column
                 }
+                if (work == RecordWork.RuleSaved) {
+                    Note(stringResource(Res.string.recordings_rule_saved))
+                    ViewButton(onViewRecordings, Modifier.fillMaxWidth())
+                    return@Column
+                }
                 if (work == RecordWork.Working) {
                     Note(stringResource(Res.string.recordings_working))
                     return@Column
@@ -120,6 +148,7 @@ internal fun ProgrammeRecordSection(
                             }
                         }
                         StopSeriesOffer(ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state), controller)
+                        MoreRules(p.channel, programme, shownProgrammes, ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state), controller)
                     }
                     is RecordOffer.Scheduled -> {
                         NuvioSheetActionButton(
@@ -132,6 +161,7 @@ internal fun ProgrammeRecordSection(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         StopSeriesOffer(ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state), controller)
+                        MoreRules(p.channel, programme, shownProgrammes, ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state), controller)
                     }
                     RecordOffer.AlreadySaved -> {
                         Note(stringResource(Res.string.recordings_already_saved))
@@ -229,3 +259,54 @@ private fun StopSeriesOffer(offer: SeriesOffer, controller: ProgrammeRecordingCo
         modifier = Modifier.fillMaxWidth(),
     )
 }
+
+/**
+ * "More ways to record", folded by default so the sheet keeps Record first: new episodes only (when the series is not
+ * on yet), this time slot every day / weekday / week, and anything with this title on this channel or any channel.
+ */
+@Composable
+private fun MoreRules(
+    channel: RecordingChannel,
+    programme: XtreamProgram,
+    shown: List<XtreamProgram>,
+    series: SeriesOffer,
+    controller: ProgrammeRecordingController,
+) {
+    if (!controller.rulesAvailable) return
+    val colors = MaterialTheme.nuvio.colors
+    var open by rememberSaveable(programme.startMs) { mutableStateOf(false) }
+    @Composable
+    fun Choice(label: String, onClick: () -> Unit) = NuvioSheetActionButton(
+        icon = Icons.Filled.Schedule,
+        label = label,
+        background = Color.Transparent,
+        contentColor = colors.textPrimary,
+        border = colors.borderSubtle,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text(stringResource(Res.string.recordings_action_more_rules)) }
+        return
+    }
+    val time = liveClockLabel(programme.startMs)
+    val weekday = remember(channel.key, programme.startMs) {
+        RecordingRuleFactory.repeating(channel, programme.title, programme.startMs, programme.endMs, RepeatCadence.WEEKLY).weekday
+    }
+    if (series == SeriesOffer.Record) {
+        Choice(stringResource(Res.string.recordings_action_series_new_only)) { controller.recordSeries(channel, programme, shown, onlyNew = true) }
+    }
+    Choice(stringResource(Res.string.recordings_action_repeat_daily, time)) { controller.recordSlot(channel, programme, RepeatCadence.DAILY) }
+    Choice(stringResource(Res.string.recordings_action_repeat_weekdays, time)) { controller.recordSlot(channel, programme, RepeatCadence.WEEKDAYS) }
+    Choice(stringResource(Res.string.recordings_action_repeat_weekly, stringResource(WEEKDAY_LABELS[weekday.coerceIn(0, 6)]), time)) {
+        controller.recordSlot(channel, programme, RepeatCadence.WEEKLY)
+    }
+    Choice(stringResource(Res.string.recordings_action_keyword_channel)) { controller.recordKeyword(programme, channel) }
+    Choice(stringResource(Res.string.recordings_action_keyword_any)) { controller.recordKeyword(programme, null) }
+}
+
+private val WEEKDAY_LABELS = listOf(
+    Res.string.recordings_weekday_0, Res.string.recordings_weekday_1, Res.string.recordings_weekday_2,
+    Res.string.recordings_weekday_3, Res.string.recordings_weekday_4, Res.string.recordings_weekday_5,
+    Res.string.recordings_weekday_6,
+)

@@ -50,6 +50,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -121,6 +122,10 @@ import com.nuvio.app.features.player.onLiveSnapshotStopped
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.ChannelAudioDelayStore
+import com.nuvio.app.features.player.LivePlaybackSpeedPolicy
+import com.nuvio.app.features.player.rememberAudioOutputKey
+import com.nuvio.app.features.player.formatPlaybackSpeedLabel
 import com.nuvio.app.features.player.PlayerMediaInfo
 import com.nuvio.app.features.player.StreamInfoOverlay
 import com.nuvio.app.features.player.rememberIsInPictureInPicture
@@ -143,6 +148,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_speed
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
 import nuvio.composeapp.generated.resources.compose_livetv_search_no_match
@@ -155,6 +161,7 @@ import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_fault
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_limit
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_nothing
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_playback
+import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalled
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_no_recording
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_no_scrub
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_session_limit
@@ -216,8 +223,17 @@ fun LiveTvScreen(
     val colors = MaterialTheme.nuvio.colors
 
     var currentContentId by remember { mutableStateOf(initialContentId) }
+    val qualityLearner = remember { StreamQualityTuneLearner() }
     var currentTitle by remember { mutableStateOf(initialTitle) }
     var currentLogo by remember { mutableStateOf(initialLogo) }
+    // F1/F2: the guide row the viewer tuned. [currentContentId] is the copy PLAYING: a failover moves it to a backup copy
+    // while the row (highlight, zap, sources) stays the viewer's channel.
+    var rowContentId by remember { mutableStateOf(initialContentId) }
+    val failover = remember { SourceFailoverSession().apply { start(initialContentId, emptyList()) } }
+    var channelCopies by remember { mutableStateOf<List<LiveChannelCopy>>(emptyList()) }
+    var showSources by remember { mutableStateOf(false) }
+    // A playback error the one automatic re-resolve did not take (spent for this tune): terminal, so F2 may fail over.
+    var playbackErrorSpent by remember { mutableStateOf(false) }
 
     // Publish the channel in the player to the game screen's Watch block ("watching" vs "browsing").
     // And to the playing-channels holder sports alerts read (set / clear exactly this id: never another player's).
@@ -264,6 +280,9 @@ fun LiveTvScreen(
     val freezeReporter = remember { LivePlaybackFreezeReporter() }
     val decodeHealthReporter = remember { newDecodeHealthReporter() }
     val freezeReconnector = remember { LivePlaybackReconnector(freezeReporter) }
+    // F-3: who owns the source. A delayed live reconnect asks THIS (a live object), never `isCatchUp` captured by the
+    // composition that scheduled it: that copy stayed false after a replay started, and the reconnect released the replay.
+    val sourceOwnership = remember { LiveSourceOwnership() }
     // "Reconnecting… (attempt N of M)" + why; owned by the reconnector, this screen only reads it.
     val reconnectStatus by freezeReconnector.status.collectAsState()
     // The one automatic re-resolve after a playback error, per tune (never per URL: see the guard).
@@ -276,6 +295,7 @@ fun LiveTvScreen(
     // A zap is a new tune: neither recovery budget carries over from the previous channel.
     LaunchedEffect(currentContentId) {
         freezeReconnector.onChannelChanged()
+        sourceOwnership.onChannelChanged()
         autoRefreshGuard.reset()
         pendingRemint?.cancel()
         pendingRemint = null
@@ -320,9 +340,36 @@ fun LiveTvScreen(
     var channels by remember { mutableStateOf<List<LiveGuideChannel>>(emptyList()) }
     // F01: the guide's channel search. It narrows only what the grid lists; zapping keeps the full lineup.
     var guideQuery by remember { mutableStateOf("") }
-    val shownChannels = remember(channels, guideQuery) {
-        if (guideQuery.isBlank()) channels
-        else com.nuvio.app.features.iptv.IptvChannelSearchPolicy.search(channels, guideQuery) { it.name }
+    // F32 + F3: the viewer's sort modes and quick filters (synced overlay "sort" row). The sort is applied
+    // where the lineup is built (LiveTvData.guideChannels re-runs on every overlay change); the filters
+    // narrow only what the grid lists, like the search below — zapping keeps the whole lineup.
+    val listPrefs by remember {
+        com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.uiState.map { it.listPrefs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(com.nuvio.app.features.iptv.overlay.LiveListPrefs.DEFAULT)
+    val favouriteLiveIds by remember { LiveTvData.favouriteLiveIds }.collectAsStateWithLifecycle(emptySet())
+    // null = this playlist has no stored guide, so "Has guide" is not offered (unknown never empties the list).
+    var guideCovered by remember { mutableStateOf<Set<String>?>(null) }
+    val listGuideGeneration by LiveTvData.guideDataGeneration.collectAsStateWithLifecycle()
+    LaunchedEffect(initialContentId, listGuideGeneration) {
+        guideCovered = LiveTvData.guideCoveredContentIds(initialContentId)
+    }
+    var showListOptions by remember { mutableStateOf(false) }
+    val activeListFilters = remember(listPrefs, guideCovered != null) {
+        com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.activeFilters(listPrefs.filters, guideKnown = guideCovered != null)
+    }
+    val filteredChannels = remember(channels, activeListFilters, favouriteLiveIds, guideCovered) {
+        com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.filter(
+            channels,
+            activeListFilters.toSet(),
+            isFavourite = { it.contentId in favouriteLiveIds },
+            hasGuide = { guideCovered?.contains(it.contentId) == true },
+            hasCatchUp = { it.hasArchive },
+            guideKnown = guideCovered != null,
+        )
+    }
+    val shownChannels = remember(filteredChannels, guideQuery) {
+        if (guideQuery.isBlank()) filteredChannels
+        else com.nuvio.app.features.iptv.IptvChannelSearchPolicy.search(filteredChannels, guideQuery) { it.name }
     }
     // F5 "Shows in the guide": the same box also searches the stored guide for programmes.
     val showSearch = remember(recordingController) {
@@ -400,6 +447,9 @@ fun LiveTvScreen(
     var startupBudget by remember { mutableStateOf(CatchUpStartupBudget()) }
     // The budget ran out with no frame: a terminal Failed (explanatory pill + Retry), never "Starting stream".
     var replayStartupFailed by remember { mutableStateOf(false) }
+    // A replay that played and then stopped moving for ReplayStallPolicy.STALL_MS: a terminal Failed + Retry (F-3).
+    var replayStalled by remember { mutableStateOf(false) }
+    val replayStall = remember { ReplayStallPolicy() }
     // Set when opening a replay failed or timed out: the error pill's Retry runs it again.
     var replayRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Why a Stalker replay did not play (the portal's own refusal, or no answer): picks the pill's words.
@@ -413,6 +463,8 @@ fun LiveTvScreen(
     var channelMenu by remember { mutableStateOf<LiveGuideChannel?>(null) }
     var catchUpNotice by remember { mutableStateOf<CatchUpNotice?>(null) }
     val isCatchUp = catchUp != null
+    // F-3: mirror the replay state into sourceOwnership (declared with the reconnector above) on every applied composition.
+    SideEffect { sourceOwnership.onReplayOnScreen(isCatchUp) }
 
     /**
      * Is a replay on screen RIGHT NOW — for callbacks that outlive the composition that made them.
@@ -440,6 +492,7 @@ fun LiveTvScreen(
         replayRetry = null
         replayFailure = null
         replayStartupFailed = false
+        replayStalled = false
         source = null
         playbackError = null
         retryTick = 0
@@ -455,6 +508,7 @@ fun LiveTvScreen(
         replayRetry = null
         replayFailure = null
         replayStartupFailed = false
+        replayStalled = false
         startupBudget = CatchUpStartupBudget()
         val ticket = openFence.next()
         replayRelease?.dispose()
@@ -522,6 +576,7 @@ fun LiveTvScreen(
         snapshot = PlayerPlaybackSnapshot()
         resolveError = false
         playbackError = null
+        playbackErrorSpent = false
         reconnectGaveUp = false
         // Bounded (BoundedLoad): a portal that never answers create_link ends as the error pill + Retry,
         // not a spinner over a black player.
@@ -559,6 +614,15 @@ fun LiveTvScreen(
         ) { LiveTvData.catchUpSource(session.contentId, session.attempt.url, session.singleUse) }.valueOrNull()
         if (resolved == null) resolveError = true else source = resolved
     }
+    // F-3: a replay took the screen. The live channel's pending reconnect / re-mint is cancelled (and fenced by
+    // sourceOwnership should it wake anyway), and its "Reconnecting… (attempt N of M)" ladder does not follow the
+    // viewer into the replay, nor back to live afterwards: leaving the replay is a fresh tune.
+    LaunchedEffect(isCatchUp) {
+        if (!isCatchUp) return@LaunchedEffect
+        pendingRemint?.cancel()
+        pendingRemint = null
+        freezeReconnector.onChannelChanged()
+    }
     // A continuing replay watches the shows that follow: look up the one after the programme on screen.
     LaunchedEffect(catchUp?.contentId, catchUp?.endMs, catchUp?.continues) {
         val session = catchUp
@@ -595,7 +659,7 @@ fun LiveTvScreen(
         )
         retriedInsideConnectionWindow = false
         if (waitMs <= 0L) { mint(); return }
-        val scheduledFor = currentContentId
+        val ticket = sourceOwnership.scheduleLiveReconnect(currentContentId)
         controller = null
         snapshot = PlayerPlaybackSnapshot()
         source = null
@@ -604,8 +668,8 @@ fun LiveTvScreen(
         pendingRemint = scope.launch {
             delay(waitMs)
             pendingRemint = null
-            // A zap or a replay since then owns the screen: this re-mint no longer applies.
-            if (currentContentId == scheduledFor && !isCatchUp) mint()
+            // A zap, a replay or a Retry since then owns the screen: this re-mint no longer applies (F-3).
+            if (sourceOwnership.mayFire(ticket, currentContentId)) mint()
         }
     }
     // B259 follow-up: the attempt's StalkerOpenFailureGate decided the first open failed on a portal-host Stalker
@@ -625,7 +689,7 @@ fun LiveTvScreen(
     // the attempt and re-open after the reconnector's backoff. The "Reconnecting… (attempt N of M)" line shows meanwhile;
     // a zap, a replay or the viewer's Retry cancels it, and the ladder's cap ends it in the error + Retry.
     fun retryOpenAfter(delayMs: Long) {
-        val scheduledFor = currentContentId
+        val ticket = sourceOwnership.scheduleLiveReconnect(currentContentId)
         connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
         controller = null
         snapshot = PlayerPlaybackSnapshot()
@@ -635,7 +699,8 @@ fun LiveTvScreen(
         pendingRemint = scope.launch {
             delay(delayMs)
             pendingRemint = null
-            if (currentContentId == scheduledFor && !isCatchUp) spacedAutomaticReMint(mint = reResolve)
+            // F-3: checked against the screen as it is NOW. A replay started during the backoff owns the source.
+            if (sourceOwnership.mayFire(ticket, currentContentId)) spacedAutomaticReMint(mint = reResolve)
         }
     }
     val onRetry: () -> Unit = {
@@ -646,8 +711,11 @@ fun LiveTvScreen(
         pendingRemint?.cancel()
         pendingRemint = null
         freezeReconnector.onUserRetry()
+        sourceOwnership.onUserRetry()
         autoRefreshGuard.reset()
         stalkerFallback.reset()
+        // F2: the viewer's Retry starts the backup walk over from the copy on screen.
+        failover.start(currentContentId, channelCopies.map { it.asFailoverSource() })
         val reopen = replayRetry
         val session = catchUp
         when (ReplayRetryPolicy.stepFor(hasPendingReopen = reopen != null, session = session?.let { ReplayRetryPolicy.Session(it.singleUse) })) {
@@ -667,6 +735,7 @@ fun LiveTvScreen(
                 playbackError = null
                 startupBudget.reset()
                 replayStartupFailed = false
+                replayStalled = false
                 catchUp = current.copy(proven = false)
                 catchUpRetryTick++
             } ?: Unit
@@ -688,7 +757,7 @@ fun LiveTvScreen(
         if (playbackError == null) return@LaunchedEffect
         // B259: the stream's connection ended with this error: the provider's one-connection window starts now.
         connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
-        if (autoRefreshGuard.admit(snapshot.positionMs)) spacedAutomaticReMint { retryTick++ }
+        if (autoRefreshGuard.admit(snapshot.positionMs)) spacedAutomaticReMint { retryTick++ } else playbackErrorSpent = true
     }
 
     // Defence in depth for CatchUpPlayback.sessionSurvivesChannel: whatever moved the channel — a
@@ -906,11 +975,33 @@ fun LiveTvScreen(
         // the archive session is torn down first rather than leaving a replay URL wearing another
         // channel's identity. See CatchUpPlayback.allowsChannelChange.
         if (!CatchUpPlayback.allowsChannelChange(replayOnScreen())) exitCatchUp()
-        if (channel.contentId == currentContentId) return
+        if (channel.contentId == currentContentId && channel.contentId == rowContentId) return
+        // F2: a zap is the viewer's tune: a fresh backup walk for the new channel (its copies load below).
+        if (channel.contentId != rowContentId) channelCopies = emptyList()
+        rowContentId = channel.contentId
+        failover.start(channel.contentId, channelCopies.map { it.asFailoverSource() })
         currentContentId = channel.contentId
         currentTitle = channel.name
         currentLogo = channel.logo
         retryTick = 0   // a fresh channel is a first tune, not a retry — its resolve must not mint
+    }
+
+    /** F1: the viewer picked one copy from the sources sheet: tune it, and restart the backup walk from it. */
+    fun pickSource(copy: LiveChannelCopy) {
+        if (!CatchUpPlayback.allowsChannelChange(replayOnScreen())) exitCatchUp()
+        failover.start(copy.contentId, channelCopies.map { it.asFailoverSource() })
+        if (copy.contentId == currentContentId) return
+        currentContentId = copy.contentId
+        retryTick = 0
+    }
+
+    // F1/F2: every copy of the tuned row (its own alternates, then other playlists' matches), read once per row.
+    // Not a poll: it re-runs only when the row or the lineup changes.
+    LaunchedEffect(rowContentId, channels) {
+        val row = channels.firstOrNull { it.contentId == rowContentId } ?: return@LaunchedEffect
+        val copies = LiveTvData.channelCopies(row)
+        channelCopies = copies
+        failover.addSources(copies.map { it.asFailoverSource() })
     }
 
     /** F5: an airing's button in "Shows in the guide". */
@@ -959,7 +1050,7 @@ fun LiveTvScreen(
         )
     }
     fun zapBy(delta: Int) {
-        val targetId = LiveFullscreenControlsPolicy.neighbour(channels.map { it.contentId }, currentContentId, delta) ?: return
+        val targetId = LiveFullscreenControlsPolicy.neighbour(channels.map { it.contentId }, rowContentId, delta) ?: return
         channels.firstOrNull { it.contentId == targetId }?.let(::switchTo)
     }
 
@@ -1096,6 +1187,47 @@ fun LiveTvScreen(
         LivePauseState.Off -> snapshot.isPlaying
     }
 
+    // F58: speed only behind the live edge — a time-shift or a catch-up replay — and back to 1x on the way
+    // to the edge (Go live, a zap, leaving the replay, or a fast speed catching up). LivePlaybackSpeedPolicy.
+    var liveSpeed by remember { mutableStateOf(LivePlaybackSpeedPolicy.NORMAL) }
+    val speedAllowed = LivePlaybackSpeedPolicy.allowsSpeed(isLive = true, isCatchUp = isCatchUp, isTimeShifted = shiftedPause != null)
+    val speedHeadroomMs: Long? = shiftedPause?.behindLiveMs ?: catchUp?.let { session ->
+        LivePlaybackSpeedPolicy.replayHeadroomMs(
+            streamStartMs = session.streamStartMs,
+            windowEndMs = session.windowEndMs,
+            positionMs = snapshot.positionMs,
+            nowMs = TraktPlatformClock.nowEpochMs(),
+            edgeGuardMs = CatchUpPlayback.LIVE_EDGE_GUARD_MS,
+        )
+    }
+    val effectiveSpeed = LivePlaybackSpeedPolicy.effectiveSpeed(liveSpeed, speedAllowed, speedHeadroomMs)
+    LaunchedEffect(controller, effectiveSpeed) {
+        if (effectiveSpeed != liveSpeed) liveSpeed = effectiveSpeed
+        controller?.setPlaybackSpeed(effectiveSpeed)
+    }
+    val onSpeedClick: (() -> Unit)? = if (speedAllowed) ({ liveSpeed = LivePlaybackSpeedPolicy.next(liveSpeed) }) else null
+
+    // F4a: the channel's own audio offset, re-applied whenever the channel or the engine changes. A replay
+    // shares its channel's offset (ChannelAudioDelayPolicy).
+    val audioDelayChannelId = catchUp?.contentId ?: currentContentId
+    val audioOutputKey = rememberAudioOutputKey(
+        enabled = PlayerSettingsRepository.uiState.collectAsState().value.rememberAudioDelayPerDevice,
+    )
+    var liveAudioDelayMs by remember { mutableStateOf(0) }
+    LaunchedEffect(audioDelayChannelId, audioOutputKey) {
+        liveAudioDelayMs = ChannelAudioDelayStore.initialDelayMs(audioDelayChannelId, audioOutputKey)
+    }
+    LaunchedEffect(controller, liveAudioDelayMs) {
+        controller?.takeIf { it.supportsAudioDelay }?.setAudioDelayMs(liveAudioDelayMs)
+    }
+    val onAudioDelayChanged: (Int) -> Unit = { requested ->
+        liveAudioDelayMs = ChannelAudioDelayStore.change(
+            channelId = audioDelayChannelId,
+            delayMs = requested,
+            engineSupportsDelay = controller?.supportsAudioDelay == true,
+        )
+    }
+
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
@@ -1178,14 +1310,44 @@ fun LiveTvScreen(
                 onCatchUpStartupTimeout()
             }
         }
-        val hasError = resolveError || playbackError != null || startupFailed || reconnectGaveUp || replayRetry != null || replayStartupFailed
+        // A replay that played and then stopped moving ends as Failed + Retry (F-3: it used to sit black forever). Sampled
+        // only while the screen is RESUMED, so background time is not stall time; Retry (catchUpRetryTick / proven=false),
+        // a new replay or leaving it re-arms it. No network: the tick only reads the engine snapshot already on screen.
+        LaunchedEffect(catchUp?.proven == true, catchUpRetryTick, lifecycleOwner) {
+            replayStall.reset()
+            if (catchUp?.proven != true) return@LaunchedEffect
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                replayStall.reset()
+                val origin = kotlin.time.TimeSource.Monotonic.markNow()
+                while (true) {
+                    delay(ReplayStallPolicy.POLL_MS)
+                    val now = snapshot
+                    val decision = replayStall.sample(
+                        origin.elapsedNow().inWholeMilliseconds,
+                        ReplayStallPolicy.Sample(
+                            positionMs = now.positionMs,
+                            wantsToPlay = now.isPlaying || now.isLoading || source == null,
+                            ended = now.isEnded,
+                        ),
+                    )
+                    if (decision == ReplayStallPolicy.Decision.FAIL) {
+                        snapshot = snapshot.copy(isLoading = false, isPlaying = false)
+                        controller = null
+                        replayStalled = true
+                        return@repeatOnLifecycle
+                    }
+                }
+            }
+        }
+        val hasError = resolveError || playbackError != null || startupFailed || reconnectGaveUp || replayRetry != null ||
+            replayStartupFailed || replayStalled
         // UX191: the failure's code, and why it failed in terms the viewer can act on. Only our own fixed
         // sentence or the reason code ever leaves the policy: never the engine's text (it can carry a host).
         val baseFailureCode = when {
             resolveError -> "resolve_failed"
             startupFailed -> "startup_failed"
             reconnectGaveUp -> "reconnect_gave_up"
-            replayStartupFailed || replayRetry != null -> "replay_failed"
+            replayStartupFailed || replayStalled || replayRetry != null -> "replay_failed"
             playbackError != null -> "playback_error"
             else -> null
         }
@@ -1206,6 +1368,21 @@ fun LiveTvScreen(
                 retriedInsideConnectionWindow = retriedInsideConnectionWindow,
             )
         } else LiveTvFailureReasonPolicy.Reason.UNKNOWN
+        // F2: a TERMINAL live failure (every open retry, re-resolve and reconnect on this copy spent) switches to the
+        // next copy of the channel instead of leaving the error up (SourceFailoverPolicy). Nothing left: the error stays.
+        val terminalLive = !isCatchUp && (resolveError || startupFailed || reconnectGaveUp || playbackErrorSpent)
+        LaunchedEffect(terminalLive) {
+            if (!terminalLive) return@LaunchedEffect
+            val backup = failover.onTerminalFailure(
+                failedContentId = currentContentId,
+                offline = networkStatus.condition == NetworkCondition.NoInternet,
+                replay = isCatchUp,
+                playlistWide = SourceFailoverPolicy.isPlaylistWide(failureReason),
+            ) ?: return@LaunchedEffect
+            currentContentId = backup.contentId
+            retryTick = 0
+        }
+        val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
             if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
@@ -1307,7 +1484,7 @@ fun LiveTvScreen(
                     ),
             ) {
                 LivePlayerSurface(
-                    source = surfaceSource.takeUnless { startupFailed || replayStartupFailed },
+                    source = surfaceSource.takeUnless { startupFailed || replayStartupFailed || replayStalled },
                     isCatchUpPlayback = isCatchUp,
                     startAtLiveWindowStart = pauseSurface is LivePauseSurface.Local,
                     // B123: the live picture was hard-wired to Fit.
@@ -1405,6 +1582,20 @@ fun LiveTvScreen(
                         }
                         if (LivePlaybackStartupPolicy.hasStarted(it)) autoRefreshGuard.onPlayback(it.positionMs)
                         if (!isCatchUp && LivePlaybackStartupPolicy.hasStarted(it)) stalkerFallback.onFirstFrame()
+                        // F61: learn the channel's quality badge from what the engine reports — free, no request.
+                        // A replay is a recording of the channel, not the channel, so catch-up never writes it.
+                        if (!isCatchUp) {
+                            val tuned = currentContentId
+                            qualityLearner.onSnapshot(
+                                key = tuned,
+                                started = LivePlaybackStartupPolicy.hasStarted(it),
+                                nowMs = TraktPlatformClock.nowEpochMs(),
+                            ) {
+                                controller?.getStreamInfo()?.let { info ->
+                                    StreamQualityBadges.fromStreamInfo(info.videoWidth, info.videoHeight, info.videoFrameRate)
+                                }
+                            }?.let { quality -> StreamQualityBadges.recordPlayed(tuned, quality) }
+                        }
                         if (!playbackStartRecorded.value && LivePlaybackStartupPolicy.hasStarted(it)) {
                             playbackStartRecorded.value = true
                             com.nuvio.app.core.telemetry.api.TelemetryAccess.current().recordPlayback(
@@ -1480,7 +1671,7 @@ fun LiveTvScreen(
                     },
                 )
 
-                if (LiveTvErrorFramePolicy.coverVideo(resolveError || startupFailed || replayStartupFailed, playbackError != null)) {
+                if (LiveTvErrorFramePolicy.coverVideo(resolveError || startupFailed || replayStartupFailed || replayStalled, playbackError != null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }
                 // Loading / error indicators (both orientations).
@@ -1495,6 +1686,7 @@ fun LiveTvScreen(
                                 replayFailure == StalkerReplayFailure.NOTHING_TO_PLAY -> stringResource(Res.string.compose_livetv_catchup_stalker_nothing)
                                 replayFailure == StalkerReplayFailure.LINK_FAULT -> stringResource(Res.string.compose_livetv_catchup_stalker_fault)
                                 replayFailure == StalkerReplayFailure.PLAYBACK_ERROR -> stringResource(Res.string.compose_livetv_catchup_stalker_playback)
+                                replayStalled -> stringResource(Res.string.compose_livetv_catchup_stalled)
                                 replayStartupFailed || replayFailure == StalkerReplayFailure.NO_ANSWER ||
                                     replayFailure == StalkerReplayFailure.STARTUP_HANG -> stringResource(Res.string.compose_livetv_catchup_no_answer)
                                 else -> null
@@ -1546,6 +1738,10 @@ fun LiveTvScreen(
                         onSeekInWindow = pause::seekInWindow,
                         onGoLive = pause::goLive,
                         onOpenGame = openGame,
+                        playbackSpeed = effectiveSpeed,
+                        onSpeedClick = onSpeedClick,
+                        audioDelayMs = liveAudioDelayMs,
+                        onAudioDelayChanged = onAudioDelayChanged,
                     )
                 } else if (fullscreen) {
                     FullscreenControls(
@@ -1559,6 +1755,8 @@ fun LiveTvScreen(
                         onPlayPause = onPlayPause,
                         onExitFullscreen = { setFullscreen(false) },
                         onBack = onBack,
+                        playbackSpeed = effectiveSpeed,
+                        onSpeedClick = onSpeedClick,
                     )
                 } else {
                     DockedPlayerOverlay(
@@ -1614,6 +1812,14 @@ fun LiveTvScreen(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+                // F2: fullscreen hides the guide, so the backup notice rides on the picture there.
+                if (fullscreen && backupPlaying != null) {
+                    LiveSourcesChip(
+                        copyCount = channelCopies.size, backupPlaylist = backupPlaying.playlistName,
+                        onClick = { showSources = true },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = NuvioTokens.Space.s12),
+                    )
+                }
                 catchUp?.let { session ->
                     CatchUpScrubBar(
                         session = session,
@@ -1632,10 +1838,23 @@ fun LiveTvScreen(
                     CatchUpNoticeBar(notice = notice, colors = colors, onDismiss = { catchUpNotice = null })
                 }
                 NowBar(logo = currentLogo, title = currentTitle, nowNext = nowNext, nowMs = nowMs, colors = colors)
+                // F1/F2: "Sources · N" for a channel with copies, "Backup · <playlist>" after a failover.
+                LiveSourcesChip(
+                    copyCount = channelCopies.size, backupPlaylist = backupPlaying?.playlistName,
+                    onClick = { showSources = true },
+                    modifier = Modifier.padding(start = NuvioTokens.Space.s12, top = NuvioTokens.Space.s6),
+                )
                 GuideSearchField(
                     query = guideQuery,
                     onQueryChange = { guideQuery = it },
                     modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s6),
+                )
+                LiveListOptionsBar(
+                    prefs = listPrefs,
+                    activeFilters = activeListFilters,
+                    onOpen = { showListOptions = true },
+                    onRemoveFilter = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::toggleQuickFilter,
+                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s4),
                 )
                 val searchTab = pickedSearchTab ?: defaultGuideSearchTab(shownChannels.size)
                 if (guideQuery.isNotBlank()) {
@@ -1658,6 +1877,13 @@ fun LiveTvScreen(
                         notificationsBlocked = remindersBlocked,
                         onOpenNotificationSettings = com.nuvio.app.features.notifications.ProgrammeReminders::openNotificationSettings,
                     )
+                } else if (
+                    com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.emptyBecauseFiltered(channels.size, filteredChannels.size, activeListFilters)
+                ) {
+                    LiveListFilteredEmpty(
+                        onClear = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::clearQuickFilters,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
                 } else if (guideQuery.isNotBlank() && shownChannels.isEmpty()) {
                     Text(
                         text = stringResource(Res.string.compose_livetv_search_no_match, guideQuery.trim()),
@@ -1666,7 +1892,7 @@ fun LiveTvScreen(
                     )
                 } else LiveGuideGrid(
                     channels = shownChannels,
-                    currentContentId = currentContentId,
+                    currentContentId = rowContentId,
                     nowMs = nowMs,
                     windowStartMs = guideAnchorMs,
                     // Travel floor = the deepest window any visible channel declares; each cell
@@ -1701,9 +1927,35 @@ fun LiveTvScreen(
                 ),
                 onToggleFavorite = { onFavoriteChannel(ch.contentId) },
                 onDismiss = { channelMenu = null },
+                playingContentId = currentContentId,
                 // F03: a pinned channel moves within the pinned ones (synced overlay positions).
-                onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1),
-                onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1),
+                // F32: with the Custom sort, any channel moves within its category.
+                onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1)
+                    ?: LiveGuideCustomMoves.move(channels, overlaySnapshot.channels, listPrefs.channelSort, ch, -1),
+                onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1)
+                    ?: LiveGuideCustomMoves.move(channels, overlaySnapshot.channels, listPrefs.channelSort, ch, +1),
+            )
+        }
+        if (showListOptions) {
+            LiveListOptionsSheet(
+                prefs = listPrefs,
+                offeredFilters = com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.offeredFilters(
+                    guideKnown = guideCovered != null,
+                    anyCatchUp = channels.any { it.hasArchive },
+                ),
+                onChannelSort = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::setChannelSort,
+                onCategorySort = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::setCategorySort,
+                onToggleFilter = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::toggleQuickFilter,
+                onDismiss = { showListOptions = false },
+            )
+        }
+        if (showSources) {
+            LiveChannelSourcesSheet(
+                channelName = channels.firstOrNull { it.contentId == rowContentId }?.name ?: currentTitle,
+                copies = channelCopies,
+                playingContentId = currentContentId,
+                onPick = ::pickSource,
+                onDismiss = { showSources = false },
             )
         }
         // F14: the "Choose guide channel" dialog outlives the menu that opened it.
@@ -1898,6 +2150,9 @@ private fun FullscreenControls(
     onPlayPause: () -> Unit,
     onExitFullscreen: () -> Unit,
     onBack: () -> Unit,
+    /** F58: a catch-up replay's speed; null hides the control. */
+    playbackSpeed: Float = LivePlaybackSpeedPolicy.NORMAL,
+    onSpeedClick: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))) {
@@ -1935,6 +2190,10 @@ private fun FullscreenControls(
                 .align(Alignment.BottomEnd)
                 .padding(NuvioTokens.Space.s16),
         ) {
+            if (onSpeedClick != null) {
+                LiveSpeedChip(playbackSpeed, onSpeedClick)
+                Spacer(Modifier.width(NuvioTokens.Space.s12))
+            }
             OverlayIconButton(Icons.Filled.FullscreenExit, stringResource(Res.string.compose_livetv_exit_fullscreen), onExitFullscreen)
         }
     }
@@ -2103,6 +2362,28 @@ private fun ErrorPill(danger: Color, onRetry: () -> Unit, message: String? = nul
                 color = Color.White.copy(alpha = 0.8f),
             )
         }
+    }
+}
+
+/** F58: the replay's speed, as the regular player's pill label ("1.25x"); tap cycles LivePlaybackSpeedPolicy.SPEEDS. */
+@Composable
+private fun LiveSpeedChip(speed: Float, onClick: () -> Unit) {
+    val description = stringResource(Res.string.compose_player_speed)
+    Box(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClickLabel = description, onClick = onClick)
+            .padding(horizontal = NuvioTokens.Space.s12),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = formatPlaybackSpeedLabel(speed),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

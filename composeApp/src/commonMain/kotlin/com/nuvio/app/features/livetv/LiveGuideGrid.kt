@@ -389,6 +389,8 @@ private fun GuideRow(
                         modifier = Modifier.size(10.dp),
                     )
                 }
+                // F61: the channel's learned quality (FHD 50), after the pin/catch-up glyphs.
+                StreamQualityBadge(contentId = channel.contentId, color = textMuted, compact = true)
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.labelSmall,

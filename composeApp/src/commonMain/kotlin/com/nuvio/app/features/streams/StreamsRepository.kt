@@ -708,17 +708,8 @@ object StreamsRepository {
                     log.d { "Fetching streams from: $url" }
 
                     val displayName = addon.addonName
-                    val group = resolveAddonGroup(displayName, addon.addonId) {
-                        val payload = fetchAddonResponseText(
-                            url = url,
-                            forceRefresh = forceRefresh,
-                        )
-                        StreamParser.parse(
-                            payload = payload,
-                            addonName = displayName,
-                            addonId = addon.addonId,
-                            addonLogo = addon.manifest.logoUrl,
-                        )
+                    val group = loadAddonLane(displayName, addon.addonId, addon.manifest.logoUrl) {
+                        fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
                     }
                     publishCompletion(StreamLoadCompletion.Addon(group))
                 }

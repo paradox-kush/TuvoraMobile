@@ -10,7 +10,8 @@ import com.nuvio.app.features.player.PlayerResizeMode
  * regular player's own controls (PlayerControlsShell in live mode) with the live keep/drop list.
  *
  * Kept: play/pause, channel up/down (in place of the seek buttons), subtitles, audio, aspect + manual
- * zoom, stream info, retry only on an error. Dropped: seek bar, ±10 s, speed, sources, episodes.
+ * zoom, stream info, retry only on an error. Dropped: seek bar, ±10 s, sources, episodes. Speed is kept only
+ * while time-shifted (F58, LivePlaybackSpeedPolicy) — never at the live edge.
  * The picture uses lane F's model (PlayerPreferencePolicy) keyed by CHANNEL: a channel keeps its
  * own aspect/zoom, and live never rewrites the global aspect (a crop picked for one 4:3 channel
  * must not crop films). Same button vectors as TV's LiveControlsPolicy.
@@ -24,10 +25,20 @@ internal object LiveFullscreenControlsPolicy {
         val channelZap: Boolean,
     )
 
-    fun buttons(failed: Boolean, subtitleTracks: Int, audioTracks: Int, channelCount: Int): Buttons = Buttons(
+    /**
+     * [audioDelay]: the engine can shift audio (F4a per-channel sync), which lives in the Audio picker, so
+     * the Audio button shows for it even on a single-track channel, where most sync problems are.
+     */
+    fun buttons(
+        failed: Boolean,
+        subtitleTracks: Int,
+        audioTracks: Int,
+        channelCount: Int,
+        audioDelay: Boolean = false,
+    ): Buttons = Buttons(
         retry = failed,
         subtitles = subtitleTracks > 0,
-        audio = audioTracks > 1,
+        audio = audioTracks > 1 || audioDelay,
         channelZap = channelCount > 1,
     )
 

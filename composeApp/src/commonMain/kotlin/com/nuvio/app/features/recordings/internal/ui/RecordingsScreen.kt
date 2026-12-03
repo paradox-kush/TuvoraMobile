@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.contracts.RecordingPlayback
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -43,6 +47,9 @@ import com.nuvio.app.features.recordings.api.RecordingAction
 import com.nuvio.app.features.recordings.api.RecordingRow
 import com.nuvio.app.features.recordings.api.RecordingSection
 import com.nuvio.app.features.recordings.api.RecordingStatus
+import com.nuvio.app.features.recordings.api.RuleEvaluation
+import com.nuvio.app.features.recordings.api.RuleKind
+import com.nuvio.app.features.recordings.api.RuleRow
 import com.nuvio.app.features.recordings.api.RecordingsLoadPolicy
 import com.nuvio.app.features.recordings.api.RecordingsPagePolicy
 import com.nuvio.app.features.recordings.api.RecordingsView
@@ -62,6 +69,11 @@ import nuvio.composeapp.generated.resources.recordings_section_failed
 import nuvio.composeapp.generated.resources.recordings_section_recording
 import nuvio.composeapp.generated.resources.recordings_section_scheduled
 import nuvio.composeapp.generated.resources.recordings_title
+import nuvio.composeapp.generated.resources.recordings_keyword_add
+import nuvio.composeapp.generated.resources.recordings_keyword_label
+import nuvio.composeapp.generated.resources.recordings_keyword_new_only
+import nuvio.composeapp.generated.resources.recordings_rule_remove
+import nuvio.composeapp.generated.resources.recordings_rules_title
 import nuvio.composeapp.generated.resources.recordings_unavailable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -79,7 +91,7 @@ internal fun RecordingsScreen(
     val scope = rememberCoroutineScope()
     val actionFailedText = stringResource(Res.string.recordings_action_failed)
     val controller = remember(port) {
-        port?.let { RecordingsController(it, scope, TraktPlatformClock::nowEpochMs) { NuvioToastController.show(actionFailedText) } }
+        port?.let { RecordingsController(it, scope, TraktPlatformClock::nowEpochMs, onActionFailed = { NuvioToastController.show(actionFailedText) }) }
     }
     LaunchedEffect(controller) { controller?.load() }
 
@@ -95,6 +107,7 @@ internal fun RecordingsScreen(
     val attempt by controller.attempt.collectAsStateWithLifecycle()
     val page by controller.page.collectAsStateWithLifecycle()
     val playable by controller.playableUris.collectAsStateWithLifecycle()
+    val ruleRows by controller.ruleRows.collectAsStateWithLifecycle()
 
     // The wait ends itself at its deadline even if the read never returns (the UI holds its own backstop).
     var nowMs by remember { mutableStateOf(TraktPlatformClock.nowEpochMs()) }
@@ -118,8 +131,21 @@ internal fun RecordingsScreen(
         when (view) {
             is RecordingsView.Loading -> item { LoadingBlock() }
             is RecordingsView.Failed -> item { FailedBlock(timedOut = view.timedOut, onRetry = controller::load) }
-            RecordingsView.Ready -> if (page.isEmpty) {
-                item { EmptyBlock() }
+            RecordingsView.Ready -> {
+                if (controller.rulesAvailable) {
+                    item(key = "rules:add") { KeywordRuleBox(onAdd = controller::addKeywordRule) }
+                }
+                if (ruleRows.isNotEmpty()) {
+                    item(key = "h:rules") { SectionTitle(Res.string.recordings_rules_title) }
+                    items(ruleRows, key = { "rule:${it.id}" }) { rule ->
+                        RuleRowCard(rule = rule, onRemove = { controller.removeRule(rule.id) })
+                    }
+                }
+            }
+        }
+        if (view == RecordingsView.Ready) {
+            if (page.isEmpty) {
+                if (ruleRows.isEmpty()) item { EmptyBlock() }
             } else {
                 RecordingsPagePolicy.ORDER.forEach { section ->
                     val rows = page.rows(section)
@@ -150,6 +176,7 @@ internal fun RecordingsScreen(
                     RecordingAction.CANCEL -> { controller.cancel(row); selectedId = null }
                     RecordingAction.RETRY -> { controller.retry(row); selectedId = null }
                     RecordingAction.DELETE -> { controller.delete(row); selectedId = null }
+                    RecordingAction.SKIP -> { controller.skip(row); selectedId = null }
                 }
             },
         )
@@ -303,5 +330,83 @@ private fun EmptyBlock() {
 private fun CenteredMessage(text: String) {
     Box(modifier = Modifier.fillMaxWidth().padding(NuvioTokens.Space.s40), contentAlignment = Alignment.Center) {
         Text(text = text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textMuted, textAlign = TextAlign.Center)
+    }
+}
+
+/** "Record any show with these words in its title": the keyword rule, on any channel. */
+@Composable
+private fun KeywordRuleBox(onAdd: (keyword: String, onlyNew: Boolean) -> Boolean) {
+    val colors = MaterialTheme.nuvio.colors
+    var text by rememberSaveable { mutableStateOf("") }
+    var onlyNew by rememberSaveable { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s14, vertical = NuvioTokens.Space.s8),
+        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+    ) {
+        Text(
+            text = stringResource(Res.string.recordings_keyword_label),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textMuted,
+            fontWeight = FontWeight.SemiBold,
+        )
+        NuvioInputField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = stringResource(Res.string.recordings_keyword_label),
+            trailingContent = {
+                TextButton(enabled = text.isNotBlank(), onClick = { if (onAdd(text, onlyNew)) text = "" }) {
+                    Text(stringResource(Res.string.recordings_keyword_add))
+                }
+            },
+        )
+        Row(
+            modifier = Modifier.clickable { onlyNew = !onlyNew },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+        ) {
+            Checkbox(checked = onlyNew, onCheckedChange = { onlyNew = it })
+            Text(text = stringResource(Res.string.recordings_keyword_new_only), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+        }
+    }
+}
+
+@Composable
+private fun RuleRowCard(rule: RuleRow, onRemove: () -> Unit) {
+    val colors = MaterialTheme.nuvio.colors
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s6),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = NuvioTokens.Space.s14, top = NuvioTokens.Space.s12, bottom = NuvioTokens.Space.s12),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s2)) {
+                Text(
+                    text = if (rule.kind == RuleKind.KEYWORD) ruleWhatLine(rule) else rule.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (rule.kind == RuleKind.KEYWORD) ruleWhereLine(rule) else "${ruleWhatLine(rule)} · ${ruleWhereLine(rule)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = ruleStatusLine(rule),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (rule.evaluation == RuleEvaluation.GuideUnreadable) colors.danger else colors.textMuted,
+                )
+            }
+            IconButton(onClick = onRemove) {
+                Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(Res.string.recordings_rule_remove))
+            }
+        }
     }
 }

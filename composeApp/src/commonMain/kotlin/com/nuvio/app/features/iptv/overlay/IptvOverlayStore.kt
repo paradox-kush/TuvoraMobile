@@ -57,6 +57,14 @@ internal object IptvOverlayStore {
                 "playlist_id TEXT, guide_id TEXT, guide_name TEXT, updated_at INTEGER NOT NULL DEFAULT 0, " +
                 "deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(profile_id, entity_id)) WITHOUT ROWID",
         )
+        // F32/F3: the Live TV sort modes + quick filters, one row per profile+scope. Synced as overlay
+        // kind "sort" (okey = scope, value = ChannelOrderPolicy.encode) — a NEW kind like "epg", so
+        // older clients and the website skip it and no backend schema change is needed.
+        it.execSQL(
+            "CREATE TABLE IF NOT EXISTS list_prefs(profile_id INTEGER NOT NULL, scope TEXT NOT NULL, value TEXT NOT NULL, " +
+                "updated_at INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 0, " +
+                "PRIMARY KEY(profile_id, scope)) WITHOUT ROWID",
+        )
         it.execSQL(
             "CREATE TABLE IF NOT EXISTS overlay_cursor(profile_id INTEGER NOT NULL PRIMARY KEY, cursor INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID",
         )
@@ -162,6 +170,34 @@ internal object IptvOverlayStore {
         }
     }
 
+    /**
+     * Apply a pulled "sort" event (F32). LWW-guarded: an older event never beats a newer local choice,
+     * and a pulled row is never dirty (it came from the server).
+     */
+    suspend fun applyRemoteListPrefs(profileId: Int, scope: String, valueJson: String, updatedAt: Long, deleted: Boolean): Unit = gate.withLock {
+        connection().prepare(
+            "INSERT INTO list_prefs(profile_id, scope, value, updated_at, deleted) VALUES(?,?,?,?,?) " +
+                "ON CONFLICT(profile_id, scope) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, " +
+                "deleted=excluded.deleted, dirty=0 WHERE excluded.updated_at >= list_prefs.updated_at",
+        ).use { st ->
+            st.bindLong(1, profileId.toLong()); st.bindText(2, scope); st.bindText(3, valueJson)
+            st.bindLong(4, updatedAt); st.bindLong(5, if (deleted) 1 else 0)
+            st.step()
+        }
+    }
+
+    /** A local sort/filter choice (F32/F3): stored dirty, so the next push carries it. */
+    suspend fun setListPrefs(profileId: Int, scope: String, prefs: LiveListPrefs, updatedAt: Long): Unit = gate.withLock {
+        connection().prepare(
+            "INSERT INTO list_prefs(profile_id, scope, value, updated_at, deleted, dirty) VALUES(?,?,?,?,0,1) " +
+                "ON CONFLICT(profile_id, scope) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, deleted=0, dirty=1",
+        ).use { st ->
+            st.bindLong(1, profileId.toLong()); st.bindText(2, scope); st.bindText(3, ChannelOrderPolicy.encode(prefs))
+            st.bindLong(4, updatedAt)
+            st.step()
+        }
+    }
+
     /** A local manual guide pick (F14); a null [guideId] clears it (tombstone, pushed as a delete). */
     suspend fun setEpgOverride(profileId: Int, entityId: String, playlistId: String?, guideId: String?, guideName: String?, updatedAt: Long): Unit = gate.withLock {
         connection().prepare(
@@ -261,6 +297,13 @@ internal object IptvOverlayStore {
                 out.add(OverlayPushRow(EPG_KIND, st.getText(0), if (st.isNull(1)) null else st.getText(1), v, st.getLong(4), st.getLong(5) != 0L))
             }
         }
+        // F32/F3 sort + filter choice: same delta discipline (dirty rows only).
+        c.prepare("SELECT scope, value, updated_at, deleted FROM list_prefs WHERE profile_id = ? AND dirty = 1").use { st ->
+            st.bindLong(1, profileId.toLong())
+            while (st.step()) {
+                out.add(OverlayPushRow(ChannelOrderPolicy.SORT_KIND, st.getText(0), null, st.getText(1), st.getLong(2), st.getLong(3) != 0L))
+            }
+        }
         out
     }
 
@@ -294,6 +337,14 @@ internal object IptvOverlayStore {
         c.prepare("UPDATE epg_override SET dirty = 0 WHERE profile_id = ? AND entity_id = ? AND updated_at = ? AND dirty = 1").use { st ->
             for (r in rows) {
                 if (r.kind != EPG_KIND) continue
+                st.reset()
+                st.bindLong(1, profileId.toLong()); st.bindText(2, r.okey); st.bindLong(3, r.updatedAt)
+                st.step()
+            }
+        }
+        c.prepare("UPDATE list_prefs SET dirty = 0 WHERE profile_id = ? AND scope = ? AND updated_at = ? AND dirty = 1").use { st ->
+            for (r in rows) {
+                if (r.kind != ChannelOrderPolicy.SORT_KIND) continue
                 st.reset()
                 st.bindLong(1, profileId.toLong()); st.bindText(2, r.okey); st.bindLong(3, r.updatedAt)
                 st.step()
@@ -361,7 +412,11 @@ internal object IptvOverlayStore {
                 )
             }
         }
-        OverlaySnapshot(channels = channels, categories = categories, groups = groups)
+        val listPrefs = c.prepare("SELECT value FROM list_prefs WHERE profile_id = ? AND scope = ? AND deleted = 0").use { st ->
+            st.bindLong(1, profileId.toLong()); st.bindText(2, ChannelOrderPolicy.LIVE_SCOPE)
+            if (st.step()) ChannelOrderPolicy.decodeJson(st.getText(0)) else LiveListPrefs.DEFAULT
+        }
+        OverlaySnapshot(channels = channels, categories = categories, groups = groups, listPrefs = listPrefs)
     }
 
     /** Upsert a channel edit (or tombstone it when the edit is a no-op), stamping [updatedAt]. */

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- F61 / S3a live channel quality badges. The badge text itself (FHD 50) is not translated. -->
+    <string name="stream_quality_badge_cd">Stream quality %1$s, measured when last played</string>
+    <string name="stream_quality_recheck">Recheck quality</string>
+    <string name="stream_quality_recheck_updated">%1$s now shows %2$s</string>
+    <string name="stream_quality_recheck_unknown">Couldn\'t read %1$s\'s quality. Play the channel to measure it.</string>
+    <string name="stream_quality_recheck_playing">%1$s is playing: its quality is being measured now.</string>
+    <string name="stream_quality_recheck_on_play">%1$s will show its quality next time it plays. This provider can\'t be checked without opening the stream.</string>
+    <string name="stream_quality_recheck_too_soon">%1$s was checked moments ago. Try again in a few minutes.</string>
+</resources>

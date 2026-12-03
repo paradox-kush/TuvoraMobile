@@ -13,6 +13,7 @@ import com.nuvio.app.features.player.MpvStartPosition
 import com.nuvio.app.features.player.NuvioPlayerBridge
 import com.nuvio.app.features.player.decodeHealthSignals
 import com.nuvio.app.features.player.decodeHealthStreamInfo
+import com.nuvio.app.features.livetv.StreamQualityBadges
 import com.nuvio.app.features.player.decodePlayerStreamInfo
 import com.nuvio.app.features.player.onLiveSnapshot
 import com.nuvio.app.features.player.NuvioPlayerBridgeCreator
@@ -26,6 +27,8 @@ import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.player.AddonSubtitle
 import com.nuvio.app.features.player.PlayerStreamInfo
 import com.nuvio.app.features.player.PlayerTrackPreferenceStorage
+import com.nuvio.app.features.player.ChannelAudioDelayStore
+import com.nuvio.app.features.player.LivePlaybackSpeedPolicy
 import com.nuvio.app.features.player.ResumeLoadPolicy
 import com.nuvio.app.features.player.setMpvProperties
 import com.nuvio.app.features.player.applyStreamLavfOptions
@@ -120,7 +123,13 @@ data class TvPlayerState(
     val addonSubtitleId: String? = null,
     /** How many skip segments the providers returned for this title (diagnostics / smoke log). */
     val skipSegmentCount: Int = 0,
+    /** A live channel's (and its replays') value is the channel's own, saved per channel (F4a, ChannelAudioDelayPolicy). */
     val audioDelayMs: Int = 0,
+    /**
+     * F58: whether the Speed control is offered — VOD and catch-up always, a live channel only while it is paused or
+     * rewound in its time-shift buffer, never at the live edge (LivePlaybackSpeedPolicy).
+     */
+    val speedAvailable: Boolean = true,
     /** Whether the current engine can shift audio (libmpv yes, AVPlayer no). */
     val audioDelaySupported: Boolean = false,
     /** Whether the current engine draws the subtitle style (libmpv yes, AVPlayer uses the system style). */
@@ -363,6 +372,7 @@ class TvPlayerSession(
     // Sources that keep their own watched state (media servers): the neutral session-reporter registry,
     // fed from the same moments as the phone (start once playing, a tick, pause/seek landing, stop on flush).
     private val sessionVideoId = launch.videoId ?: launch.parentMetaId
+    private val qualityLearner = com.nuvio.app.features.livetv.StreamQualityTuneLearner()
     private var sessionReported = false
     private var lastSessionTickAtMs = 0L
     private var resumeOfferAsked = false
@@ -408,6 +418,12 @@ class TvPlayerSession(
             ),
             engineGeneration = 0,
             isLive = isLive,
+            audioDelayMs = if (liveChannel) {
+                ChannelAudioDelayStore.initialDelayMs(sessionVideoId, outputKey = null, TvAudioDelay.MIN_MS, TvAudioDelay.MAX_MS)
+            } else {
+                0
+            },
+            speedAvailable = speedAllowed(timeShifted = false),
         ),
     )
     val state: StateFlow<TvPlayerState> = _state.asStateFlow()
@@ -429,8 +445,28 @@ class TvPlayerSession(
             reconnectLive()
         },
         mint = { liveReresolve?.invoke() },
-        onView = { view -> _state.value = _state.value.copy(livePause = view) },
+        onView = { view ->
+            val shifted = view.kind == LivePauseView.Kind.Shifted
+            _state.value = _state.value.copy(livePause = view, speedAvailable = speedAllowed(timeShifted = shifted))
+            // F58: back to 1x at the edge (Go live) or when a fast speed catches up with live.
+            val effective = LivePlaybackSpeedPolicy.effectiveSpeed(
+                requested = _state.value.speed,
+                allowed = _state.value.speedAvailable,
+                headroomMs = if (shifted) view.behindMs else null,
+            )
+            if (kotlin.math.abs(effective - _state.value.speed) > 0.01f) bridge?.setPlaybackSpeed(effective)
+        },
     ) else null
+
+    /** F4a: whether the Audio Delay row saves per channel (a live channel or its replay). Read by the Swift row's caption. */
+    val audioDelayIsPerChannel: Boolean get() = liveChannel
+
+    /** F58: [LivePlaybackSpeedPolicy.allowsSpeed] for this launch; a replay keeps `streamType = "live"`. */
+    private fun speedAllowed(timeShifted: Boolean): Boolean = LivePlaybackSpeedPolicy.allowsSpeed(
+        isLive = liveChannel,
+        isCatchUp = launch.liveReplay != null,
+        isTimeShifted = timeShifted,
+    )
 
     val title: String get() = launch.title
 
@@ -643,7 +679,10 @@ class TvPlayerSession(
     /** 0 = fit, 1 = fill, 2 = zoom (NuvioPlayerBridge.setResizeMode). */
     fun setResizeMode(mode: Int) { bridge?.setResizeMode(mode) }
 
-    fun setSpeed(speed: Float) { if (!party.speed(speed)) bridge?.setPlaybackSpeed(speed) }
+    fun setSpeed(speed: Float) {
+        if (!_state.value.speedAvailable) return // F58: never at the live edge
+        if (!party.speed(speed)) bridge?.setPlaybackSpeed(speed)
+    }
 
     /**
      * The default network changed (Wi-Fi -> Ethernet or a hotspot): libmpv's socket stays on the old network, and a weak
@@ -924,7 +963,18 @@ class TvPlayerSession(
     // ---- Audio delay (NuvioTV Audio Delay) ------------------------------------------------------
 
     fun setAudioDelay(delayMs: Int) {
-        val clamped = TvAudioDelay.clamp(delayMs)
+        val clamped = if (liveChannel) {
+            // F4a: a live channel (or its replay) saves the offset under the channel and gets it back next time.
+            ChannelAudioDelayStore.change(
+                channelId = sessionVideoId,
+                delayMs = delayMs,
+                engineSupportsDelay = _state.value.audioDelaySupported,
+                engineMinMs = TvAudioDelay.MIN_MS,
+                engineMaxMs = TvAudioDelay.MAX_MS,
+            )
+        } else {
+            TvAudioDelay.clamp(delayMs)
+        }
         _state.value = _state.value.copy(audioDelayMs = clamped)
         (bridge as? TvAudioDelayControl)?.setAudioDelayMs(clamped)
     }
@@ -1102,6 +1152,20 @@ class TvPlayerSession(
         failureTrail.onError(error, engine = lane.name)
         // A frame showed: this tune's header profile is proven (an IDENTITY trial is remembered for the playlist).
         if (liveTune && LivePlaybackStartupPolicy.hasStarted(snapshot)) identityFallback?.onFirstFrame()
+        // F61: learn the channel's quality badge from what the engine reports (observed copies: no synchronous mpv
+        // read, safe on Main). Live tunes only — a replay is a recording, not the channel.
+        if (liveTune) {
+            val tuned = sessionVideoId
+            qualityLearner.onSnapshot(
+                key = tuned,
+                started = LivePlaybackStartupPolicy.hasStarted(snapshot),
+                nowMs = clock.elapsedNow().inWholeMilliseconds,
+            ) {
+                b.decodeHealthStreamInfo()?.let { info ->
+                    StreamQualityBadges.fromStreamInfo(info.videoWidth, info.videoHeight, info.videoFrameRate)
+                }
+            }?.let { quality -> StreamQualityBadges.recordPlayed(tuned, quality) }
+        }
         if (error != null && handleFailure(lane, error)) return
         if (snapshot.isPlaying && snapshot.positionMs > 0L) TvLaneMemory.put(progressKey, lane)
         applyLanguagePreferences(b)
