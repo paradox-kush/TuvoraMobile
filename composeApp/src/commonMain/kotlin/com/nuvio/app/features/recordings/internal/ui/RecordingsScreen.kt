@@ -11,10 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +30,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.contracts.RecordingPlayback
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -42,6 +40,7 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.features.recordings.api.LocalRecordings
 import com.nuvio.app.features.recordings.api.RecordingAction
 import com.nuvio.app.features.recordings.api.RecordingRow
@@ -257,9 +256,11 @@ private fun RecordingRowCard(
                     }
                 }
                 if (row.status == RecordingStatus.DONE && canPlay) {
-                    IconButton(onClick = onPlay) {
-                        Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = stringResource(Res.string.action_play))
-                    }
+                    NuvioIconActionButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(Res.string.action_play),
+                        onClick = onPlay,
+                    )
                 }
             }
             if (row.status == RecordingStatus.RECORDING) {
@@ -353,20 +354,27 @@ private fun KeywordRuleBox(onAdd: (keyword: String, onlyNew: Boolean) -> Boolean
             value = text,
             onValueChange = { text = it },
             placeholder = stringResource(Res.string.recordings_keyword_label),
-            trailingContent = {
-                TextButton(enabled = text.isNotBlank(), onClick = { if (onAdd(text, onlyNew)) text = "" }) {
-                    Text(stringResource(Res.string.recordings_keyword_add))
+            // Upstream's text-link action (catalog B3); shown only once there is something to add.
+            trailingContent = if (text.isNotBlank()) {
+                {
+                    NuvioActionLabel(
+                        text = stringResource(Res.string.recordings_keyword_add),
+                        onClick = { if (onAdd(text, onlyNew)) text = "" },
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8),
+                    )
                 }
+            } else {
+                null
             },
         )
-        Row(
-            modifier = Modifier.clickable { onlyNew = !onlyNew },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-        ) {
-            Checkbox(checked = onlyNew, onCheckedChange = { onlyNew = it })
-            Text(text = stringResource(Res.string.recordings_keyword_new_only), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-        }
+        // Upstream's toggle row (catalog C3) in place of a raw Material checkbox.
+        SettingsSwitchRow(
+            title = stringResource(Res.string.recordings_keyword_new_only),
+            checked = onlyNew,
+            isTablet = false,
+            horizontalPadding = NuvioTokens.Space.none,
+            onCheckedChange = { onlyNew = it },
+        )
     }
 }
 
@@ -404,9 +412,12 @@ private fun RuleRowCard(rule: RuleRow, onRemove: () -> Unit) {
                     color = if (rule.evaluation == RuleEvaluation.GuideUnreadable) colors.danger else colors.textMuted,
                 )
             }
-            IconButton(onClick = onRemove) {
-                Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(Res.string.recordings_rule_remove))
-            }
+            NuvioIconActionButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.recordings_rule_remove),
+                tint = colors.textMuted,
+                onClick = onRemove,
+            )
         }
     }
 }
