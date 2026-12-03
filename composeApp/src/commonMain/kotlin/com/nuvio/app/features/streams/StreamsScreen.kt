@@ -751,6 +751,8 @@ internal fun StreamList(
     val failedLanes = remember(uiState.groups, uiState.isAnyLoading) {
         if (uiState.isAnyLoading) emptyList() else StreamSourcePresentationPolicy.failedLanes(uiState.groups)
     }
+    // F38: add-ons that answered with no links are hidden from the list but named here, never silently dropped.
+    val noLinkSources = remember(uiState.groups) { NoLinkSourcePolicy.noLinkSources(uiState.groups) }
     val body = StreamSourcePresentationPolicy.body(
         hasAnyStreams = hasAnyStreams,
         anyLoading = anyLoading || uiState.isAnyLoading,
@@ -825,6 +827,9 @@ internal fun StreamList(
                 if (failedLanes.isNotEmpty()) {
                     item(key = "failed_sources") { FailedSourcesNote(failedLanes) }
                 }
+                if (noLinkSources.isNotEmpty()) {
+                    item(key = "no_link_sources") { NoLinkSourcesNote(noLinkSources) }
+                }
             }
 
             StreamsBody.Streams -> {
@@ -853,6 +858,9 @@ internal fun StreamList(
                 }
                 if (failedLanes.isNotEmpty()) {
                     item(key = "failed_sources") { FailedSourcesNote(failedLanes) }
+                }
+                if (noLinkSources.isNotEmpty() && !anyLoading) {
+                    item(key = "no_link_sources") { NoLinkSourcesNote(noLinkSources) }
                 }
                 item {
                     Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(80.dp)))
@@ -1282,7 +1290,13 @@ private fun EmptyStateBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,
         )
-        if (com.nuvio.app.features.servers.ManagedBridgeEmptyStatePolicy.canRetry(managedExplanation)) {
+        val canRetry = if (managedExplanation != null) {
+            com.nuvio.app.features.servers.ManagedBridgeEmptyStatePolicy.canRetry(managedExplanation)
+        } else {
+            // F38: "no links" from a provider is often temporary; Retry re-asks the sources (the user's event).
+            NoLinkSourcePolicy.offersRetry(reason)
+        }
+        if (canRetry) {
             // B246: Retry is the user's own event: re-ask the bridge, then re-ask the sources. Never a loop.
             Spacer(modifier = Modifier.height(8.dp))
             NuvioPrimaryButton(
@@ -1293,7 +1307,9 @@ private fun EmptyStateBlock(
                     retrying = true
                     scope.launch {
                         try {
-                            com.nuvio.app.features.servers.ManagedBridgeEmptyStateEffects.retry()
+                            if (managedExplanation != null) {
+                                com.nuvio.app.features.servers.ManagedBridgeEmptyStateEffects.retry()
+                            }
                             onRetry()
                         } finally {
                             retrying = false
@@ -1319,6 +1335,38 @@ private fun FailedSourcesNote(
         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** F38: the add-ons that answered with no links, named; tap to read what each one said. */
+@Composable
+private fun NoLinkSourcesNote(
+    sources: List<NoLinkSource>,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val hasNotes = sources.any { !it.note.isNullOrBlank() }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (hasNotes) Modifier.clickable { expanded = !expanded } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.streams_no_link_sources_note, sources.joinToString(", ") { it.name }),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (expanded) {
+            sources.forEach { source ->
+                Text(
+                    text = source.note?.let { "${source.name}: $it" } ?: source.name,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+        }
+    }
 }
 
 @Composable

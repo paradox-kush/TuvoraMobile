@@ -127,6 +127,17 @@ internal suspend fun resolveAddonGroup(
         },
     )
 
+/** [resolveAddonGroup] for a load that builds the whole lane (F38: keeps the add-on's own "no links" note). */
+internal suspend fun resolveParsedAddonGroup(
+    addonName: String,
+    addonId: String,
+    load: suspend () -> AddonStreamGroup,
+): AddonStreamGroup {
+    var parsed: AddonStreamGroup? = null
+    val group = resolveAddonGroup(addonName, addonId) { load().also { parsed = it }.streams }
+    return if (group.error == null) group.copy(noLinkNote = parsed?.noLinkNote) else group
+}
+
 private val directIptvLog = Logger.withTag("DirectIptvLane")
 
 /**

@@ -32,7 +32,7 @@ import com.nuvio.app.features.streams.asDirectSourceGroup
 import com.nuvio.app.features.streams.SourceLaneGuard
 import com.nuvio.app.features.streams.laneFailureMessage
 import com.nuvio.app.features.streams.registerDirectIptv
-import com.nuvio.app.features.streams.resolveAddonGroup
+import com.nuvio.app.features.streams.resolveParsedAddonGroup
 import com.nuvio.app.features.streams.sortedForGroupedDisplay
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.streams.supportsStream
@@ -546,12 +546,12 @@ object PlayerStreamsRepository {
                     )
 
                     val displayName = addon.addonName
-                    val group = resolveAddonGroup(displayName, addon.addonId) {
+                    val group = resolveParsedAddonGroup(displayName, addon.addonId) {
                         val payload = fetchAddonResponseText(
                             url = url,
                             forceRefresh = forceRefresh,
                         )
-                        StreamParser.parse(
+                        StreamParser.parseGroup(
                             payload = payload,
                             addonName = displayName,
                             addonId = addon.addonId,

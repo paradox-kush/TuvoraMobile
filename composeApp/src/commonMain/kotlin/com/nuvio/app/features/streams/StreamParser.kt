@@ -14,15 +14,47 @@ import kotlinx.serialization.json.longOrNull
 object StreamParser {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The playable entries of an add-on's stream answer, plus what a placeholder entry said (F38). */
+    data class ParsedStreams(
+        val streams: List<StreamItem>,
+        /** Text of the first placeholder entry (nothing to play, open, resolve or download), if any. */
+        val placeholderNote: String? = null,
+    )
+
     fun parse(
         payload: String,
         addonName: String,
         addonId: String,
         addonLogo: String? = null,
-    ): List<StreamItem> {
+    ): List<StreamItem> = parseWithPlaceholders(payload, addonName, addonId, addonLogo).streams
+
+    /** Builds the lane for one add-on answer: its playable streams, and its own "no links" note when it had none. */
+    fun parseGroup(
+        payload: String,
+        addonName: String,
+        addonId: String,
+        addonLogo: String? = null,
+    ): AddonStreamGroup {
+        val parsed = parseWithPlaceholders(payload, addonName, addonId, addonLogo)
+        return AddonStreamGroup(
+            addonName = addonName,
+            addonId = addonId,
+            streams = parsed.streams,
+            isLoading = false,
+            noLinkNote = parsed.placeholderNote.takeIf { parsed.streams.isEmpty() },
+        )
+    }
+
+    fun parseWithPlaceholders(
+        payload: String,
+        addonName: String,
+        addonId: String,
+        addonLogo: String? = null,
+    ): ParsedStreams {
         val root = json.parseToJsonElement(payload).jsonObject
-        val streamsArray = root["streams"] as? JsonArray ?: return emptyList()
-        return streamsArray.mapNotNull { element ->
+        val streamsArray = root["streams"] as? JsonArray ?: return ParsedStreams(emptyList())
+        var placeholderNote: String? = null
+        val streams = streamsArray.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val url = obj.string("url")
             val infoHash = obj.string("infoHash")
@@ -31,8 +63,15 @@ object StreamParser {
             val clientResolve = obj.objectValue("clientResolve")?.toClientResolve()
             val nzbUrl = obj.string("nzbUrl")?.trim()?.takeIf { it.isNotEmpty() }
 
-            // Must have at least one source or external target.
-            if (url == null && infoHash == null && externalUrl == null && ytId == null && clientResolve == null && nzbUrl == null) {
+            // Must have at least one source or external target; otherwise it is a placeholder (F38).
+            if (NoLinkSourcePolicy.isPlaceholder(url, infoHash, externalUrl, ytId, clientResolve != null, nzbUrl)) {
+                if (placeholderNote == null) {
+                    placeholderNote = NoLinkSourcePolicy.noteOf(
+                        name = obj.string("name"),
+                        title = obj.string("title"),
+                        description = obj.string("description"),
+                    )
+                }
                 return@mapNotNull null
             }
 
@@ -68,6 +107,7 @@ object StreamParser {
                 ),
             )
         }
+        return ParsedStreams(streams = streams, placeholderNote = placeholderNote)
     }
 
     private fun JsonObject.string(name: String): String? =

@@ -348,6 +348,8 @@ data class AddonStreamGroup(
     val error: String? = null,
     /** An IPTV playlist that hasn't finished loading its catalog (or didn't answer in time): not "no streams". */
     val iptvPending: Boolean = false,
+    /** F38: what the add-on said in a placeholder entry when it answered with no playable links. */
+    val noLinkNote: String? = null,
 )
 
 enum class StreamsEmptyStateReason {

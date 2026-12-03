@@ -544,28 +544,54 @@ struct StreamPickerScreen: View {
             } else if streams?.emptyStateReason == .streamFetchFailed {
                 // Every source that could serve this title failed to load: a failure is never "no sources" (B162/B186).
                 NuvioStateMessage(title: "Couldn't load sources",
-                                  message: "Your sources didn't answer. Go back and open this title again in a moment.")
+                                  message: "Your sources didn't answer. Try again in a moment.",
+                                  retry: { reloadStreams() })
             } else if let managed {
                 // B246: a Connect user is told why (and can retry) instead of a bare "No sources found".
                 NuvioStateMessage(title: managed.title, message: managed.message,
                                   retry: managed.canRetry ? { retryManaged() } : nil)
             } else {
-                NuvioStateMessage(title: "No sources found", message: StoreCopy.noSourcesMessage)
+                // F38: the add-ons answered with no links (named below); often temporary, so Retry asks again.
+                let offersRetry = streams.map { TvTitle.shared.emptyListOffersRetry(state: $0) } ?? false
+                VStack(spacing: dp(16)) {
+                    NuvioStateMessage(title: "No sources found", message: StoreCopy.noSourcesMessage,
+                                      retry: offersRetry ? { reloadStreams() } : nil)
+                    noLinkNote
+                }
             }
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: dp(12)) {
-                    ForEach(groups, id: \.addonId) { group in
-                        ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
-                            StreamCard(stream: stream) { open(stream) }
+            VStack(alignment: .leading, spacing: dp(8)) {
+                if !(streams?.isAnyLoading ?? true) { noLinkNote }
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: dp(12)) {
+                        ForEach(groups, id: \.addonId) { group in
+                            ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
+                                StreamCard(stream: stream) { open(stream) }
+                            }
                         }
                     }
+                    .padding(.vertical, dp(8))
                 }
-                .padding(.vertical, dp(8))
+                .scrollClipDisabled()
+                .focusSection()
             }
-            .scrollClipDisabled()
-            .focusSection()
         }
+    }
+
+    /// F38: add-ons that answered with no links are not listed; they are named here. Informational, not focusable.
+    @ViewBuilder
+    private var noLinkNote: some View {
+        if let state = streams, let label = TvTitle.shared.noLinkSourcesLabel(state: state) {
+            Text("No links from: \(label)")
+                .font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary).lineLimit(2)
+        }
+    }
+
+    /// Retry is the viewer's own press: ask the sources again (bypassing the cache). Never a timer.
+    private func reloadStreams() {
+        streams = nil
+        TvTitle.shared.reloadStreams(type: meta.type, videoId: video?.id ?? meta.id, parentMetaId: meta.id,
+                                     season: video?.season?.int32Value ?? -1, episode: video?.episode?.int32Value ?? -1)
     }
 
     /// Re-decides the Connect explanation for the current list; the first empty list also re-asks the bridge once.
