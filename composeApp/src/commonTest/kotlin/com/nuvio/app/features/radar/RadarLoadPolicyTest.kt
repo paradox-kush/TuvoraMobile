@@ -96,8 +96,8 @@ class RadarLoadPolicyTest {
     @Test
     fun combined_search_fails_only_when_both_lanes_fail() {
         assertTrue(RadarLoadPolicy.searchFailed(leagues = null, teams = null), "both lanes failed")
-        assertFalse(RadarLoadPolicy.searchFailed(leagues = emptyList(), teams = null), "one good lane answers")
-        assertFalse(RadarLoadPolicy.searchFailed(leagues = null, teams = emptyList()), "one good lane answers")
+        assertFalse(RadarLoadPolicy.searchFailed(leagues = emptyList<Any>(), teams = null), "one good lane answers")
+        assertFalse(RadarLoadPolicy.searchFailed(leagues = null, teams = emptyList<Any>()), "one good lane answers")
     }
 
     // --- the channel lineup behind "Find channels" -------------------------------------------------------------
