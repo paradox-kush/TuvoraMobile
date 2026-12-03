@@ -52,19 +52,19 @@ class TvProfileCopyTest {
         var seen: ProfileCopyRequest? = null
         TvProfileCopy.copierOverride = ProfileSettingsCopier { seen = it; ProfileCopyResult.Copied }
         assertTrue(TvProfileCopy.isAvailable())
-        assertNull(TvProfileCopy.copySettings(sourceIndex = 1, targetIndex = 3, copyApiKeys = true))
+        assertNull(TvProfileCopy.runProfileCopy(sourceIndex = 1, targetIndex = 3, copyApiKeys = true))
         assertEquals(ProfileCopyRequest(1, 3, true), seen)
     }
 
     @Test
     fun `a failure comes back as a plain message for Retry`() = runTest {
         TvProfileCopy.copierOverride = ProfileSettingsCopier { ProfileCopyResult.Failed(ProfileCopyFailure.SourceHasNoSettings) }
-        assertEquals(TvProfileCopy.message(ProfileCopyFailure.SourceHasNoSettings), TvProfileCopy.copySettings(1, 3, false))
+        assertEquals(TvProfileCopy.message(ProfileCopyFailure.SourceHasNoSettings), TvProfileCopy.runProfileCopy(1, 3, false))
     }
 
     @Test
     fun `a copy that never answers ends with the timeout message`() = runTest {
         TvProfileCopy.copierOverride = ProfileSettingsCopier { awaitCancellation() }
-        assertEquals(TvProfileCopy.message(ProfileCopyFailure.TimedOut), TvProfileCopy.copySettings(1, 3, false, deadlineMs = 1_000))
+        assertEquals(TvProfileCopy.message(ProfileCopyFailure.TimedOut), TvProfileCopy.runProfileCopy(1, 3, false, deadlineMs = 1_000))
     }
 }

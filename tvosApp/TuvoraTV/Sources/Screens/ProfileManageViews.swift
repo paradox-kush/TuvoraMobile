@@ -174,7 +174,7 @@ struct ProfileCopyDialog: View {
             // nil = the copy landed; a String = why not (shown beside Retry); a throw reads as "could not copy".
             let message: String?
             do {
-                message = try await TvProfileCopy.shared.copySettings(
+                message = try await TvProfileCopy.shared.runProfileCopy(
                     sourceIndex: source, targetIndex: target.profileIndex, copyApiKeys: copyApiKeys,
                     deadlineMs: TvProfileCopy.shared.DEADLINE_MS)
             } catch {
