@@ -133,6 +133,31 @@ internal object IptvOverlayRepository {
         }
     }
 
+    // ---- F32 / F3 list preferences ----------------------------------------------------------------
+
+    /** The profile's Live TV sort modes + quick filters; written locally, then pushed like any edit. */
+    fun setListPrefs(prefs: LiveListPrefs) {
+        val p = profile()
+        if (_uiState.value.listPrefs == prefs) return
+        _uiState.value = _uiState.value.copy(listPrefs = prefs) // the list re-sorts at once, before the DB write lands
+        launchSafely {
+            IptvOverlayStore.setListPrefs(p, ChannelOrderPolicy.LIVE_SCOPE, prefs, now())
+            _uiState.value = IptvOverlayStore.snapshot(p)
+            pushToServer()
+        }
+    }
+
+    fun setChannelSort(mode: ChannelSortMode) = setListPrefs(_uiState.value.listPrefs.copy(channelSort = mode))
+
+    fun setCategorySort(mode: ChannelSortMode) = setListPrefs(_uiState.value.listPrefs.copy(categorySort = mode))
+
+    fun toggleQuickFilter(filter: ChannelQuickFilter) {
+        val cur = _uiState.value.listPrefs
+        setListPrefs(cur.copy(filters = if (filter in cur.filters) cur.filters - filter else cur.filters + filter))
+    }
+
+    fun clearQuickFilters() = setListPrefs(_uiState.value.listPrefs.copy(filters = emptySet()))
+
     // ---- category intents ------------------------------------------------------------------------
 
     private fun editCategory(playlistId: String, contentType: String, categoryKey: String, transform: (CategoryOverlay) -> CategoryOverlay) {

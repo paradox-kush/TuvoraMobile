@@ -514,13 +514,16 @@ object XtreamHubRepository {
         } else {
             emptyList()
         }
-        if (overlay.isEmpty() && groups.isEmpty()) return cats
+        // F32: the viewer's category ("folder") sort. CUSTOM with no edits is provider order.
+        // Scoped to Live TV (the "live" prefs row); movie and series categories keep their own order.
+        val sort = if (contentType == CONTENT_TYPE_LIVE) overlaySnapshot.listPrefs.categorySort else com.nuvio.app.features.iptv.overlay.ChannelSortMode.CUSTOM
+        if (overlay.isEmpty() && groups.isEmpty() && sort != com.nuvio.app.features.iptv.overlay.ChannelSortMode.ALPHABETICAL) return cats
         val tagged = cats.mapIndexed { i, c ->
             com.nuvio.app.features.iptv.overlay.IptvCategoryOverlayPolicy.TaggedCategory(
                 com.nuvio.app.features.iptv.identity.IptvIdentity.categoryKey(accountId, contentType, c.name), i, c.id, c.name,
             )
         }
-        val displayed = com.nuvio.app.features.iptv.overlay.IptvCategoryOverlayPolicy.displayed(tagged, overlay, groups)
+        val displayed = com.nuvio.app.features.iptv.overlay.IptvCategoryOverlayPolicy.displayed(tagged, overlay, groups, sort)
         val byId = cats.associateBy { it.id }
         return displayed.mapNotNull { d ->
             if (d.custom) {

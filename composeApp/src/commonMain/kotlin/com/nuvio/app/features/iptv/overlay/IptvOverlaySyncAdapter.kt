@@ -78,6 +78,10 @@ internal object IptvOverlaySyncAdapter {
                         val parts = r.okey.split("|", limit = 2)
                         if (parts.size == 2) IptvOverlayStore.applyRemoteMember(profileId, parts[0], parts[1], v.int("position") ?: 0, r.updatedAt, deleted)
                     }
+                    // F32/F3: the Live TV sort modes + quick filters chosen on another device.
+                    ChannelOrderPolicy.SORT_KIND -> IptvOverlayStore.applyRemoteListPrefs(
+                        profileId, r.okey, r.value.toString(), r.updatedAt, deleted,
+                    )
                     // F14 (lane G): a manual guide-channel pick made on another device / the web.
                     IptvOverlayStore.EPG_KIND -> {
                         IptvOverlayStore.applyRemoteEpg(profileId, r.okey, r.playlistId, v.str("guide_id"), v.str("guide_name"), r.updatedAt, deleted)

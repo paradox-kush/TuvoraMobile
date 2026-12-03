@@ -320,9 +320,36 @@ fun LiveTvScreen(
     var channels by remember { mutableStateOf<List<LiveGuideChannel>>(emptyList()) }
     // F01: the guide's channel search. It narrows only what the grid lists; zapping keeps the full lineup.
     var guideQuery by remember { mutableStateOf("") }
-    val shownChannels = remember(channels, guideQuery) {
-        if (guideQuery.isBlank()) channels
-        else com.nuvio.app.features.iptv.IptvChannelSearchPolicy.search(channels, guideQuery) { it.name }
+    // F32 + F3: the viewer's sort modes and quick filters (synced overlay "sort" row). The sort is applied
+    // where the lineup is built (LiveTvData.guideChannels re-runs on every overlay change); the filters
+    // narrow only what the grid lists, like the search below — zapping keeps the whole lineup.
+    val listPrefs by remember {
+        com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.uiState.map { it.listPrefs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(com.nuvio.app.features.iptv.overlay.LiveListPrefs.DEFAULT)
+    val favouriteLiveIds by remember { LiveTvData.favouriteLiveIds }.collectAsStateWithLifecycle(emptySet())
+    // null = this playlist has no stored guide, so "Has guide" is not offered (unknown never empties the list).
+    var guideCovered by remember { mutableStateOf<Set<String>?>(null) }
+    val listGuideGeneration by LiveTvData.guideDataGeneration.collectAsStateWithLifecycle()
+    LaunchedEffect(initialContentId, listGuideGeneration) {
+        guideCovered = LiveTvData.guideCoveredContentIds(initialContentId)
+    }
+    var showListOptions by remember { mutableStateOf(false) }
+    val activeListFilters = remember(listPrefs, guideCovered != null) {
+        com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.activeFilters(listPrefs.filters, guideKnown = guideCovered != null)
+    }
+    val filteredChannels = remember(channels, activeListFilters, favouriteLiveIds, guideCovered) {
+        com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.filter(
+            channels,
+            activeListFilters.toSet(),
+            isFavourite = { it.contentId in favouriteLiveIds },
+            hasGuide = { guideCovered?.contains(it.contentId) == true },
+            hasCatchUp = { it.hasArchive },
+            guideKnown = guideCovered != null,
+        )
+    }
+    val shownChannels = remember(filteredChannels, guideQuery) {
+        if (guideQuery.isBlank()) filteredChannels
+        else com.nuvio.app.features.iptv.IptvChannelSearchPolicy.search(filteredChannels, guideQuery) { it.name }
     }
     // F5 "Shows in the guide": the same box also searches the stored guide for programmes.
     val showSearch = remember(recordingController) {
@@ -1637,6 +1664,13 @@ fun LiveTvScreen(
                     onQueryChange = { guideQuery = it },
                     modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s6),
                 )
+                LiveListOptionsBar(
+                    prefs = listPrefs,
+                    activeFilters = activeListFilters,
+                    onOpen = { showListOptions = true },
+                    onRemoveFilter = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::toggleQuickFilter,
+                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s4),
+                )
                 val searchTab = pickedSearchTab ?: defaultGuideSearchTab(shownChannels.size)
                 if (guideQuery.isNotBlank()) {
                     GuideSearchTabs(
@@ -1657,6 +1691,13 @@ fun LiveTvScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         notificationsBlocked = remindersBlocked,
                         onOpenNotificationSettings = com.nuvio.app.features.notifications.ProgrammeReminders::openNotificationSettings,
+                    )
+                } else if (
+                    com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.emptyBecauseFiltered(channels.size, filteredChannels.size, activeListFilters)
+                ) {
+                    LiveListFilteredEmpty(
+                        onClear = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::clearQuickFilters,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 } else if (guideQuery.isNotBlank() && shownChannels.isEmpty()) {
                     Text(
@@ -1702,8 +1743,24 @@ fun LiveTvScreen(
                 onToggleFavorite = { onFavoriteChannel(ch.contentId) },
                 onDismiss = { channelMenu = null },
                 // F03: a pinned channel moves within the pinned ones (synced overlay positions).
-                onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1),
-                onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1),
+                // F32: with the Custom sort, any channel moves within its category.
+                onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1)
+                    ?: LiveGuideCustomMoves.move(channels, overlaySnapshot.channels, listPrefs.channelSort, ch, -1),
+                onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1)
+                    ?: LiveGuideCustomMoves.move(channels, overlaySnapshot.channels, listPrefs.channelSort, ch, +1),
+            )
+        }
+        if (showListOptions) {
+            LiveListOptionsSheet(
+                prefs = listPrefs,
+                offeredFilters = com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.offeredFilters(
+                    guideKnown = guideCovered != null,
+                    anyCatchUp = channels.any { it.hasArchive },
+                ),
+                onChannelSort = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::setChannelSort,
+                onCategorySort = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::setCategorySort,
+                onToggleFilter = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository::toggleQuickFilter,
+                onDismiss = { showListOptions = false },
             )
         }
         // F14: the "Choose guide channel" dialog outlives the menu that opened it.

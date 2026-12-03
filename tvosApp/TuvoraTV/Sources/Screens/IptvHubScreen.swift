@@ -483,6 +483,12 @@ private struct LiveGuideView: View {
     @State private var hideAsk: (String, String)?
     @State private var catchUpSupported = false
     @State private var pendingEdge: Int = 0
+    /// F3: the content ids with stored listings; nil = this playlist has no stored guide ("Has guide" not offered).
+    @State private var guideCovered: Set<String>?
+    /// F32/F3: the Sort & filter dialog is open.
+    @State private var listOptionsOpen = false
+    /// Bumped on every overlay change, so the Sort & filter title and the filtered rows re-read the shared choice.
+    @State private var listPrefsTick = 0
     @FocusState private var cellFocus: Int64?
 
     private static let categoryWidth = dp(220), labelWidth = dp(230), rowHeight = dp(44), previewHeight = dp(180)
@@ -493,7 +499,7 @@ private struct LiveGuideView: View {
         switch category {
         case "search": return TvGuideSearch.shared.channels(lineup: channels, query: guideQuery)
         case "shows": return []
-        case "all": return channels
+        case "all": return listFiltered(channels)
         // F03: favourites rows keep the synced favourites order; this playlist's rows reuse the full
         // channel (schedule, pin, archive flags), another playlist's come from the library entry.
         case "favorites", "allfavorites":
@@ -511,8 +517,47 @@ private struct LiveGuideView: View {
         case "recent":
             let ids = recents.map(\.contentId)
             return ids.compactMap { id in channels.first { $0.contentId == id } }
-        default: return customGroups.first(where: { $0.id == category })?.channels ?? channels.filter { $0.categoryId == category }
+        default: return listFiltered(unfilteredCategoryRows)
         }
+    }
+
+    /// A provider category's or custom group's rows before the F3 quick filters.
+    private var unfilteredCategoryRows: [LiveGuideChannel] {
+        customGroups.first(where: { $0.id == category })?.channels ?? channels.filter { $0.categoryId == category }
+    }
+
+    /// F3: the quick filters narrow "All channels", the categories and the custom groups (the favourites,
+    /// recent, suggested and search lists are their own lists). Zapping keeps the whole lineup.
+    private func listFiltered(_ rows: [LiveGuideChannel]) -> [LiveGuideChannel] {
+        let _ = listPrefsTick
+        return TvLiveListOptions.shared.filter(rows: rows, favourites: favorites, guideCovered: guideCovered)
+    }
+
+    /// The filters left nothing of a list that has channels: say so and offer Clear filters.
+    private var emptiedByFilters: Bool {
+        let _ = listPrefsTick
+        guard visible.isEmpty else { return false }
+        let unfiltered: [LiveGuideChannel]
+        switch category {
+        case "all": unfiltered = channels
+        case "search", "shows", "favorites", "allfavorites", "suggested", "recent": return false
+        default: unfiltered = unfilteredCategoryRows
+        }
+        return TvLiveListOptions.shared.emptyBecauseFiltered(shown: unfiltered, filtered: visible, guideCovered: guideCovered)
+    }
+
+    /// F3: the active filters' tags, shown above the list while any is on (filterable lists only).
+    private var activeFilterTags: [String] {
+        let _ = listPrefsTick
+        switch category {
+        case "search", "shows", "favorites", "allfavorites", "suggested", "recent": return []
+        default: return TvLiveListOptions.shared.activeFilterLabels(guideCovered: guideCovered)
+        }
+    }
+
+    private var listOptionsTitle: String {
+        let _ = listPrefsTick
+        return TvLiveListOptions.shared.summary()
     }
 
     var body: some View {
@@ -524,6 +569,12 @@ private struct LiveGuideView: View {
                 VStack(alignment: .leading, spacing: dp(8)) {
                     previewStrip.frame(height: Self.previewHeight)
                     timeHeader
+                    if !activeFilterTags.isEmpty {
+                        // F3: a tag shows while a filter is on, so a narrowed list is never a mystery.
+                        Text(ui: "Showing only: " + activeFilterTags.joined(separator: " \u{00B7} "))
+                            .font(NuvioType.labelMedium).foregroundStyle(colors.textSecondary)
+                            .accessibilityIdentifier("guide.activeFilters")
+                    }
                     channelList
                 }
                 // One section for the whole right pane: RIGHT from an upper category (level with the
@@ -531,7 +582,7 @@ private struct LiveGuideView: View {
                 .focusSection()
             }
             .padding(.leading, NuvioTokens.Layout.gutter).padding(.trailing, dp(24))
-            .disabled(sheet != nil || hideAsk != nil || replayRetry != nil)
+            .disabled(sheet != nil || hideAsk != nil || replayRetry != nil || listOptionsOpen)
             if let sheet {
                 GuideStartOverSheet(target: sheet,
                                     onStartOver: { self.sheet = nil; startReplay(sheet.channel, sheet.programme) },
@@ -542,6 +593,12 @@ private struct LiveGuideView: View {
                 ReplayFailedDialog(reason: notice,
                                    onRetry: { self.replayRetry = nil; startReplay(replayRetry.channel, replayRetry.programme) },
                                    onCancel: { self.replayRetry = nil })
+            }
+            if listOptionsOpen {
+                GuideListOptionsDialog(lineup: channels, guideCovered: guideCovered) {
+                    listOptionsOpen = false
+                    categoryFocus = "listoptions"
+                }
             }
             if let hideAsk {
                 HideGroupDialog(name: hideAsk.1,
@@ -572,6 +629,7 @@ private struct LiveGuideView: View {
         .task(id: accountId) {
             loading = true
             await reloadChannels()
+            guideCovered = try? await TvLiveListOptions.shared.guideCovered(accountId: accountId)
             catchUpSupported = channels.first.map { TvCatchUp.shared.supportsCatchUp(contentId: $0.contentId) } ?? false
             loading = false
             runSmokeHooks()
@@ -581,6 +639,7 @@ private struct LiveGuideView: View {
             var first = true
             for await _ in TvIptvPersonalize.shared.overlayRevision {
                 if first { first = false; continue }
+                listPrefsTick += 1
                 await reloadChannels()
             }
         }
@@ -820,6 +879,10 @@ private struct LiveGuideView: View {
                 GuideCategoryRow(title: guideQuery.isEmpty ? "Search channels" : "Search: “\(guideQuery)”", selected: category == "search") { searchOpen = true }
                     .focused($categoryFocus, equals: "search")
                     .accessibilityIdentifier("guide.search")
+                // F32 + F3: sort channels and categories (playlist order, A–Z, custom) and the quick filters.
+                GuideCategoryRow(title: listOptionsTitle, selected: false) { listOptionsOpen = true }
+                    .focused($categoryFocus, equals: "listoptions")
+                    .accessibilityIdentifier("guide.listOptions")
                 if !guideQuery.isEmpty {
                     GuideCategoryRow(title: shows.ui.status == "loaded" ? "Shows: “\(guideQuery)” · \(shows.ui.groups.count)" : "Shows: “\(guideQuery)”",
                                      selected: category == "shows") { category = "shows" }
@@ -988,6 +1051,13 @@ private struct LiveGuideView: View {
                                onRetry: { shows.model.retry() },
                                onSearch: { searchOpen = true },
                                onLeft: showCategories)
+            } else if emptiedByFilters {
+                NuvioStateMessage(title: "No channels match these filters",
+                                  message: "Turn a filter off in Sort & filter, or clear them all.",
+                                  actionTitle: "Clear filters", actionId: "guide.clearFilters") {
+                    TvLiveListOptions.shared.clearFilters()
+                    listPrefsTick += 1
+                }
             } else if visible.isEmpty {
                 if category == "search" {
                     NuvioStateMessage(title: guideQuery.isEmpty ? "Search channels" : "No channels match “\(guideQuery)”",
@@ -1069,6 +1139,14 @@ private struct LiveGuideView: View {
                                         }
                                         if TvLiveGuide.shared.canMovePinned(shown: visible, channel: channel, delta: 1) {
                                             Button("Move down") { TvLiveGuide.shared.movePinned(shown: visible, channel: channel, delta: 1) }
+                                        }
+                                    } else if category == "all" || categories.contains(where: { $0.0 == category }) {
+                                        // F32: with the Custom sort, any channel moves within its category (synced positions).
+                                        if TvLiveListOptions.shared.canMoveCustom(lineup: channels, channel: channel, delta: -1) {
+                                            Button("Move up") { TvLiveListOptions.shared.moveCustom(lineup: channels, channel: channel, delta: -1) }
+                                        }
+                                        if TvLiveListOptions.shared.canMoveCustom(lineup: channels, channel: channel, delta: 1) {
+                                            Button("Move down") { TvLiveListOptions.shared.moveCustom(lineup: channels, channel: channel, delta: 1) }
                                         }
                                     }
                                     // NuvioTV MENU on a channel: hide it (personalization overlay, synced).
