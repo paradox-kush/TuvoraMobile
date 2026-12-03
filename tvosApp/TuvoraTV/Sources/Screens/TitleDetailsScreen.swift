@@ -552,27 +552,28 @@ struct StreamPickerScreen: View {
                                   retry: managed.canRetry ? { retryManaged() } : nil)
             } else {
                 // F38: the add-ons answered with no links (named below); often temporary, so Retry asks again.
+                let offersRetry = streams.map { TvTitle.shared.emptyListOffersRetry(state: $0) } ?? false
                 VStack(spacing: dp(16)) {
                     NuvioStateMessage(title: "No sources found", message: StoreCopy.noSourcesMessage,
-                                      retry: streams.map { TvTitle.shared.emptyListOffersRetry(state: $0) } == true ? { reloadStreams() } : nil)
+                                      retry: offersRetry ? { reloadStreams() } : nil)
                     noLinkNote
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: dp(8)) {
-            if !(streams?.isAnyLoading ?? true) { noLinkNote }
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: dp(12)) {
-                    ForEach(groups, id: \.addonId) { group in
-                        ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
-                            StreamCard(stream: stream) { open(stream) }
+                if !(streams?.isAnyLoading ?? true) { noLinkNote }
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: dp(12)) {
+                        ForEach(groups, id: \.addonId) { group in
+                            ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
+                                StreamCard(stream: stream) { open(stream) }
+                            }
                         }
                     }
+                    .padding(.vertical, dp(8))
                 }
-                .padding(.vertical, dp(8))
-            }
-            .scrollClipDisabled()
-            .focusSection()
+                .scrollClipDisabled()
+                .focusSection()
             }
         }
     }
