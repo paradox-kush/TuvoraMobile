@@ -116,4 +116,16 @@ class PanelFallbackCallFactoryTest {
         })
         assertEquals(true, strictResult.get(20, java.util.concurrent.TimeUnit.SECONDS).contains("SSL"), "strict enqueue fails with an SSL error")
     }
+
+    @Test
+    fun `an event listener added to the call also sees the permissive retry`() {
+        port = startSelfSigned()
+        val ends = java.util.concurrent.atomic.AtomicInteger()
+        val call = factory { PlaybackTlsClass.PermissivePanel }.newCall(Request.Builder().url("https://127.0.0.1:$port/x").build())
+        call.addEventListener(object : okhttp3.EventListener() {
+            override fun callEnd(call: okhttp3.Call) { ends.incrementAndGet() }
+        })
+        assertEquals("stream", call.execute().use { it.body.string() }, "panel fallback served it")
+        assertEquals(1, ends.get(), "the retried (permissive) call reported its end to the listener")
+    }
 }
