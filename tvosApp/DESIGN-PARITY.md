@@ -19,6 +19,12 @@ Read this before building or changing any screen in `tvosApp/`.
 
 ## 2. tvOS behaviour (Apple HIG, verified 2026-09-28)
 - Safe area: 80 pt sides, 60 pt top/bottom. Text never below 23 pt (`NuvioType.inter` clamps).
+- DR-30 (2026-12-04): the shell and covers keep the **system** safe area; only backdrops, artwork and dims
+  call `.ignoresSafeArea()`. A margin drawn from the screen edge goes through `NuvioSafeArea`
+  (`top/bottom/leading/trailing(own)` inside the safe area, `margin(own, edge)` / `nuvioSafeMargins` in a full-bleed
+  composition), so edges land at max(own, safe), never own + safe. Never hard-code 60 or 80.
+- DR-30 Bold Text: `NuvioType` roles are `NuvioTextStyle` values drawn through `.font(_:)`, which reads
+  `legibilityWeight` and steps the weight up one (regular→medium … heavy→black). Never build `Font.custom("Inter")` inline.
 - Focus: every focusable shows NuvioTV's focus treatment (ring/fill per component) — focus must be
   unmistakable. Artwork cards also get `.hoverEffect(.highlight)`; shelves use `.scrollClipDisabled()`
   and `.focusSection()`. Every focusable calls `.reportsFocus(focused)` (the shell uses it to detect the

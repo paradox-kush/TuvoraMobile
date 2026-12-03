@@ -478,6 +478,6 @@ struct ProfileToast: View {
             .padding(.horizontal, dp(24)).padding(.vertical, dp(14))
             .background(Capsule().fill(Color.black.opacity(0.78)))
             .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: dp(1)))
-            .padding(.bottom, dp(34))
+            .padding(.bottom, NuvioSafeArea.bottom(dp(34)))   // inside the system safe area (DR-30)
     }
 }

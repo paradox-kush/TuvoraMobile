@@ -530,10 +530,18 @@ struct ServerLibraryView: View {
     @Environment(\.nuvio) private var colors
     let open: (MetaPreview) -> Void
     @State private var shelves: [TvServerShelf]?
+    /// The shelves read failed: said with Retry, never "No libraries selected".
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: dp(18)) {
-            if let shelves {
+            if failed {
+                NuvioStateMessage(title: MS("library_servers_failed_title", "Couldn't load your media servers"),
+                                  message: "Check the connection and try again.",
+                                  retry: { failed = false; shelves = nil; attempt += 1 }, retryTakesFocus: true)
+                    .frame(height: dp(240))
+            } else if let shelves {
                 if shelves.isEmpty {
                     NuvioEmptyState(icon: "md_bookmark_border",
                                     title: MS("library_servers_empty_title", "No libraries selected"),
@@ -563,6 +571,8 @@ struct ServerLibraryView: View {
                 ProgressView().frame(maxWidth: .infinity).padding(dp(24))
             }
         }
-        .task { shelves = (try? await TvServerLibrary.shared.shelves()) ?? [] }
+        .task(id: attempt) {
+            do { shelves = try await TvServerLibrary.shared.shelves() } catch { failed = true }
+        }
     }
 }

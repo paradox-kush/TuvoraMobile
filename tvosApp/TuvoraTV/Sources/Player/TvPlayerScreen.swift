@@ -700,7 +700,10 @@ private struct PlayerChrome: View {
                     Spacer()
                     ZStack(alignment: .bottom) {
                         LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: dp(200))
-                        controls.padding(.horizontal, dp(32)).padding(.bottom, dp(24))
+                        // The chrome is laid out from the screen edge (ignoresSafeArea below, for the scrims);
+                        // the controls keep Apple's safe area (DR-30).
+                        controls.padding(.horizontal, NuvioSafeArea.margin(dp(32), .leading))
+                            .padding(.bottom, NuvioSafeArea.margin(dp(24), .bottom))
                     }
                 }
                 .ignoresSafeArea()
@@ -1094,7 +1097,9 @@ private struct TrackPanel: View {
                 }
                 .focusSection()
             }
-            .padding(dp(24))
+            // Flush with the screen edge (ignoresSafeArea below); the contents keep Apple's safe area (DR-30).
+            .padding(EdgeInsets(top: NuvioSafeArea.margin(dp(24), .top), leading: dp(24),
+                                bottom: NuvioSafeArea.margin(dp(24), .bottom), trailing: NuvioSafeArea.margin(dp(24), .trailing)))
             .frame(width: dp(520))
             .frame(maxHeight: .infinity)
             .navigationGlass(in: UnevenRoundedRectangle(topLeadingRadius: dp(16), bottomLeadingRadius: dp(16)))
@@ -1257,7 +1262,9 @@ private struct ContentPanel: View {
                 }
                 .focusSection()
             }
-            .padding(dp(24))
+            // Flush with the screen edge (ignoresSafeArea below); the contents keep Apple's safe area (DR-30).
+            .padding(EdgeInsets(top: NuvioSafeArea.margin(dp(24), .top), leading: dp(24),
+                                bottom: NuvioSafeArea.margin(dp(24), .bottom), trailing: NuvioSafeArea.margin(dp(24), .trailing)))
             .frame(width: dp(520))
             .frame(maxHeight: .infinity)
             .navigationGlass(in: UnevenRoundedRectangle(topLeadingRadius: dp(16), bottomLeadingRadius: dp(16)))

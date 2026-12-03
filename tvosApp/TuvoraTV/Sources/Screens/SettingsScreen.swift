@@ -102,12 +102,13 @@ struct SettingsScreen: View {
                             }
                             SettingsDialogView(entry: entry, model: model, dialogs: dialogs)
                         }
-                        .padding(.vertical, fullScreen ? -60 : 0)
+                        // A full-screen page used to cancel the 60 pt padding to reach the screen edge; it now
+                        // stays in the system safe area like everything else (DR-30).
                         .opacity(top || fullScreen ? 1 : 0)
                         .disabled(!top)
                     }
                 }
-                .padding(.vertical, 60)
+                .padding(.vertical, NuvioSafeArea.top(60))   // DR-30: the safe area now supplies the 60 pt
                 .focusSection()
                 .focusScope(dialogScope)
                 .onExitCommand { dialogs.pop() }
@@ -189,7 +190,9 @@ struct SettingsScreen: View {
         .padding(dp(20))
         .background(RoundedRectangle(cornerRadius: dp(28), style: .continuous).fill(colors.backgroundElevated))
         .overlay(RoundedRectangle(cornerRadius: dp(28), style: .continuous).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-        .padding(.top, 60).padding(.bottom, 60).padding(.leading, dp(16)).padding(.trailing, 80)
+        // Was 60/60/80 measured from the screen edge; the shell now gives the system safe area (DR-30).
+        .padding(.top, NuvioSafeArea.top(60)).padding(.bottom, NuvioSafeArea.bottom(60))
+        .padding(.leading, dp(16)).padding(.trailing, NuvioSafeArea.trailing(80))
         .onChange(of: railFocus) { _, focused in
             guard let focused else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
@@ -1006,8 +1009,9 @@ struct IptvSettingsDetail: View {
         .task(id: model.xtream?.accounts.map(\.id)) { TvPlaylistRows.shared.refresh() }
         // Re-read when the region picker closes (the dialog stack changes).
         .task(id: dialogs.stack.count) {
-            let regions = (try? await TvIptvPersonalize.shared.regions()) ?? []
-            let selected = (try? await TvIptvPersonalize.shared.selectedRegions()) ?? []
+            // A failed read keeps the last summary ("—" at first): never "no regions" for a read that didn't answer.
+            guard let regions = try? await TvIptvPersonalize.shared.regions(),
+                  let selected = try? await TvIptvPersonalize.shared.selectedRegions() else { return }
             regionSummary = TvIptvSettingsPolicy.shared.regionSummary(selected: selected, available: regions)
         }
     }
@@ -1018,11 +1022,18 @@ private struct HiddenItemsDialog: View {
     let account: XtreamAccount
     @ObservedObject var dialogs: SettingsDialogs
     @State private var items: [TvHiddenItem]?
+    /// The read failed: said with Retry, never shown as "nothing hidden".
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         NuvioDialog(title: "Hidden in \(TvIptvSettingsPolicy.shared.playlistName(name: account.name))",
-                    subtitle: TvIptvSettingsPolicy.shared.hiddenSubtitle(loading: items == nil, count: Int32(items?.count ?? 0)),
+                    subtitle: failed ? nil : TvIptvSettingsPolicy.shared.hiddenSubtitle(loading: items == nil, count: Int32(items?.count ?? 0)),
                     width: dp(520)) {
+            if failed {
+                SettingsLoadFailure(message: "Couldn't load the hidden items. Check the connection and try again.",
+                                    retry: { failed = false; items = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else {
             ForEach(items ?? [], id: \.id) { item in
                 SettingsActionRow(title: item.name, subtitle: item.kindLabel, value: "Unhide", showChevron: false) {
                     TvIptvPersonalize.shared.unhide(id: item.id)
@@ -1031,9 +1042,10 @@ private struct HiddenItemsDialog: View {
                 }
             }
             SettingsDialogButton(title: "Done", fullWidth: true, initialFocus: (items ?? []).isEmpty) { dialogs.pop() }
+            }
         }
-        .task {
-            items = (try? await TvIptvPersonalize.shared.hiddenItems(accountId: account.id)) ?? []
+        .task(id: attempt) {
+            do { items = try await TvIptvPersonalize.shared.hiddenItems(accountId: account.id) } catch { failed = true; return }
             smokeLog("SMOKE settings hidden count=%d", items?.count ?? -1)
             // `-smokeUnhide <name>` (with `-smokeSettingsDialog hiddenItems`) reverts one verification hide,
             // by exact name — never anything else the account has hidden.
@@ -1056,11 +1068,16 @@ private struct GuideRegionsDialog: View {
     @ObservedObject var dialogs: SettingsDialogs
     @State private var regions: [TvEpgRegion]?
     @State private var selected: Set<String> = []
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         NuvioDialog(title: "Guide regions",
-                    subtitle: TvIptvSettingsPolicy.shared.regionDialogSubtitle(selectedCount: Int32(selected.count), total: Int32(regions?.count ?? 0))) {
-            if let regions, regions.isEmpty {
+                    subtitle: failed ? nil : TvIptvSettingsPolicy.shared.regionDialogSubtitle(selectedCount: Int32(selected.count), total: Int32(regions?.count ?? 0))) {
+            if failed {
+                SettingsLoadFailure(message: "Couldn't load the guide regions. Check the connection and try again.",
+                                    retry: { failed = false; regions = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else if let regions, regions.isEmpty {
                 SettingsHelperText(text: "Available after the first guide sync.")
                 SettingsDialogButton(title: "Done", primary: true, fullWidth: true, initialFocus: true) { dialogs.pop() }
             } else if let regions {
@@ -1085,9 +1102,12 @@ private struct GuideRegionsDialog: View {
                 ProgressView()
             }
         }
-        .task {
-            regions = (try? await TvIptvPersonalize.shared.regions()) ?? []
-            selected = (try? await TvIptvPersonalize.shared.selectedRegions()) ?? []
+        .task(id: attempt) {
+            // A failed read is said with Retry: "Available after the first guide sync" is only true of an empty answer.
+            do {
+                regions = try await TvIptvPersonalize.shared.regions()
+                selected = try await TvIptvPersonalize.shared.selectedRegions()
+            } catch { failed = true }
         }
     }
 }
@@ -1925,7 +1945,10 @@ private struct ContentTypesDialog: View {
         .task {
             for pair in TvIptvContentPolicy.shared.contentTypes {
                 let type = pair.first as String? ?? ""
-                totals[type] = ((try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type)) ?? []).count
+                // A failed read leaves the total unknown (nil), never 0 categories.
+                if let categories = try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type) {
+                    totals[type] = categories.count
+                }
             }
         }
     }
@@ -1993,6 +2016,8 @@ private struct CategoryChecklistDialog: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var dialogs: SettingsDialogs
     @State private var categories: [TvCategoryItem]?
+    @State private var failed = false
+    @State private var attempt = 0
 
     private var account: XtreamAccount? { model.xtream?.accounts.first { $0.id == accountId } }
     private var label: String {
@@ -2001,8 +2026,12 @@ private struct CategoryChecklistDialog: View {
 
     var body: some View {
         let selection = account?.categorySelections.forType(type: type)
-        NuvioDialog(title: String(format: L("%@ categories"), L(label)), subtitle: subtitle(selection)) {
-            if let categories {
+        NuvioDialog(title: String(format: L("%@ categories"), L(label)), subtitle: failed ? nil : subtitle(selection)) {
+            if failed {
+                // Not "0/0 selected" with Select All live under it: the provider's list didn't arrive.
+                SettingsLoadFailure(message: "Couldn't load this playlist's categories. Check the connection and try again.",
+                                    retry: { failed = false; categories = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else if let categories {
                 HStack(spacing: dp(8)) {
                     SettingsDialogButton(title: "Select All", primary: true, initialFocus: true) {
                         TvIptvContentSettings.shared.setSelection(accountId: accountId, type: type, selection: nil)
@@ -2024,7 +2053,9 @@ private struct CategoryChecklistDialog: View {
                 ProgressView()
             }
         }
-        .task { categories = (try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type)) ?? [] }
+        .task(id: attempt) {
+            do { categories = try await TvIptvContentSettings.shared.categories(accountId: accountId, type: type) } catch { failed = true }
+        }
     }
 
     private func subtitle(_ selection: [String]?) -> String {

@@ -148,7 +148,7 @@ struct CalendarScreen: View {
                 }
                 if settingsOpen { settings(screen).focusSection() }
             }
-            .padding(.vertical, dp(24))
+            .padding(.top, NuvioSafeArea.top(dp(24))).padding(.bottom, NuvioSafeArea.bottom(dp(24)))
         }
         .scrollClipDisabled()
     }
