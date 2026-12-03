@@ -325,6 +325,32 @@ object LiveTvData {
         own + foreign
     }
 
+    /**
+     * F1/F2 for a player that knows only the channel's id and name (Apple TV's player session): its own playlist's
+     * other copies, then other playlists' ([channelCopies]). The tuned copy comes first.
+     */
+    suspend fun channelCopiesFor(contentId: String, name: String): List<LiveChannelCopy> = withContext(Dispatchers.Default) {
+        val parsed = XtreamItemRegistry.parseId(contentId)
+        val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == parsed?.accountId }
+        val lineup = account?.let { runCatching { XtreamSearchIndex.liveChannelsFor(it) }.getOrNull() }.orEmpty()
+        val own = lineup.firstOrNull { it.streamId.toString() == parsed?.id }
+        val guideId = own?.epgChannelId
+        val target = com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(contentId, own?.name ?: name, guideId)
+        val alternates = if (account == null) emptyList() else matchingCopies(target, lineup).mapNotNull { ch ->
+            val id = XtreamItemRegistry.liveId(account.id, ch.streamId)
+            if (id == contentId) null else LiveGuideChannel(
+                contentId = id, name = account.displayChannelName(ch.name), logo = ch.logo, streamId = ch.streamId,
+                categoryId = ch.categoryId, guideId = ch.epgChannelId,
+            )
+        }
+        channelCopies(
+            LiveGuideChannel(
+                contentId = contentId, name = name, logo = own?.logo, streamId = own?.streamId ?: 0,
+                categoryId = own?.categoryId, guideId = guideId, alternates = alternates,
+            ),
+        )
+    }
+
     /** The channels in [lineup] that are [target] (DuplicateChannelGrouping.sameChannel), with a cheap pre-filter. */
     internal fun matchingCopies(
         target: com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate,
