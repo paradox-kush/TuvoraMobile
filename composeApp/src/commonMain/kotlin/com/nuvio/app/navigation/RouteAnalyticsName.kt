@@ -28,6 +28,7 @@ fun analyticsNameOf(route: AppRoute): String = when (route) {
     is DownloadShowRoute -> "download_show"
     is CollectionEditorRoute -> "collection_editor"
     is CollectionEditorPageRoute -> "collection_editor_page"
+    is CollectionDetailRoute -> "collection_detail"
     is FolderDetailRoute -> "folder_detail"
     is StreamRoute -> "stream"
     is CatalogRoute -> "catalog"

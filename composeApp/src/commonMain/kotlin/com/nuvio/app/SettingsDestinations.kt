@@ -3,17 +3,22 @@ package com.nuvio.app
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.collection.CollectionEditorPage
 import com.nuvio.app.features.collection.CollectionEditorScreen
 import com.nuvio.app.features.collection.CollectionManagementScreen
+import com.nuvio.app.features.collection.CollectionDetailScreen
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.collection.CollectionRowPolicy
 import com.nuvio.app.features.collection.FolderDetailRepository
 import com.nuvio.app.features.collection.FolderDetailScreen
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.settings.SettingsScreen
 import com.nuvio.app.navigation.AppRoute
+import com.nuvio.app.navigation.CollectionDetailRoute
 import com.nuvio.app.navigation.CollectionEditorPageRoute
 import com.nuvio.app.navigation.CollectionEditorRoute
 import com.nuvio.app.navigation.CollectionsRoute
@@ -162,5 +167,34 @@ internal fun FolderDestination(
         onBack = onBack,
         onCatalogClick = onCatalogClick,
         onPosterClick = rememberOpenMeta(navController),
+    )
+}
+
+@Composable
+internal fun CollectionDestination(
+    route: CollectionDetailRoute,
+    navController: NuvioNavigator,
+) {
+    val onBack = rememberGuardedPopBackStack(navController, route)
+    val collections by CollectionRepository.collections.collectAsState()
+    CollectionDetailScreen(
+        collections = collections,
+        collectionId = route.collectionId,
+        title = route.title,
+        onBack = onBack,
+        onFolderClick = { collectionId, folderId ->
+            val folderTitle = CollectionRowPolicy.findCollection(collections, collectionId)
+                ?.folders
+                ?.firstOrNull { it.id == folderId }
+                ?.title
+                .orEmpty()
+            navController.navigate(
+                FolderDetailRoute(
+                    collectionId = collectionId,
+                    folderId = folderId,
+                    title = folderTitle.ifBlank { route.title },
+                )
+            )
+        },
     )
 }

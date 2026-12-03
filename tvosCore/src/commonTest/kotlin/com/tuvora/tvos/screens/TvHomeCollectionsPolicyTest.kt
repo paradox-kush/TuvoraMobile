@@ -121,4 +121,17 @@ class TvHomeCollectionsPolicyTest {
         assertEquals("📺  Prime", TvHomeCollectionsPolicy.heroTitle(f))
         assertEquals("", TvHomeCollectionsPolicy.heroTitle(f.copy(hideTitle = true)))
     }
+
+    @Test
+    fun `see all tile appears only when the row has more than one folder`() {
+        assertEquals(false, TvHomeCollectionsPolicy.offersSeeAll(collection("a", folders = 0)), "no folders")
+        assertEquals(false, TvHomeCollectionsPolicy.offersSeeAll(collection("a", folders = 1)), "one folder")
+        assertEquals(true, TvHomeCollectionsPolicy.offersSeeAll(collection("a", folders = 2)), "two folders")
+    }
+
+    @Test
+    fun `see all grid lists the row folders in order`() {
+        val c = collection("a", folders = 5)
+        assertEquals(c.folders, TvHomeCollectionsPolicy.seeAllFolders(c), "same folders same order")
+    }
 }
