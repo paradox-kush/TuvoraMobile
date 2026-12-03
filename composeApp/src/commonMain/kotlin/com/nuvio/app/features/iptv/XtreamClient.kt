@@ -167,6 +167,9 @@ object XtreamClient : IptvClient {
             ext = o["container_extension"].asStringOrNull()?.takeIf { it.isNotBlank() },
             poster = o["stream_icon"].asStringOrNull()?.takeIf { it.isNotBlank() },
             categoryId = o["category_id"].asStringOrNull(),
+            // F60: the panel's own "added to this panel" stamp (not the release date).
+            addedAtMs = IptvRecentlyAddedPolicy.parseTimestampMs(o["added"].asStringOrNull()),
+            adult = (o["is_adult"].asIntOrNull() ?: 0) > 0,
         )
     }
 
@@ -204,6 +207,9 @@ object XtreamClient : IptvClient {
             ext = null,
             poster = o["cover"].asStringOrNull()?.takeIf { it.isNotBlank() },
             categoryId = o["category_id"].asStringOrNull(),
+            // F60: series carry no `added`; `last_modified` moves when the series or a new episode lands.
+            addedAtMs = IptvRecentlyAddedPolicy.parseTimestampMs(o["last_modified"].asStringOrNull()),
+            adult = (o["is_adult"].asIntOrNull() ?: 0) > 0,
         )
     }
 

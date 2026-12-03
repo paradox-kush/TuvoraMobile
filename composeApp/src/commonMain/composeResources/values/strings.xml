@@ -2727,6 +2727,8 @@
     <string name="compose_iptv_hub_playlists_title">Playlists</string>
     <string name="compose_iptv_hub_favorites">Favorites</string>
     <string name="compose_iptv_hub_recent">Recent Channels</string>
+    <string name="compose_iptv_hub_recently_added_movies">Recently added</string>
+    <string name="compose_iptv_hub_recently_updated_series">Recently updated</string>
     <string name="compose_iptv_hub_section_live">Live TV</string>
     <string name="compose_livetv_catchup_badge">CATCH-UP</string>
     <string name="compose_livetv_catchup_channel">This channel keeps a replay archive</string>

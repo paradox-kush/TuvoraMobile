@@ -42,7 +42,27 @@ internal data class IndexedItem(
     val hasArchive: Boolean = false,
     /** Arrival index in the panel's bulk list — categories serve in THE PANEL'S order, never sorted. */
     val pos: Int = 0,
+    /**
+     * F60: the provider's own "added" stamp in epoch ms (movies: `added`; series: `last_modified`), or null
+     * when the panel sends none. Never derived by this app — see IptvRecentlyAddedPolicy.
+     */
+    val addedAtMs: Long? = null,
+    /** F60: the panel's `is_adult` flag. Adult titles never reach the Recently-added row. */
+    val adult: Boolean = false,
 )
+
+/** F60: one stamped row for the Recently-added hub row. */
+internal data class AddedRow(val sid: Int, val addedAtMs: Long, val categoryId: String?, val adult: Boolean)
+
+/**
+ * F60: the added/adult pair folded into one Int, checked separately from [itemFp] so that a panel starting to send
+ * (or an app update starting to read) `added` back-fills existing rows with a cheap UPDATE instead of re-indexing
+ * every title's name keys.
+ */
+internal fun addedFp(addedAtMs: Long?, adult: Boolean): Int =
+    31 * (addedAtMs?.hashCode() ?: -1) + if (adult) 1 else 0
+
+private fun IndexedItem.addedFp(): Int = addedFp(addedAtMs, adult)
 
 /** A confirmed (or confirmed-absent when [sid] is null) TMDB->stream mapping. */
 internal data class CachedMapping(val sid: Int?, val matchedName: String?, val updatedAtMs: Long)
@@ -237,7 +257,14 @@ internal object XtreamMatchIndex {
             it.execSQL("DROP TABLE IF EXISTS items"); it.execSQL("DROP TABLE IF EXISTS keys")
             it.execSQL("DROP TABLE IF EXISTS idx_meta"); it.execSQL("DROP TABLE IF EXISTS cats")
         }
-        it.execSQL("CREATE TABLE IF NOT EXISTS items(provider TEXT NOT NULL, kind TEXT NOT NULL, sid INTEGER NOT NULL, name TEXT NOT NULL, year INTEGER, tmdb INTEGER, ext TEXT, poster TEXT, category_id TEXT, epg_id TEXT, tv_archive INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL DEFAULT 0, entity_id TEXT, PRIMARY KEY(provider, kind, sid)) WITHOUT ROWID")
+        it.execSQL("CREATE TABLE IF NOT EXISTS items(provider TEXT NOT NULL, kind TEXT NOT NULL, sid INTEGER NOT NULL, name TEXT NOT NULL, year INTEGER, tmdb INTEGER, ext TEXT, poster TEXT, category_id TEXT, epg_id TEXT, tv_archive INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL DEFAULT 0, entity_id TEXT, added_at INTEGER, adult INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(provider, kind, sid)) WITHOUT ROWID")
+        // v8 (F60): the provider's own added stamp + adult flag. Added in place (no drop): existing rows read
+        // NULL and the next catalog sync back-fills them through the cheap addedFp path, no re-index.
+        if (version < 8) {
+            it.ensureColumn("items", "added_at", "added_at INTEGER")
+            it.ensureColumn("items", "adult", "adult INTEGER NOT NULL DEFAULT 0")
+        }
+        it.execSQL("CREATE INDEX IF NOT EXISTS items_added ON items(provider, kind, added_at)")
         it.execSQL("CREATE INDEX IF NOT EXISTS items_tmdb ON items(provider, kind, tmdb)")
         it.execSQL("CREATE INDEX IF NOT EXISTS items_cat ON items(provider, kind, category_id, pos)")
         it.execSQL("CREATE INDEX IF NOT EXISTS items_entity ON items(provider, kind, entity_id)")
@@ -254,6 +281,7 @@ internal object XtreamMatchIndex {
         // hands the number to another one. Survives rebuilds; purged only with the account.
         it.execSQL("CREATE TABLE IF NOT EXISTS live_sid_history(provider TEXT NOT NULL, sid INTEGER NOT NULL, entity_id TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY(provider, sid)) WITHOUT ROWID")
         if (version < 7) it.execSQL("PRAGMA user_version = 7")
+        if (version < 8) it.execSQL("PRAGMA user_version = 8")
         conn = it
     }
 
@@ -522,17 +550,19 @@ internal object XtreamMatchIndex {
         // PK-ordered. ~1.4MB for a 175k catalog; never materializes the old names in heap.
         var sids = IntArray(4_096)
         var fps = IntArray(4_096)
+        var afps = IntArray(4_096)
         var count = 0
         gate.withLock {
             connection().prepare(
-                "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
+                "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos, added_at, adult FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
             ).use { st ->
                 st.bindText(1, provider); st.bindText(2, kind.slug)
                 while (st.step()) {
                     if (count == sids.size) {
-                        sids = sids.copyOf(count * 2); fps = fps.copyOf(count * 2)
+                        sids = sids.copyOf(count * 2); fps = fps.copyOf(count * 2); afps = afps.copyOf(count * 2)
                     }
                     sids[count] = st.getLong(0).toInt()
+                    afps[count] = addedFp(if (st.isNull(10)) null else st.getLong(10), st.getLong(11) > 0)
                     fps[count] = itemFp(
                         name = st.getText(1),
                         year = if (st.isNull(2)) null else st.getLong(2).toInt(),
@@ -556,6 +586,7 @@ internal object XtreamMatchIndex {
         if (items.isEmpty()) return SyncStats(0, 0, 0, count)
 
         val diff = diffCatalog(sids.copyOf(count), fps.copyOf(count), items)
+        val addedOnly = addedOnlyChanges(sids.copyOf(count), afps.copyOf(count), items, diff)
         // A wholesale reshuffle (provider migration, sid renumbering) is cheaper as a clean rebuild.
         if (diff.upserts.size + diff.goneSids.size > maxOf(500, count / 3)) {
             rebuild(provider, kind, items)
@@ -590,6 +621,7 @@ internal object XtreamMatchIndex {
             }
         }
         insertItems(provider, kind, diff.upserts)
+        writeAddedStamps(provider, kind, addedOnly)
         writeMeta(provider, kind, items.size, addedCount = diff.upserts.size - diff.changedSids.size)
         return SyncStats(
             added = diff.upserts.size - diff.changedSids.size,
@@ -615,17 +647,19 @@ internal object XtreamMatchIndex {
     suspend fun beginSync(provider: String, kind: MatchKind): SyncSession {
         var sids = IntArray(4_096)
         var fps = IntArray(4_096)
+        var afps = IntArray(4_096)
         var count = 0
         gate.withLock {
             connection().prepare(
-                "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
+                "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos, added_at, adult FROM items WHERE provider = ? AND kind = ? ORDER BY sid"
             ).use { st ->
                 st.bindText(1, provider); st.bindText(2, kind.slug)
                 while (st.step()) {
                     if (count == sids.size) {
-                        sids = sids.copyOf(count * 2); fps = fps.copyOf(count * 2)
+                        sids = sids.copyOf(count * 2); fps = fps.copyOf(count * 2); afps = afps.copyOf(count * 2)
                     }
                     sids[count] = st.getLong(0).toInt()
+                    afps[count] = addedFp(if (st.isNull(10)) null else st.getLong(10), st.getLong(11) > 0)
                     fps[count] = itemFp(
                         name = st.getText(1),
                         year = if (st.isNull(2)) null else st.getLong(2).toInt(),
@@ -659,7 +693,7 @@ internal object XtreamMatchIndex {
                 }
             }
         }
-        return SyncSession(provider, kind, sids.copyOf(count), fps.copyOf(count))
+        return SyncSession(provider, kind, sids.copyOf(count), fps.copyOf(count), afps.copyOf(count))
     }
 
     /** One in-flight streaming sync. Not thread-safe: feed it from the single response-reader thread. */
@@ -668,9 +702,12 @@ internal object XtreamMatchIndex {
         private val kind: MatchKind,
         private val existingSids: IntArray,
         private val existingFps: IntArray,
+        private val existingAddedFps: IntArray = IntArray(existingSids.size),
     ) {
         private val seen = BooleanArray(existingSids.size)
         private val pending = ArrayList<IndexedItem>(FLUSH_CHUNK)
+        /** F60: rows whose only change is the added stamp / adult flag — a cheap UPDATE, no re-index. */
+        private val pendingStamps = ArrayList<IndexedItem>()
         private val pendingChanged = ArrayList<Int>()
         private var fetched = 0
         private var added = 0
@@ -697,12 +734,18 @@ internal object XtreamMatchIndex {
                     pending += item
                     pendingChanged += item.sid
                     changed++
+                } else if (existingAddedFps[i] != item.addedFp()) {
+                    pendingStamps += item
                 }
             }
-            if (pending.size >= FLUSH_CHUNK) kotlinx.coroutines.runBlocking { flush() }
+            if (pending.size >= FLUSH_CHUNK || pendingStamps.size >= FLUSH_CHUNK) kotlinx.coroutines.runBlocking { flush() }
         }
 
         private suspend fun flush() {
+            if (pendingStamps.isNotEmpty()) {
+                writeAddedStamps(provider, kind, pendingStamps.toList())
+                pendingStamps.clear()
+            }
             if (pending.isEmpty()) return
             // Renamed rows' old name-keys must go before their new keys land (same order sync()
             // guarantees via its up-front delete).
@@ -819,9 +862,9 @@ internal object XtreamMatchIndex {
                     // catch it either — they run BundledSQLiteDriver, which is modern. The TV twin
                     // carries the same warning ("Framework SQLite on the oldest supported TVs
                     // predates UPSERT, hence two steps"); heed it before trying this again.
-                    c.prepare("UPDATE items SET name=?, year=?, tmdb=?, ext=?, poster=COALESCE(?, poster), category_id=?, epg_id=?, tv_archive=?, pos=?, entity_id=? WHERE provider=? AND kind=? AND sid=?").use { upd ->
+                    c.prepare("UPDATE items SET name=?, year=?, tmdb=?, ext=?, poster=COALESCE(?, poster), category_id=?, epg_id=?, tv_archive=?, pos=?, entity_id=?, added_at=?, adult=? WHERE provider=? AND kind=? AND sid=?").use { upd ->
                         c.prepare("SELECT changes()").use { chg ->
-                            c.prepare("INSERT OR REPLACE INTO items(provider, kind, sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos, entity_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").use { ins ->
+                            c.prepare("INSERT OR REPLACE INTO items(provider, kind, sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive, pos, entity_id, added_at, adult) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").use { ins ->
                                 for (it in chunk) {
                                     // Live rows carry their identity; VOD/series identity is a different problem (TMDB).
                                     val entity = if (kind == MatchKind.LIVE) IptvIdentity.entityId(provider, it.name, it.epgId) else null
@@ -836,7 +879,9 @@ internal object XtreamMatchIndex {
                                     upd.bindLong(8, if (it.hasArchive) 1L else 0L)
                                     upd.bindLong(9, it.pos.toLong())
                                     if (entity != null) upd.bindText(10, entity) else upd.bindNull(10)
-                                    upd.bindText(11, provider); upd.bindText(12, kind.slug); upd.bindLong(13, it.sid.toLong())
+                                    if (it.addedAtMs != null) upd.bindLong(11, it.addedAtMs) else upd.bindNull(11)
+                                    upd.bindLong(12, if (it.adult) 1L else 0L)
+                                    upd.bindText(13, provider); upd.bindText(14, kind.slug); upd.bindLong(15, it.sid.toLong())
                                     upd.step()
                                     chg.reset()
                                     val updated = chg.step() && chg.getLong(0) > 0
@@ -853,6 +898,8 @@ internal object XtreamMatchIndex {
                                         ins.bindLong(11, if (it.hasArchive) 1L else 0L)
                                         ins.bindLong(12, it.pos.toLong())
                                         if (entity != null) ins.bindText(13, entity) else ins.bindNull(13)
+                                        if (it.addedAtMs != null) ins.bindLong(14, it.addedAtMs) else ins.bindNull(14)
+                                        ins.bindLong(15, if (it.adult) 1L else 0L)
                                         ins.step()
                                     }
                                 }
@@ -887,6 +934,96 @@ internal object XtreamMatchIndex {
             // survives a kill mid-build.
             advanceBuildProgress(provider, chunk.size)
         }
+    }
+
+    /**
+     * F60: rows [diffCatalog] left alone (same [itemFp]) whose added stamp or adult flag differ from the stored
+     * ones. [existingSids] ascending, aligned with [existingAddedFps]. First occurrence of a sid decides.
+     */
+    internal fun addedOnlyChanges(existingSids: IntArray, existingAddedFps: IntArray, fetched: List<IndexedItem>, diff: CatalogDiff): List<IndexedItem> {
+        val upserted = HashSet<Int>(diff.upserts.size * 2)
+        diff.upserts.forEach { upserted += it.sid }
+        val seen = HashSet<Int>()
+        val out = ArrayList<IndexedItem>()
+        for (item in fetched) {
+            if (!seen.add(item.sid) || item.sid in upserted) continue
+            val i = existingSids.ascIndexOf(item.sid)
+            if (i >= 0 && existingAddedFps[i] != item.addedFp()) out += item
+        }
+        return out
+    }
+
+    /** F60: writes only the added stamp + adult flag of rows that exist (tier-sized batches, like [insertItems]). */
+    private suspend fun writeAddedStamps(provider: String, kind: MatchKind, rows: List<IndexedItem>) {
+        if (rows.isEmpty()) return
+        val batch = MemoryTierPolicy.indexBatchSize(AppMemory.effectiveTier())
+        for (chunk in rows.chunked(batch)) {
+            yield()
+            gate.withLock {
+                val c = connection()
+                c.execSQL("BEGIN IMMEDIATE")
+                try {
+                    c.prepare("UPDATE items SET added_at = ?, adult = ? WHERE provider = ? AND kind = ? AND sid = ?").use { st ->
+                        for (it in chunk) {
+                            st.reset()
+                            if (it.addedAtMs != null) st.bindLong(1, it.addedAtMs) else st.bindNull(1)
+                            st.bindLong(2, if (it.adult) 1L else 0L)
+                            st.bindText(3, provider); st.bindText(4, kind.slug); st.bindLong(5, it.sid.toLong())
+                            st.step()
+                        }
+                    }
+                    c.execSQL("COMMIT")
+                } catch (t: Throwable) {
+                    c.execSQL("ROLLBACK"); throw t
+                }
+            }
+        }
+    }
+
+    /** F60: how many rows of provider+kind carry a stamp in `[fromMs, toMs]` (an items_added range count). */
+    suspend fun addedCountBetween(provider: String, kind: MatchKind, fromMs: Long, toMs: Long): Int = gate.withLock {
+        connection().prepare("SELECT COUNT(*) FROM items WHERE provider = ? AND kind = ? AND added_at BETWEEN ? AND ?").use { st ->
+            st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, fromMs); st.bindLong(4, toMs)
+            if (st.step()) st.getLong(0).toInt() else 0
+        }
+    }
+
+    /** F60: stamped rows in `[fromMs, toMs]`, newest first, at most [limit]. The policy filters and caps. */
+    suspend fun addedBetween(provider: String, kind: MatchKind, fromMs: Long, toMs: Long, limit: Int): List<AddedRow> = gate.withLock {
+        connection().prepare(
+            "SELECT sid, added_at, category_id, adult FROM items WHERE provider = ? AND kind = ? AND added_at BETWEEN ? AND ? ORDER BY added_at DESC, sid DESC LIMIT ?"
+        ).use { st ->
+            st.bindText(1, provider); st.bindText(2, kind.slug); st.bindLong(3, fromMs); st.bindLong(4, toMs); st.bindLong(5, limit.toLong())
+            val out = ArrayList<AddedRow>()
+            while (st.step()) out.add(
+                AddedRow(
+                    sid = st.getLong(0).toInt(),
+                    addedAtMs = st.getLong(1),
+                    categoryId = if (st.isNull(2)) null else st.getText(2),
+                    adult = st.getLong(3) > 0,
+                )
+            )
+            out
+        }
+    }
+
+    /** F60: full rows for [sids], in the order given (missing sids skipped). */
+    suspend fun itemsBySid(provider: String, kind: MatchKind, sids: List<Int>): List<IndexedItem> {
+        if (sids.isEmpty()) return emptyList()
+        val found = HashMap<Int, IndexedItem>()
+        gate.withLock {
+            for (chunk in sids.chunked(500)) {
+                val ph = chunk.joinToString(",") { "?" }
+                connection().prepare(
+                    "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND sid IN ($ph)"
+                ).use { st ->
+                    st.bindText(1, provider); st.bindText(2, kind.slug)
+                    chunk.forEachIndexed { i, sid -> st.bindLong(i + 3, sid.toLong()) }
+                    readItems(st).forEach { found[it.sid] = it }
+                }
+            }
+        }
+        return sids.mapNotNull { found[it] }
     }
 
     /**

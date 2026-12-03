@@ -112,6 +112,8 @@ import nuvio.composeapp.generated.resources.compose_iptv_hub_no_provider_title
 import nuvio.composeapp.generated.resources.compose_iptv_hub_playlist_fallback
 import nuvio.composeapp.generated.resources.compose_iptv_hub_playlists_title
 import nuvio.composeapp.generated.resources.compose_iptv_hub_recent
+import nuvio.composeapp.generated.resources.compose_iptv_hub_recently_added_movies
+import nuvio.composeapp.generated.resources.compose_iptv_hub_recently_updated_series
 import nuvio.composeapp.generated.resources.compose_iptv_hub_section_live
 import nuvio.composeapp.generated.resources.compose_livetv_pinned_channel
 import nuvio.composeapp.generated.resources.compose_settings_page_iptv_add_playlist
@@ -191,10 +193,17 @@ fun XtreamHubScreen(
         seriesAbsent = account?.id in state.seriesUnavailableIds,
         current = state.section,
     )
+    // F60: the Recently-added row is the app's own row (its titles are already filtered by the selection), titled here.
+    val recentlyAddedTitle = stringResource(
+        if (state.section == XtreamHubSection.SERIES) Res.string.compose_iptv_hub_recently_updated_series else Res.string.compose_iptv_hub_recently_added_movies,
+    )
     val visibleCategories = if (account == null) state.categories else {
         // A custom group (F02) is the viewer's own row, not a provider category, so selections never hide it.
-        state.categories.filter { XtreamHubRepository.isCustomGroupRow(it.id) || account.allowsCategory(state.section.contentKey, it.id, it.name) }
-    }
+        state.categories.filter {
+            XtreamHubRepository.isCustomGroupRow(it.id) || it.id == IptvRecentlyAddedPolicy.ROW_ID ||
+                account.allowsCategory(state.section.contentKey, it.id, it.name)
+        }
+    }.map { if (it.id == IptvRecentlyAddedPolicy.ROW_ID) it.copy(name = recentlyAddedTitle) else it }
     // A category only collapses once it's confirmed empty; unloaded ones stay (as shimmer rows).
     // Filtering ahead of the LazyColumn keeps the listGap arrangement from stacking gaps for
     // collapsed rows.
@@ -305,6 +314,7 @@ fun XtreamHubScreen(
                     onPosterLongClick = longClickFor(openCategory.id),
                     loadFromRepository = !openCategory.id.startsWith(SPECIAL_CATEGORY_PREFIX),
                     onHideGroup = if (account != null && !openCategory.id.startsWith(SPECIAL_CATEGORY_PREFIX) &&
+                        openCategory.id != IptvRecentlyAddedPolicy.ROW_ID &&
                         !XtreamHubRepository.isCustomGroupRow(openCategory.id)
                     ) {
                         {
