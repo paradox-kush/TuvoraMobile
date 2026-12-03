@@ -34,6 +34,8 @@ import com.nuvio.app.features.player.LiveLinkReconnectPolicy
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** A resolved, ready-to-play live source (post DoH/IP-rewrite). */
@@ -120,6 +122,11 @@ data class LiveGuideChannel(
      * to them ([SourceFailoverPolicy]).
      */
     val alternates: List<LiveGuideChannel> = emptyList(),
+    /**
+     * F32: the row's index in the guide's provider baseline — the key the Custom sort falls back to
+     * when the channel has no manual position. Carried so Move up/down can swap real sort keys.
+     */
+    val orderKey: Int = 0,
 )
 
 /** F1/F2: one copy of a channel, from any playlist, as the sources list and the failover walk see it. */
@@ -367,6 +374,35 @@ object LiveTvData {
         }
     }
 
+    /**
+     * F3 "Has guide": the content ids of [contentId]'s playlist whose stored guide has listings that
+     * have not ended yet. Null = the playlist has no stored guide at all (or it could not be read),
+     * so the filter is not offered: an unknown guide must never empty the channel list.
+     */
+    suspend fun guideCoveredContentIds(contentId: String): Set<String>? = withContext(Dispatchers.Default) {
+        val parsed = XtreamItemRegistry.parseId(contentId) ?: return@withContext null
+        if (parsed.kind != XtreamKind.LIVE) return@withContext null
+        val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == parsed.accountId } ?: return@withContext null
+        runCatching {
+            val nowMs = com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs()
+            val partition = com.nuvio.app.features.iptv.epg.XmltvClient.partitionOf(account)
+            val listed = com.nuvio.app.features.iptv.content.IptvContentDb.epgKeysWithListings(partition, nowMs)
+            if (listed.isEmpty()) {
+                null
+            } else {
+                com.nuvio.app.features.iptv.epg.XmltvClient.guideKeysBySid(account)
+                    .filterValues { it in listed }
+                    .keys.mapTo(HashSet()) { XtreamItemRegistry.liveId(account.id, it) }
+            }
+        }.getOrNull()
+    }
+
+    /** F3 "Favourites": the live channels saved to the viewer's library (the same set the long-press toggles). */
+    val favouriteLiveIds: kotlinx.coroutines.flow.Flow<Set<String>>
+        get() = com.nuvio.app.features.library.LibraryRepository.localItems
+            .map { items -> items.filter { it.type == "tv" }.mapTo(HashSet()) { it.id } }
+            .distinctUntilChanged()
+
     private suspend fun guideChannelsOffMain(contentId: String): List<LiveGuideChannel> {
         val parsed = XtreamItemRegistry.parseId(contentId) ?: return emptyList()
         if (parsed.kind != XtreamKind.LIVE) return emptyList()
@@ -396,21 +432,25 @@ object LiveTvData {
         // The channel column is the fully-materialized surface (the whole account, no paging), so the
         // personalization overlay applies in full here: hidden dropped, pinned/reordered, renamed. The
         // current channel's category is surfaced first as the provider baseline the overlay orders on top of.
-        val base = if (currentCategory != null) {
-            mapped.sortedByDescending { it.categoryId == currentCategory }
-        } else {
-            mapped
-        }
-        val overlay = try {
+        val base = (
+            if (currentCategory != null) {
+                mapped.sortedByDescending { it.categoryId == currentCategory }
+            } else {
+                mapped
+            }
+        ).mapIndexed { i, ch -> ch.copy(orderKey = i) }
+        val snapshot = try {
             com.nuvio.app.features.iptv.overlay.IptvOverlayStore
                 .snapshot(com.nuvio.app.features.profiles.ProfileRepository.activeProfileId)
-                .channels
         } catch (e: Throwable) {
             // Overlay store momentarily unavailable (e.g. first cold open) — show the unfiltered guide
             // rather than blanking it; the next recompose re-applies once the store is ready.
             return base
         }
-        if (overlay.isEmpty()) return base
+        val overlay = snapshot.channels
+        // F32: the viewer's channel sort. The default (CUSTOM) with no edits IS provider order.
+        val sort = snapshot.listPrefs.channelSort
+        if (overlay.isEmpty() && sort != com.nuvio.app.features.iptv.overlay.ChannelSortMode.ALPHABETICAL) return base
         // Tag pinned onto the row BEFORE ordering so the marker survives displayedByCategory (it only
         // reorders/filters/renames the row objects). The overlay.isEmpty() fast-path above returns base
         // with pinned=false, which is correct — nothing is pinned when there is no overlay.
@@ -427,6 +467,7 @@ object LiveTvData {
         // overlay to each category so a pin floats only to the top of its OWN category.
         return com.nuvio.app.features.iptv.overlay.IptvChannelOverlayPolicy.displayedByCategory(
             tagged, overlay, categoryOf = { it.categoryId }, withName = { row, newName -> row.copy(name = newName) },
+            sort = sort, nameOf = { it.name },
         )
     }
 
@@ -741,6 +782,40 @@ object LiveTvData {
 }
 
 /** F03 — Move earlier / later for a pinned channel in the phone guide (null when it cannot move that way). */
+/**
+ * F32: Move up/down for an UNPINNED channel while the channel sort is Custom — the swap of the two
+ * neighbours' sort keys inside the channel's category ([ChannelOrderPolicy.customMove]), written as
+ * synced overlay positions. Null where the move is not possible (an edge, a pinned neighbour, another
+ * sort mode), so the menu leaves the row out instead of offering a button that does nothing.
+ */
+internal object LiveGuideCustomMoves {
+    fun move(
+        shown: List<LiveGuideChannel>,
+        overlay: Map<String, com.nuvio.app.features.iptv.overlay.ChannelOverlay>,
+        sort: com.nuvio.app.features.iptv.overlay.ChannelSortMode,
+        channel: LiveGuideChannel,
+        delta: Int,
+    ): (() -> Unit)? {
+        if (sort != com.nuvio.app.features.iptv.overlay.ChannelSortMode.CUSTOM) return null
+        if (channel.entityId.isBlank()) return null
+        val category = shown.filter { it.categoryId == channel.categoryId }
+        val slots = category.map { ch ->
+            val o = overlay[ch.entityId]
+            com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.Slot(
+                entityId = ch.entityId,
+                key = o?.position ?: ch.orderKey,
+                pinned = o?.pinned == true,
+            )
+        }
+        val writes = com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.customMove(slots, channel.entityId, delta)
+        if (writes.isEmpty()) return null
+        val playlistId = XtreamItemRegistry.parseId(channel.contentId)?.accountId
+        return {
+            com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.setChannelPositions(playlistId, writes.toList())
+        }
+    }
+}
+
 internal object LiveGuidePinnedMoves {
     fun move(
         shown: List<LiveGuideChannel>,

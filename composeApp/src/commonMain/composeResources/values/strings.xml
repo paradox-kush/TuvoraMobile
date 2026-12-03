@@ -2744,6 +2744,22 @@
     <string name="compose_livetv_sources_hint">If a source stops working, Tuvora quietly switches to the next one.</string>
     <string name="compose_livetv_sources_playing">Playing</string>
     <string name="compose_livetv_sources_row">%1$s · %2$s</string>
+    <!-- F32 + F3: Live TV sort & filter -->
+    <string name="livetv_list_sort_button">Sort: %1$s</string>
+    <string name="livetv_list_sort_playlist">Playlist order</string>
+    <string name="livetv_list_sort_az">A–Z</string>
+    <string name="livetv_list_sort_custom">Custom</string>
+    <string name="livetv_list_options_title">Sort &amp; filter</string>
+    <string name="livetv_list_sort_channels">Sort channels</string>
+    <string name="livetv_list_sort_categories">Sort categories</string>
+    <string name="livetv_list_show_only">Show only</string>
+    <string name="livetv_list_filter_favourites">Favourites</string>
+    <string name="livetv_list_filter_has_guide">Has guide</string>
+    <string name="livetv_list_filter_catch_up">Catch-up</string>
+    <string name="livetv_list_filter_remove">Remove filter: %1$s</string>
+    <string name="livetv_list_filtered_empty">No channels match these filters</string>
+    <string name="livetv_list_clear_filters">Clear filters</string>
+    <string name="livetv_list_custom_hint">Long-press a channel and pick Move up or Move down to build your own order.</string>
     <string name="compose_livetv_search_channels_and_shows">Search channels and shows</string>
     <string name="compose_livetv_search_tab_channels">Channels (%1$d)</string>
     <string name="compose_livetv_search_tab_shows">Shows in the guide</string>

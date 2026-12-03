@@ -847,6 +847,19 @@ internal object IptvContentDb {
         }
     }
 
+    /**
+     * F3 "Has guide": the stored guide keys that still have a programme ending after [nowMs], in one
+     * read over the `epg_prune (playlist_id, end_ms)` index. Empty = no stored guide for this partition.
+     */
+    suspend fun epgKeysWithListings(playlistId: String, nowMs: Long): Set<String> = gate.withLock {
+        connection().prepare("SELECT DISTINCT channel_id FROM epg_programmes WHERE playlist_id = ? AND end_ms > ?").use { st ->
+            st.bindText(1, playlistId); st.bindLong(2, nowMs)
+            val out = HashSet<String>()
+            while (st.step()) out.add(st.getText(0))
+            out
+        }
+    }
+
     /** Every lineup channel's stored guide key for one playlist (sid → key), in one read. */
     suspend fun epgChannelMap(playlistId: String): Map<Int, String> = gate.withLock {
         connection().prepare("SELECT sid, guide_key FROM epg_channel_map WHERE playlist_id = ?").use { st ->
