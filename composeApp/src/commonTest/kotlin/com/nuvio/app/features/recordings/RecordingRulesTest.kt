@@ -104,11 +104,13 @@ class RecordingRulesTest {
     @Test
     fun `with no rules a guide change reads nothing`() = runTest {
         val rig = RulesRig()
-        rig.runner.start(backgroundScope)
+        // On the test's own scope, not backgroundScope: advanceUntilIdle() only drives foreground work.
+        val listening = rig.runner.start(this)
         advanceUntilIdle()
         rig.guide.generation.value = 1
         advanceUntilIdle()
         assertEquals(0, rig.guide.reads)
+        listening.cancel()
     }
 
     @Test
@@ -117,7 +119,8 @@ class RecordingRulesTest {
         rig.guide.channels["ch1"] = channel("ch1")
         rig.guide.channels["ch2"] = channel("ch2")
         rig.repo.saveRule(keywordRule())
-        rig.runner.start(backgroundScope)
+        // On the test's own scope, not backgroundScope: advanceUntilIdle() only drives foreground work.
+        val listening = rig.runner.start(this)
         advanceUntilIdle()
         assertEquals(1, rig.guide.reads, "the start evaluates once (the current guide)")
         assertTrue(rig.repo.state.value.schedules.isEmpty(), "nothing in the guide yet")
@@ -138,6 +141,7 @@ class RecordingRulesTest {
         rig.guide.generation.value = 2
         advanceUntilIdle()
         assertEquals(2, rig.repo.state.value.schedules.size, "the same guide again adds nothing")
+        listening.cancel()
     }
 
     @Test

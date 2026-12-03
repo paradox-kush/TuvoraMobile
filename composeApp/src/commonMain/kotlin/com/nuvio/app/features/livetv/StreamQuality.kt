@@ -38,7 +38,8 @@ object StreamQualityClassifier {
      */
     fun classify(width: Int?, height: Int?, fps: Float? = null): StreamQuality? {
         val h = height?.takeIf { it in 1..MAX_DIMENSION } ?: return null
-        val w = width?.takeIf { it in 1..MAX_DIMENSION }
+        // No width = height-only read (Apple TV); a width that IS reported but nonsense means the sample is junk.
+        val w = if (width == null) null else width.takeIf { it in 1..MAX_DIMENSION } ?: return null
         // Height alone (Apple TV's lock-free decode-health read carries no width): classed by height, the
         // broadcast convention, so only a letterboxed film can read one class low.
         val landscapeW = if (w == null) 0 else maxOf(w, h)
