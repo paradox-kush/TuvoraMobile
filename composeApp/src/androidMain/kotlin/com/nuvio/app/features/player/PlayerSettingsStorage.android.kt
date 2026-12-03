@@ -62,6 +62,7 @@ actual object PlayerSettingsStorage {
     private const val androidPlaybackEngineKey = "android_playback_engine"
     private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
     private const val streamAutoPlayFallbackOnFailureKey = "stream_auto_play_fallback_on_failure"
+    private const val showIptvSourcesFirstKey = "show_iptv_sources_first"
     private const val streamAutoPlayFallbackMaxSourcesKey = "stream_auto_play_fallback_max_sources"
     private const val streamAutoPlayFallbackStartupTimeoutSecondsKey = "stream_auto_play_fallback_startup_timeout_seconds"
     private const val androidLibmpvVideoOutputKey = "android_libmpv_video_output"
@@ -167,6 +168,7 @@ actual object PlayerSettingsStorage {
         androidPlaybackEngineKey,
         autoSwitchPlaybackEngineOnErrorKey,
         streamAutoPlayFallbackOnFailureKey,
+        showIptvSourcesFirstKey,
         streamAutoPlayFallbackMaxSourcesKey,
         streamAutoPlayFallbackStartupTimeoutSecondsKey,
         androidLibmpvVideoOutputKey,
@@ -823,6 +825,23 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(streamAutoPlayFallbackOnFailureKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadShowIptvSourcesFirst(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(showIptvSourcesFirstKey)
+            if (sharedPreferences.contains(key)) {
+                sharedPreferences.getBoolean(key, false)
+            } else {
+                null
+            }
+        }
+
+    actual fun saveShowIptvSourcesFirst(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(showIptvSourcesFirstKey), enabled)
             ?.apply()
     }
 
@@ -1714,6 +1733,9 @@ actual object PlayerSettingsStorage {
         loadStreamAutoPlayFallbackOnFailure()?.let {
             put(streamAutoPlayFallbackOnFailureKey, encodeSyncBoolean(it))
         }
+        loadShowIptvSourcesFirst()?.let {
+            put(showIptvSourcesFirstKey, encodeSyncBoolean(it))
+        }
         loadStreamAutoPlayFallbackMaxSources()?.let {
             put(streamAutoPlayFallbackMaxSourcesKey, encodeSyncInt(it))
         }
@@ -1820,6 +1842,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncString(androidPlaybackEngineKey)?.let(::saveAndroidPlaybackEngine)
         payload.decodeSyncBoolean(autoSwitchPlaybackEngineOnErrorKey)?.let(::saveAutoSwitchPlaybackEngineOnError)
         payload.decodeSyncBoolean(streamAutoPlayFallbackOnFailureKey)?.let(::saveStreamAutoPlayFallbackOnFailure)
+        payload.decodeSyncBoolean(showIptvSourcesFirstKey)?.let(::saveShowIptvSourcesFirst)
         payload.decodeSyncInt(streamAutoPlayFallbackMaxSourcesKey)?.let(::saveStreamAutoPlayFallbackMaxSources)
         payload.decodeSyncInt(streamAutoPlayFallbackStartupTimeoutSecondsKey)
             ?.let(::saveStreamAutoPlayFallbackStartupTimeoutSeconds)

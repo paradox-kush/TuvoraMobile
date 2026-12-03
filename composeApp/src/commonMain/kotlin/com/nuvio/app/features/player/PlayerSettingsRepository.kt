@@ -84,6 +84,8 @@ data class PlayerSettingsUiState(
     val androidPlaybackEngine: AndroidPlaybackEngine = AndroidPlaybackEngine.Libmpv,
     val autoSwitchPlaybackEngineOnError: Boolean = true,
     val streamAutoPlayFallbackOnFailure: Boolean = false,
+    /** F100: IPTV match sources (Xtream / Stalker) lead the source list and autoplay order. */
+    val showIptvSourcesFirst: Boolean = false,
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     /**
@@ -234,6 +236,7 @@ object PlayerSettingsRepository {
     private var androidPlaybackEngine = AndroidPlaybackEngine.Libmpv
     private var autoSwitchPlaybackEngineOnError = true
     private var streamAutoPlayFallbackOnFailure = false
+    private var showIptvSourcesFirst = false
     private var streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     private var streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
     // gpu, not gpu-next — see the KDoc on the UI-state default: our libplacebo (v7.360.0) leaks
@@ -343,6 +346,7 @@ object PlayerSettingsRepository {
         androidPlaybackEngine = AndroidPlaybackEngine.Libmpv
         autoSwitchPlaybackEngineOnError = true
         streamAutoPlayFallbackOnFailure = false
+        showIptvSourcesFirst = false
         streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
         streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
         androidLibmpvVideoOutput = AndroidLibmpvVideoOutput.Gpu
@@ -496,6 +500,7 @@ object PlayerSettingsRepository {
             ?: AndroidPlaybackEngine.Libmpv
         autoSwitchPlaybackEngineOnError = PlayerSettingsStorage.loadAutoSwitchPlaybackEngineOnError() ?: true
         streamAutoPlayFallbackOnFailure = PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() ?: false
+        showIptvSourcesFirst = PlayerSettingsStorage.loadShowIptvSourcesFirst() ?: false
         streamAutoPlayFallbackMaxSources = PlayerSettingsStorage.loadStreamAutoPlayFallbackMaxSources()
             ?.coerceIn(SOURCE_FALLBACK_MAX_SOURCES_RANGE)
             ?: DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
@@ -886,6 +891,14 @@ object PlayerSettingsRepository {
         streamAutoPlayFallbackOnFailure = enabled
         publish()
         PlayerSettingsStorage.saveStreamAutoPlayFallbackOnFailure(enabled)
+    }
+
+    fun setShowIptvSourcesFirst(enabled: Boolean) {
+        ensureLoaded()
+        if (showIptvSourcesFirst == enabled) return
+        showIptvSourcesFirst = enabled
+        publish()
+        PlayerSettingsStorage.saveShowIptvSourcesFirst(enabled)
     }
 
     fun setStreamAutoPlayFallbackMaxSources(count: Int) {
@@ -1552,6 +1565,7 @@ object PlayerSettingsRepository {
             androidPlaybackEngine = androidPlaybackEngine,
             autoSwitchPlaybackEngineOnError = autoSwitchPlaybackEngineOnError,
             streamAutoPlayFallbackOnFailure = streamAutoPlayFallbackOnFailure,
+            showIptvSourcesFirst = showIptvSourcesFirst,
             streamAutoPlayFallbackMaxSources = streamAutoPlayFallbackMaxSources,
             streamAutoPlayFallbackStartupTimeoutSeconds = streamAutoPlayFallbackStartupTimeoutSeconds,
             androidLibmpvVideoOutput = androidLibmpvVideoOutput,

@@ -10,8 +10,16 @@ object StreamAutoPlaySelector {
         groups: List<AddonStreamGroup>,
         installedOrder: List<String>,
         preferredGroupIds: Set<String> = emptySet(),
+        iptvGroupIds: Set<String> = emptySet(),
+        iptvFirst: Boolean = false,
     ): List<AddonStreamGroup> {
         if (groups.isEmpty()) return groups
+        // F100: IPTV match groups (Xtream / Stalker) lead, in the order they already have; everything
+        // else keeps today's order below them. Off (or no IPTV group present) is today's behaviour.
+        if (iptvFirst && iptvGroupIds.isNotEmpty()) {
+            val (iptv, rest) = groups.partition { it.addonId in iptvGroupIds }
+            return iptv + orderAddonStreams(rest, installedOrder, preferredGroupIds)
+        }
         if (preferredGroupIds.isNotEmpty()) {
             val (preferred, rest) = groups.partition { it.addonId in preferredGroupIds }
             return preferred + orderAddonStreams(rest, installedOrder)

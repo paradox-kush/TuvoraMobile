@@ -41,7 +41,7 @@ object TvStorageTierPolicy {
         "catalog_settings_payload", "meta_screen_settings_payload", "continue_watching_preferences_payload",
         "library_display_settings_payload", "collection_mobile_settings_payload", "card_depth_style_payload",
         "poster_card_style_payload", "trakt_settings_payload", "stream_badge_rules", "debrid_stream_badge_rules",
-        "show_addon_logo", "show_file_size_badges", "stream_background_mode", "stream_badge_placement",
+        "show_addon_logo", "show_iptv_sources_first", "show_file_size_badges", "stream_background_mode", "stream_badge_placement",
         "season_view_mode", "recent_searches_enabled", "comments_enabled", "discover_catalog_key",
         "selected_theme", "amoled_enabled", "custom_theme_colors", "selected_app_language", "nav_bar_style",
         "nav_bar_glow_enabled", "p2p_enabled", "enable_upload", "hide_torrent_stats", "torrent_profile",

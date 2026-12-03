@@ -277,6 +277,8 @@ object StreamsRepository {
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
         val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
+        PlayerSettingsRepository.ensureLoaded()
+        val iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
             PluginRepository.getEnabledScrapersForType(type)
@@ -297,6 +299,7 @@ object StreamsRepository {
         // different route inside XtreamStreamSource: the portal's own search endpoint. M3U content
         // still plays via its own namespaced hybrid lane (registry ids).
         val xtreamSourceGroups = streamProvider.matchSourceGroups(type)
+        val iptvGroupIds = xtreamSourceGroups.mapTo(mutableSetOf()) { it.sourceId }
         log.d { "Xtream match targets: ${xtreamSourceGroups.size} type=$type" }
 
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && xtreamSourceGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
@@ -400,7 +403,7 @@ object StreamsRepository {
                 isLoading = true,
             )
         } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()),
-            installedAddonOrder, preferredGroupIds)
+            installedAddonOrder, preferredGroupIds, iptvGroupIds, iptvFirst)
         addonManifestsPending = waitForManifests
         val isInitiallyLoading = initialGroups.any { it.isLoading } || addonManifestsPending
         _uiState.value = StreamsUiState(
@@ -581,6 +584,8 @@ object StreamsRepository {
                         },
                         installedOrder = installedAddonOrder,
                         preferredGroupIds = preferredGroupIds,
+                        iptvGroupIds = iptvGroupIds,
+                        iptvFirst = iptvFirst,
                     )
                     val anyLoading = updated.any { it.isLoading } || addonManifestsPending
                     current.copy(
@@ -843,6 +848,8 @@ object StreamsRepository {
                                 },
                                 installedOrder = installedAddonOrder,
                                 preferredGroupIds = preferredGroupIds,
+                                iptvGroupIds = iptvGroupIds,
+                                iptvFirst = iptvFirst,
                             )
                             val anyLoading = updated.any { it.isLoading } || addonManifestsPending
                             current.copy(

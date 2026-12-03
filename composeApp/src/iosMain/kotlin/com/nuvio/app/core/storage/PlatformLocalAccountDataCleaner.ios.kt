@@ -44,6 +44,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "subtitle_bottom_offset",
         "stream_reuse_last_link_enabled",
         "stream_reuse_last_link_cache_hours",
+        "show_iptv_sources_first",
         "stream_badge_rules",
         "show_file_size_badges",
         "stream_badge_placement",
