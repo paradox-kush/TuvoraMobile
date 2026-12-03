@@ -1,5 +1,8 @@
 package com.nuvio.app.features.settings
 
+import nuvio.composeapp.generated.resources.compose_livetv_guide_later
+import nuvio.composeapp.generated.resources.compose_livetv_guide_earlier
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -522,18 +523,22 @@ internal fun TimeStepperRow(
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.Medium,
         )
-        IconButton(onClick = { onChange(AlertClock.step(minute, -1)) }) {
-            Icon(Icons.Default.Remove, contentDescription = null, tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Remove,
+            contentDescription = stringResource(Res.string.compose_livetv_guide_earlier),
+            onClick = { onChange(AlertClock.step(minute, -1)) },
+        )
         Text(
             text = AlertClock.hhmm(minute),
             style = MaterialTheme.typography.titleMedium,
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
         )
-        IconButton(onClick = { onChange(AlertClock.step(minute, 1)) }) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(Res.string.compose_livetv_guide_later),
+            onClick = { onChange(AlertClock.step(minute, 1)) },
+        )
     }
 }
 

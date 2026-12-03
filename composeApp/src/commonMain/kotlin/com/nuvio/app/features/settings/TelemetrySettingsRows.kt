@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.NuvioActionLabel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
@@ -7,7 +8,6 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,9 +77,10 @@ internal fun SendReportRows(isTablet: Boolean) {
         isTablet = isTablet,
         trailingContent = if (consent) null else {
             {
-                TextButton(onClick = { SentrySettingsRepository.setEnabled(true) }) {
-                    Text(stringResource(Res.string.report_turn_on))
-                }
+                NuvioActionLabel(
+                    text = stringResource(Res.string.report_turn_on),
+                    onClick = { SentrySettingsRepository.setEnabled(true) },
+                )
             }
         },
         onClick = { if (consent) pickerOpen = !pickerOpen },

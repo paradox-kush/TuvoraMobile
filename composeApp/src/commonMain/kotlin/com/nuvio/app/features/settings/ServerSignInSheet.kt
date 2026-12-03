@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.Box
+import com.nuvio.app.core.ui.NuvioActionLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -382,11 +383,8 @@ internal fun ServerSignInSheet(
                     }
                 }
                 if (canQuickConnect) {
-                    TextButton(
-                        onClick = ::startQuickConnect,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(Res.string.servers_quick_connect), color = tokens.colors.accent)
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        NuvioActionLabel(text = stringResource(Res.string.servers_quick_connect), onClick = ::startQuickConnect)
                     }
                 }
             }
@@ -470,8 +468,8 @@ private fun PlainHttpPrompt(
         ) {
             Text(stringResource(Res.string.servers_plain_http_continue))
         }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(Res.string.action_cancel), color = tokens.colors.textSecondary)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NuvioActionLabel(text = stringResource(Res.string.action_cancel), onClick = onCancel)
         }
     }
 }
@@ -516,8 +514,8 @@ private fun CertificatePrompt(
         ) {
             Text(stringResource(if (prompt.changed) Res.string.servers_cert_trust_new else Res.string.servers_cert_trust))
         }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(Res.string.action_cancel), color = tokens.colors.textSecondary)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NuvioActionLabel(text = stringResource(Res.string.action_cancel), onClick = onCancel)
         }
     }
 }
@@ -577,8 +575,8 @@ private fun QuickConnectPanel(
                 canRetry = state.reason != QuickConnectFailure.DISABLED,
             )
         }
-        TextButton(onClick = onUsePassword) {
-            Text(stringResource(Res.string.servers_quick_connect_back), color = tokens.colors.textSecondary)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NuvioActionLabel(text = stringResource(Res.string.servers_quick_connect_back), onClick = onUsePassword)
         }
     }
 }
