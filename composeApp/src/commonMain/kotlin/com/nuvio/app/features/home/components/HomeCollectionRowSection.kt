@@ -33,6 +33,7 @@ import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.collection.Collection
 import com.nuvio.app.features.collection.CollectionFolder
+import com.nuvio.app.features.collection.CollectionRowPolicy
 import com.nuvio.app.features.home.PosterShape
 
 @Composable
@@ -42,8 +43,9 @@ fun HomeCollectionRowSection(
     sectionPadding: Dp? = null,
     animateGifs: Boolean = true,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
+    onCollectionClick: ((collectionId: String) -> Unit)? = null,
 ) {
-    if (collection.folders.isEmpty()) return
+    if (CollectionRowPolicy.rowFolders(collection).isEmpty()) return
 
     if (sectionPadding != null) {
         HomeCollectionRowSectionContent(
@@ -52,6 +54,7 @@ fun HomeCollectionRowSection(
             sectionPadding = sectionPadding,
             animateGifs = animateGifs,
             onFolderClick = onFolderClick,
+            onCollectionClick = onCollectionClick,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -61,6 +64,7 @@ fun HomeCollectionRowSection(
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 animateGifs = animateGifs,
                 onFolderClick = onFolderClick,
+                onCollectionClick = onCollectionClick,
             )
         }
     }
@@ -73,10 +77,16 @@ private fun HomeCollectionRowSectionContent(
     sectionPadding: Dp,
     animateGifs: Boolean,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)?,
+    onCollectionClick: ((collectionId: String) -> Unit)?,
 ) {
     NuvioShelfSection(
         title = collection.title,
-        entries = collection.folders,
+        entries = CollectionRowPolicy.rowFolders(collection),
+        onViewAllClick = if (CollectionRowPolicy.offersViewAll(collection)) {
+            onCollectionClick?.let { { it(collection.id) } }
+        } else {
+            null
+        },
         modifier = modifier,
         headerHorizontalPadding = sectionPadding,
         rowContentPadding = PaddingValues(horizontal = sectionPadding),
@@ -91,7 +101,7 @@ private fun HomeCollectionRowSectionContent(
 }
 
 @Composable
-private fun CollectionFolderCard(
+internal fun CollectionFolderCard(
     folder: CollectionFolder,
     modifier: Modifier = Modifier,
     animateGifs: Boolean = true,

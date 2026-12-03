@@ -91,6 +91,9 @@ struct CollectionRow: View {
     var onFocus: (CollectionFolder) -> Void = { _ in }
     let onOpen: (FolderTarget) -> Void
     @Environment(\.nuvio) private var colors
+    @State private var seeAllOpen = false
+    /// A folder picked in the See all grid: opened after the grid has dismissed (one cover at a time).
+    @State private var pendingFolder: FolderTarget?
 
     var body: some View {
         let gutter = style == .modern ? NuvioTokens.Layout.gutter : dp(48)
@@ -110,11 +113,23 @@ struct CollectionRow: View {
                             onOpen(FolderTarget(collectionId: collection.id, folderId: folder.id))
                         }
                     }
+                    if TvHomeCollectionsPolicy.shared.offersSeeAll(collection: collection) {
+                        CollectionSeeAllTile(size: size(for: collection.folders[0])) { seeAllOpen = true }
+                    }
                 }
                 .padding(.horizontal, gutter).padding(.vertical, dp(8))
             }
             .scrollClipDisabled()
             .focusSection()
+        }
+        .fullScreenCover(isPresented: $seeAllOpen, onDismiss: {
+            if let target = pendingFolder { pendingFolder = nil; onOpen(target) }
+        }) {
+            CollectionSeeAllScreen(collection: collection) { target in
+                pendingFolder = target
+                seeAllOpen = false
+            }
+            .environment(\.nuvio, colors)
         }
     }
 
@@ -125,6 +140,74 @@ struct CollectionRow: View {
         case .classic:
             let w = dp(NuvioCardSize.posterWidthDp * 1.35)
             return collectionTileSize(folder, portrait: CGSize(width: w, height: w * 1.5), landscape: CGSize(width: w * 16 / 9, height: w))
+        }
+    }
+}
+
+/// Last tile of a collection row: opens the whole collection as a grid. Same size as the row's first tile
+/// so the row keeps its height; focus ring and lift match the folder tiles.
+struct CollectionSeeAllTile: View {
+    let size: CGSize
+    let action: () -> Void
+    @Environment(\.nuvio) private var colors
+    @FocusState private var focused: Bool
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: NuvioTokens.Radius.posterCard, style: .continuous) }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: dp(12)) {
+                Image(systemName: "square.grid.2x2").font(.system(size: dp(48)))
+                Text("See all").font(NuvioType.labelMedium)
+            }
+            .foregroundStyle(focused ? colors.primary : colors.textSecondary)
+            .frame(width: size.width, height: size.height)
+            .background(focused ? colors.focusBackground : colors.backgroundCard)
+            .clipShape(shape)
+            .overlay(shape.stroke(focused ? colors.focusRing : .clear, lineWidth: NuvioTokens.Stroke.focus))
+            .hoverEffect(.highlight)
+            .animation(NuvioTokens.Motion.fast, value: focused)
+        }
+        .buttonStyle(PlainNoChromeButtonStyle())
+        .focused($focused)
+        .reportsFocus(focused)
+        .accessibilityLabel(Text("See all"))
+        .accessibilityIdentifier("collection.seeAll")
+    }
+}
+
+/// Full-screen "See all" for a collection row: its title over a grid of every folder, the same tiles as the
+/// row. Menu/Back closes it; picking a folder hands the target back so the row opens it as it does today.
+struct CollectionSeeAllScreen: View {
+    let collection: TuvoraCore.Collection
+    let onOpen: (FolderTarget) -> Void
+    @Environment(\.nuvio) private var colors
+
+    private let columns = 5
+
+    var body: some View {
+        let folders = TvHomeCollectionsPolicy.shared.seeAllFolders(collection: collection)
+        let width = (CGFloat(1920) - NuvioTokens.Layout.gutter * 2 - NuvioTokens.Layout.itemGap * CGFloat(columns - 1)) / CGFloat(columns)
+        ZStack {
+            colors.background.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: dp(24)) {
+                    Text(verbatim: collection.title).font(NuvioType.headlineMedium).foregroundStyle(colors.textPrimary)
+                        .padding(.top, dp(48))
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: NuvioTokens.Layout.itemGap, alignment: .top), count: columns),
+                              alignment: .leading, spacing: dp(24)) {
+                        ForEach(folders, id: \.id) { folder in
+                            let ratio = CGFloat(TvHomeCollectionsPolicy.shared.aspectRatio(folder: folder))
+                            CollectionFolderCard(collection: collection, folder: folder, size: CGSize(width: width, height: width / ratio)) {
+                                onOpen(FolderTarget(collectionId: collection.id, folderId: folder.id))
+                            }
+                        }
+                    }
+                    .focusSection()
+                }
+                .padding(.horizontal, NuvioTokens.Layout.gutter).padding(.bottom, dp(48))
+            }
+            .scrollClipDisabled()
         }
     }
 }

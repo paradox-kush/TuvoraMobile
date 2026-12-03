@@ -2,6 +2,7 @@ package com.tuvora.tvos.screens
 
 import com.nuvio.app.features.collection.Collection
 import com.nuvio.app.features.collection.CollectionFolder
+import com.nuvio.app.features.collection.CollectionRowPolicy
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.PosterShape
@@ -63,6 +64,13 @@ object TvHomeCollectionsPolicy {
     /** What a folder card shows when it has no cover: its emoji, else the first two letters (NuvioTV FolderCard). */
     fun placeholder(folder: CollectionFolder): String =
         folder.coverEmoji?.trim()?.takeIf { it.isNotEmpty() } ?: folder.title.take(2).uppercase()
+
+    /** The "See all" tile ends the row only when there is more than one folder to see (a single tile is already all of it). */
+    fun offersSeeAll(collection: Collection): Boolean =
+        CollectionRowPolicy.offersViewAll(collection) && CollectionRowPolicy.rowFolders(collection).size > 1
+
+    /** The see-all grid shows exactly the row's folders, in the row's order (shared with phone and desktop). */
+    fun seeAllFolders(collection: Collection): List<CollectionFolder> = CollectionRowPolicy.gridFolders(collection)
 
     /** Width / height of a folder tile (NuvioTV FolderCard: poster 2:3, landscape 16:9, square 1:1). */
     fun aspectRatio(folder: CollectionFolder): Double = when (folder.posterShape) {

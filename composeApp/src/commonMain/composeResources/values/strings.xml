@@ -330,6 +330,7 @@
     <string name="collections_folder_count">%1$d folder(s)</string>
     <string name="collections_folder_empty_items">No items found</string>
     <string name="collections_folder_not_found">Folder not found</string>
+    <string name="collections_detail_empty">This collection has no tabs</string>
     <string name="collections_header">Collections</string>
     <string name="collections_import_header">Import Collections</string>
     <string name="collections_import_json_placeholder">JSON</string>
