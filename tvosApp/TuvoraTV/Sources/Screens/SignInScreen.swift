@@ -26,6 +26,7 @@ struct SignInView: View {
     @State private var state: DeviceLinkAuthState = DeviceLinkAuthStateIdle.shared
     @State private var showTermsQr = false
     @FocusState private var focus: Control?
+    @Environment(\.nuvio) private var colors
 
     enum Control: Hashable { case refresh, continueWithout, terms }
 
@@ -195,10 +196,10 @@ struct SignInView: View {
                 .multilineTextAlignment(.center)
             Button { showTermsQr = true } label: {
                 Text("Terms").font(NuvioType.inter(13, .medium))
-                    .foregroundStyle(focus == .terms ? Color.black : AuthColors.textPrimary)
+                    .foregroundStyle(focus == .terms ? colors.onSecondary : AuthColors.textPrimary)
                     .underline(focus != .terms)
                     .padding(.horizontal, dp(8)).padding(.vertical, dp(2))
-                    .background(Capsule().fill(focus == .terms ? Color.white : .clear))
+                    .background(Capsule().fill(focus == .terms ? colors.secondary : .clear))
             }
             .buttonStyle(PlainNoChromeButtonStyle())
             .focused($focus, equals: .terms)
@@ -238,14 +239,16 @@ private struct AuthButton: View {
     let focused: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    /// Focus follows the theme accent, as on Android TV (AuthQrSignInScreen) and every other tvOS button.
+    @Environment(\.nuvio) private var colors
 
     var body: some View {
         Button(action: action) {
             Text(ui: title).font(NuvioType.labelLarge).lineLimit(1)
-                .foregroundStyle(focused ? Color.black : AuthColors.textPrimary)
+                .foregroundStyle(focused ? colors.onSecondary : AuthColors.textPrimary)
                 .padding(.horizontal, dp(16)).padding(.vertical, dp(10))
                 .background(RoundedRectangle(cornerRadius: dp(16), style: .continuous)
-                    .fill(focused ? Color.white : AuthColors.buttonBackground.opacity(isEnabled ? 1 : 0.45)))
+                    .fill(focused ? colors.secondary : AuthColors.buttonBackground.opacity(isEnabled ? 1 : 0.45)))
                 .overlay(RoundedRectangle(cornerRadius: dp(16), style: .continuous)
                     .stroke(AuthColors.buttonBorder, lineWidth: focused ? 0 : dp(1)))
                 .scaleEffect(focused ? 1.05 : 1)
