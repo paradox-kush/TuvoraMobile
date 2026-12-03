@@ -140,6 +140,7 @@ object XtreamLiveRecents {
 
     private fun parse(stored: String?): List<XtreamLiveRecent> {
         if (stored.isNullOrBlank()) return emptyList()
+        // Legit fallback: unparseable local JSON (an older format) starts the recents list afresh.
         return runCatching { json.decodeFromString<List<XtreamLiveRecent>>(stored) }.getOrDefault(emptyList())
     }
 }

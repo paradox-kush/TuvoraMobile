@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +76,9 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.iptv.BoundedLoad
+import com.nuvio.app.features.iptv.LoadStatus
+import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.livetv.pause.EnginePort
 import com.nuvio.app.features.livetv.pause.LiveLink
 import com.nuvio.app.features.livetv.pause.LivePauseChannel
@@ -148,6 +151,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.compose_iptv_hub_error_message
+import nuvio.composeapp.generated.resources.compose_iptv_hub_error_title
 import nuvio.composeapp.generated.resources.compose_player_speed
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
@@ -326,7 +332,10 @@ fun LiveTvScreen(
     // Recordings: null where this build has none, and every recording affordance below then stays out of the way.
     val recordings = com.nuvio.app.features.recordings.api.LocalRecordings.current
     val recordingController = remember(recordings) {
-        recordings?.let { ProgrammeRecordingController(it, scope, TraktPlatformClock::nowEpochMs) }
+        recordings?.let {
+            // The throwing read: Record series must tell an unreadable guide from one with no airings (DS M1).
+            ProgrammeRecordingController(it, scope, TraktPlatformClock::nowEpochMs, historyProgrammes = LiveTvData::historyProgrammesOrThrow)
+        }
     }
     // The REC badge set is derived ONCE here (channel -> start times); a guide cell does a set lookup, never a state collect.
     val recordedStarts by remember(recordings) {
@@ -338,6 +347,10 @@ fun LiveTvScreen(
     // Series rules pick up airings the stored guide gained (local reads only, once per visit).
     LaunchedEffect(recordingController) { recordingController?.refreshSeriesRules() }
     var channels by remember { mutableStateOf<List<LiveGuideChannel>>(emptyList()) }
+    // The channel column's load (BoundedLoad only, R7). A lineup that cannot be read ends Failed with Retry, never an
+    // empty guide; a re-run that fails keeps the lineup already on screen (LiveGuideColumnPolicy).
+    var guideLoad by remember { mutableStateOf<LoadStatus>(LoadStatus.Idle) }
+    var guideAttempt by remember { mutableIntStateOf(0) }
     // F01: the guide's channel search. It narrows only what the grid lists; zapping keeps the full lineup.
     var guideQuery by remember { mutableStateOf("") }
     // F32 + F3: the viewer's sort modes and quick filters (synced overlay "sort" row). The sort is applied
@@ -867,8 +880,18 @@ fun LiveTvScreen(
     }
 
     // Guide channel column (once, from the launch channel's account).
-    LaunchedEffect(initialContentId, overlaySnapshot) {
-        channels = LiveTvData.guideChannels(initialContentId)
+    LaunchedEffect(initialContentId, overlaySnapshot, guideAttempt) {
+        val playlistId = com.nuvio.app.features.iptv.XtreamItemRegistry.parseId(initialContentId)?.accountId.orEmpty()
+        if (channels.isEmpty()) guideLoad = BoundedLoad.begin(com.nuvio.app.features.iptv.LoadSurface.HUB_CATEGORIES)
+        val outcome = BoundedLoad.run(
+            com.nuvio.app.features.iptv.LoadSurface.HUB_CATEGORIES,
+            // An M3U/Stalker lineup still importing keeps the deadline open while rows arrive.
+            progress = com.nuvio.app.features.iptv.IptvImportProgress.of(playlistId),
+            onProgress = { if (channels.isEmpty()) guideLoad = it },
+            report = mapOf("row" to "livetv_guide_channels"),
+        ) { LiveTvData.guideChannels(initialContentId) }
+        outcome.valueOrNull()?.let { channels = it }
+        guideLoad = outcome.status
     }
 
     // Load programmes for any channel that asks (lazy, cached, de-duped).
@@ -1707,12 +1730,12 @@ fun LiveTvScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
                         ) {
-                            CircularProgressIndicator(color = colors.accent)
+                            NuvioLoadingIndicator(color = colors.accent)
                             reconnectStatus?.let { LiveReconnectStatusLine(it) }
                         }
                     }
                     snapshot.isLoading && !snapshot.isPlaying ->
-                        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.accent) }
+                        Box(Modifier.fillMaxSize(), Alignment.Center) { NuvioLoadingIndicator(color = colors.accent) }
                 }
 
                 if (fullscreen && !isCatchUp) {
@@ -1877,6 +1900,17 @@ fun LiveTvScreen(
                         notificationsBlocked = remindersBlocked,
                         onOpenNotificationSettings = com.nuvio.app.features.notifications.ProgrammeReminders::openNotificationSettings,
                     )
+                } else if (LiveGuideColumnPolicy.show(BoundedLoad.effectiveAt(guideLoad, nowMs), channels.size) == LiveGuideColumnPolicy.Show.FAILED) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(NuvioTokens.Space.s12),
+                        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+                    ) {
+                        Text(stringResource(Res.string.compose_iptv_hub_error_title), color = colors.textPrimary)
+                        Text(stringResource(Res.string.compose_iptv_hub_error_message), color = colors.textSecondary)
+                        Chip(label = stringResource(Res.string.action_retry), selected = false, onClick = { guideAttempt++ })
+                    }
+                } else if (LiveGuideColumnPolicy.show(BoundedLoad.effectiveAt(guideLoad, nowMs), channels.size) == LiveGuideColumnPolicy.Show.LOADING) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { NuvioLoadingIndicator(color = colors.accent) }
                 } else if (
                     com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.emptyBecauseFiltered(channels.size, filteredChannels.size, activeListFilters)
                 ) {
@@ -2013,12 +2047,11 @@ private fun GuideSearchField(query: String, onQueryChange: (String) -> Unit, mod
         modifier = modifier,
         trailingContent = if (query.isEmpty()) null else {
             {
-                androidx.compose.material3.IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(Res.string.compose_search_clear),
-                    )
-                }
+                com.nuvio.app.core.ui.NuvioIconActionButton(
+                    icon = Icons.Filled.Close,
+                    contentDescription = stringResource(Res.string.compose_search_clear),
+                    onClick = { onQueryChange("") },
+                )
             }
         },
     )

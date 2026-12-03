@@ -16,7 +16,7 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * B134: what one playlist can say about a TMDB (show, season, episode), with a failed lookup kept distinct from
- * "not on this playlist". A failed `get_series_info` used to be `getOrNull() ?: emptyList()`, so a 403 or a
+ * "not on this playlist". A failed `get_series_info` used to fall back to an empty list, so a 403 or a
  * garbled body read as "No streams found" (repo-root CLAUDE.md: a failure is never "empty").
  */
 internal sealed interface SeriesSourceOutcome {

@@ -551,6 +551,7 @@ object StalkerClient : IptvClient {
      * Portal-side VOD/series search via get_ordered_list's `search` param (what the MAG UI's own
      * search uses) — Stalker content never enters the TMDB match index (those player_api builds
      * just fail into backoff), so the search screen queries the portal directly. Never throws.
+     * Legit fallback: global search and source matching are best effort; the IPTV hub's search uses [searchMoviesOrThrow].
      */
     suspend fun searchMovies(acc: XtreamAccount, query: String): List<XtreamMovie> =
         runCatching { searchMoviesOrThrow(acc, query) }.getOrDefault(emptyList())
@@ -563,6 +564,7 @@ object StalkerClient : IptvClient {
         items.map { movieOf(acc, it) }.filter { it.streamId > 0 }
     }
 
+    /** Legit fallback, as [searchMovies]; the IPTV hub's search uses [searchSeriesOrThrow]. */
     suspend fun searchSeries(acc: XtreamAccount, query: String): List<XtreamSeriesItem> =
         runCatching { searchSeriesOrThrow(acc, query) }.getOrDefault(emptyList())
 

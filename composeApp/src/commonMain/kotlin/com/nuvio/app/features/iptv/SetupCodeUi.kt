@@ -1,5 +1,8 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioActionLabel
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,14 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -142,9 +143,11 @@ internal fun SetupCodeEntrySection(isTablet: Boolean, onOpenPreview: () -> Unit)
                 label = { Text(stringResource(Res.string.provider_setup_code_label)) },
                 placeholder = { Text(stringResource(Res.string.provider_setup_code_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = {
-                    TextButton(onClick = { clipboard.getText()?.text?.let { setField(SetupCode.extractFromLink(it) ?: it) } }) {
-                        Text(stringResource(Res.string.provider_setup_paste), color = tokens.colors.accent)
-                    }
+                    NuvioActionLabel(
+                        text = stringResource(Res.string.provider_setup_paste),
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12),
+                        onClick = { clipboard.getText()?.text?.let { setField(SetupCode.extractFromLink(it) ?: it) } },
+                    )
                 },
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
@@ -255,7 +258,7 @@ private fun PreviewLoadingCard() {
     val tokens = MaterialTheme.nuvio
     NuvioSurfaceCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12)) {
-            CircularProgressIndicator(modifier = Modifier.size(tokens.icons.lg), strokeWidth = tokens.borders.medium, color = tokens.colors.accent)
+            NuvioLoadingIndicator(modifier = Modifier.size(tokens.icons.lg), color = tokens.colors.accent)
             Text(
                 text = stringResource(Res.string.provider_setup_preview_loading),
                 style = MaterialTheme.typography.bodyLarge,
@@ -282,8 +285,12 @@ private fun PreviewRefusedCard(outcome: SetupCodeOutcome, onRetry: () -> Unit, o
         Spacer(Modifier.height(NuvioTokens.Space.s16))
         if (retryable) {
             NuvioPrimaryButton(text = stringResource(Res.string.action_retry), onClick = onRetry)
-            TextButton(onClick = onOtherCode, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(Res.string.provider_setup_enter_other_code), color = tokens.colors.accent)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                NuvioActionLabel(
+                    text = stringResource(Res.string.provider_setup_enter_other_code),
+                    modifier = Modifier.padding(vertical = NuvioTokens.Space.s12),
+                    onClick = onOtherCode,
+                )
             }
         } else {
             NuvioPrimaryButton(text = stringResource(Res.string.provider_setup_enter_other_code), onClick = onOtherCode)
@@ -410,8 +417,12 @@ private fun PreviewReady(
         enabled = !ui.redeeming && !dead,
         onClick = onConfirm,
     )
-    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth(), enabled = !ui.redeeming) {
-        Text(stringResource(Res.string.provider_setup_cancel), color = tokens.colors.textSecondary)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        NuvioActionLabel(
+            text = stringResource(Res.string.provider_setup_cancel),
+            modifier = Modifier.padding(vertical = NuvioTokens.Space.s12),
+            onClick = if (ui.redeeming) null else onCancel,
+        )
     }
     Spacer(Modifier.height(FLOATING_BAR_CLEARANCE))
 }

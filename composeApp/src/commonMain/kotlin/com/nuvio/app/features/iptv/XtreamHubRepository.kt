@@ -627,6 +627,7 @@ object XtreamHubRepository {
         // API below and kick the build so the NEXT visit is local.
         if (account.sourceType == SOURCE_TYPE_XTREAM) {
             XtreamTmdbResolver.warmUp(listOf(account))
+            // Legit fallback: an unreadable local index falls through to the live API below (its failure ends Failed).
             val stored = runCatching { XtreamMatchIndex.categoriesFor(account.id, section.matchKind) }.getOrDefault(emptyList())
             if (stored.isNotEmpty()) {
                 if (catalogueEpoch(accountId) != epoch) return
@@ -1169,6 +1170,8 @@ object XtreamHubRepository {
                 // with no stored guide (no xmltv.php, ingest not run yet) simply answers empty and
                 // the ladder falls through to the per-channel ask exactly as before. B10: joined by
                 // the ingest's channel map (provider id, then cleaned name), not by the raw id alone.
+                // Legit fallback (store and mirror rungs): an unreadable local rung answers empty and the ladder falls
+                // through to the next one; a tile with no answer just shows no programme line.
                 store = {
                     runCatching {
                         com.nuvio.app.features.iptv.epg.XmltvClient.storedNowNext(account, streamId)

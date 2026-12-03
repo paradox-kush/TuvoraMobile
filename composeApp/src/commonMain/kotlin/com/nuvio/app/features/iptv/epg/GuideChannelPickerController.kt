@@ -57,15 +57,13 @@ internal object GuideChannelPickerController {
         val manual = entity?.let { EpgOverrides.forPlaylist(acc.id)[it] }
         val autoKey = runCatching { IptvContentDb.epgGuideKey(partition, req.streamId) }.getOrNull()
         val q = query.ifBlank { GuidePickerQuery.seed(req.channelName, acc) }
-        val options = runCatching { XmltvClient.guideChannels(acc, q) }.getOrDefault(emptyList())
-        val hasGuide = options.isNotEmpty() ||
-            runCatching { XmltvClient.guideChannels(acc, "", limit = 1).isNotEmpty() }.getOrDefault(false)
+        val read = GuidePickerOptions.read(q) { query, limit -> XmltvClient.guideChannels(acc, query, limit) }
         return State(
             entityId = entity,
             currentGuideId = manual ?: autoKey?.let { STORED_PREFIX.replace(it, "") },
             currentIsManual = manual != null,
-            options = options,
-            hasGuide = hasGuide,
+            options = read.options,
+            hasGuide = read.hasGuide,
         )
     }
 
@@ -76,6 +74,22 @@ internal object GuideChannelPickerController {
     fun pick(req: Request, entityId: String, row: EpgGuideChannelRow?) {
         EpgOverrides.set(req.account, entityId, row?.guideId, row?.name)
         close()
+    }
+}
+
+/**
+ * The picker's guide-channel read. A failed read THROWS: it used to fall back to an empty list, and the picker then said
+ * "No guide is loaded for this playlist", a coverage claim a failed read cannot make. The caller runs it under
+ * [com.nuvio.app.features.iptv.BoundedLoad], so a failure ends as Failed with Retry.
+ */
+internal object GuidePickerOptions {
+    data class Read(val options: List<EpgGuideChannelRow>, val hasGuide: Boolean)
+
+    suspend fun read(query: String, guideChannels: suspend (query: String, limit: Int) -> List<EpgGuideChannelRow>): Read {
+        val options = guideChannels(query, 200)
+        // No match for the query: one probe tells "nothing matches" from "no guide on this device".
+        val hasGuide = options.isNotEmpty() || guideChannels("", 1).isNotEmpty()
+        return Read(options, hasGuide)
     }
 }
 
