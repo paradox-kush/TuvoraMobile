@@ -751,7 +751,8 @@ private struct PlayerChrome: View {
                 PlayerButton(icon: "ic_player_subtitles") { onShowPanel(.subtitles) }
                 PlayerButton(icon: "ic_player_audio_filled") { onShowPanel(.audio) }
                 PlayerButton(icon: "ic_player_aspect_ratio") { onShowPanel(.aspect) }
-                if !state.isLive { PlayerButton(icon: "md_speed") { onShowOverlay(.speed) } }
+                // F58: speed for VOD, catch-up and a paused/rewound channel; never at the live edge (LivePlaybackSpeedPolicy).
+                if state.speedAvailable { PlayerButton(icon: "md_speed") { onShowOverlay(.speed) } }
                 if partyAvailable && session.canWatchTogether {
                     PlayerButton(icon: "md_people") { onShowPanel(.party) }.accessibilityIdentifier("player.party")
                 }
@@ -1561,6 +1562,8 @@ private struct AudioDelayRow: View {
     @Environment(\.nuvio) private var colors
     @State private var delay: Int32 = 0
     @State private var supported = true
+    /** F4a: a live channel (or its replay) keeps its own offset; say so, so the viewer knows it sticks. */
+    @State private var perChannel = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: dp(4)) {
@@ -1575,7 +1578,8 @@ private struct AudioDelayRow: View {
                         .disabled(!TvAudioDelay.shared.canStep(currentMs: delay, up: true))
                 }
             }
-            Text(supported ? TvAudioDelay.shared.rangeLabel() : "Audio delay isn't available with the AVPlayer engine. Choose libmpv in Settings → Playback to use it.")
+            Text(supported ? (perChannel ? "\(TvAudioDelay.shared.rangeLabel()) · Saved for this channel" : TvAudioDelay.shared.rangeLabel())
+                           : "Audio delay isn't available with the AVPlayer engine. Choose libmpv in Settings → Playback to use it.")
                 .font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1585,6 +1589,7 @@ private struct AudioDelayRow: View {
             for await next in session.state {
                 delay = next.audioDelayMs
                 supported = next.audioDelaySupported
+                perChannel = session.audioDelayIsPerChannel
             }
         }
     }

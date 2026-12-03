@@ -121,6 +121,10 @@ import com.nuvio.app.features.player.onLiveSnapshotStopped
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.ChannelAudioDelayStore
+import com.nuvio.app.features.player.LivePlaybackSpeedPolicy
+import com.nuvio.app.features.player.rememberAudioOutputKey
+import com.nuvio.app.features.player.formatPlaybackSpeedLabel
 import com.nuvio.app.features.player.PlayerMediaInfo
 import com.nuvio.app.features.player.StreamInfoOverlay
 import com.nuvio.app.features.player.rememberIsInPictureInPicture
@@ -143,6 +147,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_speed
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
 import nuvio.composeapp.generated.resources.compose_livetv_search_no_match
@@ -1130,6 +1135,47 @@ fun LiveTvScreen(
         LivePauseState.Off -> snapshot.isPlaying
     }
 
+    // F58: speed only behind the live edge — a time-shift or a catch-up replay — and back to 1x on the way
+    // to the edge (Go live, a zap, leaving the replay, or a fast speed catching up). LivePlaybackSpeedPolicy.
+    var liveSpeed by remember { mutableStateOf(LivePlaybackSpeedPolicy.NORMAL) }
+    val speedAllowed = LivePlaybackSpeedPolicy.allowsSpeed(isLive = true, isCatchUp = isCatchUp, isTimeShifted = shiftedPause != null)
+    val speedHeadroomMs: Long? = shiftedPause?.behindLiveMs ?: catchUp?.let { session ->
+        LivePlaybackSpeedPolicy.replayHeadroomMs(
+            streamStartMs = session.streamStartMs,
+            windowEndMs = session.windowEndMs,
+            positionMs = snapshot.positionMs,
+            nowMs = TraktPlatformClock.nowEpochMs(),
+            edgeGuardMs = CatchUpPlayback.LIVE_EDGE_GUARD_MS,
+        )
+    }
+    val effectiveSpeed = LivePlaybackSpeedPolicy.effectiveSpeed(liveSpeed, speedAllowed, speedHeadroomMs)
+    LaunchedEffect(controller, effectiveSpeed) {
+        if (effectiveSpeed != liveSpeed) liveSpeed = effectiveSpeed
+        controller?.setPlaybackSpeed(effectiveSpeed)
+    }
+    val onSpeedClick: (() -> Unit)? = if (speedAllowed) ({ liveSpeed = LivePlaybackSpeedPolicy.next(liveSpeed) }) else null
+
+    // F4a: the channel's own audio offset, re-applied whenever the channel or the engine changes. A replay
+    // shares its channel's offset (ChannelAudioDelayPolicy).
+    val audioDelayChannelId = catchUp?.contentId ?: currentContentId
+    val audioOutputKey = rememberAudioOutputKey(
+        enabled = PlayerSettingsRepository.uiState.collectAsState().value.rememberAudioDelayPerDevice,
+    )
+    var liveAudioDelayMs by remember { mutableStateOf(0) }
+    LaunchedEffect(audioDelayChannelId, audioOutputKey) {
+        liveAudioDelayMs = ChannelAudioDelayStore.initialDelayMs(audioDelayChannelId, audioOutputKey)
+    }
+    LaunchedEffect(controller, liveAudioDelayMs) {
+        controller?.takeIf { it.supportsAudioDelay }?.setAudioDelayMs(liveAudioDelayMs)
+    }
+    val onAudioDelayChanged: (Int) -> Unit = { requested ->
+        liveAudioDelayMs = ChannelAudioDelayStore.change(
+            channelId = audioDelayChannelId,
+            delayMs = requested,
+            engineSupportsDelay = controller?.supportsAudioDelay == true,
+        )
+    }
+
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
@@ -1609,6 +1655,10 @@ fun LiveTvScreen(
                         onSeekInWindow = pause::seekInWindow,
                         onGoLive = pause::goLive,
                         onOpenGame = openGame,
+                        playbackSpeed = effectiveSpeed,
+                        onSpeedClick = onSpeedClick,
+                        audioDelayMs = liveAudioDelayMs,
+                        onAudioDelayChanged = onAudioDelayChanged,
                     )
                 } else if (fullscreen) {
                     FullscreenControls(
@@ -1622,6 +1672,8 @@ fun LiveTvScreen(
                         onPlayPause = onPlayPause,
                         onExitFullscreen = { setFullscreen(false) },
                         onBack = onBack,
+                        playbackSpeed = effectiveSpeed,
+                        onSpeedClick = onSpeedClick,
                     )
                 } else {
                     DockedPlayerOverlay(
@@ -1985,6 +2037,9 @@ private fun FullscreenControls(
     onPlayPause: () -> Unit,
     onExitFullscreen: () -> Unit,
     onBack: () -> Unit,
+    /** F58: a catch-up replay's speed; null hides the control. */
+    playbackSpeed: Float = LivePlaybackSpeedPolicy.NORMAL,
+    onSpeedClick: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))) {
@@ -2022,6 +2077,10 @@ private fun FullscreenControls(
                 .align(Alignment.BottomEnd)
                 .padding(NuvioTokens.Space.s16),
         ) {
+            if (onSpeedClick != null) {
+                LiveSpeedChip(playbackSpeed, onSpeedClick)
+                Spacer(Modifier.width(NuvioTokens.Space.s12))
+            }
             OverlayIconButton(Icons.Filled.FullscreenExit, stringResource(Res.string.compose_livetv_exit_fullscreen), onExitFullscreen)
         }
     }
@@ -2190,6 +2249,28 @@ private fun ErrorPill(danger: Color, onRetry: () -> Unit, message: String? = nul
                 color = Color.White.copy(alpha = 0.8f),
             )
         }
+    }
+}
+
+/** F58: the replay's speed, as the regular player's pill label ("1.25x"); tap cycles LivePlaybackSpeedPolicy.SPEEDS. */
+@Composable
+private fun LiveSpeedChip(speed: Float, onClick: () -> Unit) {
+    val description = stringResource(Res.string.compose_player_speed)
+    Box(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClickLabel = description, onClick = onClick)
+            .padding(horizontal = NuvioTokens.Space.s12),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = formatPlaybackSpeedLabel(speed),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

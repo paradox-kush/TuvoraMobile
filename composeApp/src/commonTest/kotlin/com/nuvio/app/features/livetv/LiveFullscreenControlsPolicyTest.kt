@@ -34,6 +34,14 @@ class LiveFullscreenControlsPolicyTest {
     }
 
     @Test
+    fun `audio shows for a single-track channel when the engine can shift audio`() {
+        val withDelay = LiveFullscreenControlsPolicy.buttons(failed = false, subtitleTracks = 0, audioTracks = 1, channelCount = 3, audioDelay = true)
+        assertTrue(withDelay.audio, "the per-channel audio sync lives in the Audio picker")
+        val noTracksNoDelay = LiveFullscreenControlsPolicy.buttons(failed = false, subtitleTracks = 0, audioTracks = 0, channelCount = 3, audioDelay = false)
+        assertFalse(noTracksNoDelay.audio, "nothing to pick and nothing to shift")
+    }
+
+    @Test
     fun `channel up and down step through the lineup and wrap`() {
         assertEquals("b", LiveFullscreenControlsPolicy.neighbour(channels, "a", +1))
         assertEquals("c", LiveFullscreenControlsPolicy.neighbour(channels, "a", -1), "wraps backwards")

@@ -276,8 +276,16 @@ internal fun PlayerScreenRuntime.cycleResizeMode() {
     controlsVisible = true
 }
 
+/** F58: speed is offered except at the live edge ([LivePlaybackSpeedPolicy]); this player has no live time-shift. */
+internal fun PlayerScreenRuntime.liveSpeedAllowed(): Boolean = LivePlaybackSpeedPolicy.allowsSpeed(
+    isLive = isLivePlayback(),
+    isCatchUp = false,
+    isTimeShifted = false,
+)
+
 internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
     if (partyBlocksControl()) return
+    if (!liveSpeedAllowed()) return
     val speeds = listOf(1f, 1.25f, 1.5f, 2f)
     val current = playbackSnapshot.playbackSpeed
     val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
@@ -291,6 +299,7 @@ internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
 internal fun PlayerScreenRuntime.activateHoldToSpeed() {
     if (!playerSettingsUiState.holdToSpeedEnabled) return
     if (isPartySynced) return
+    if (!liveSpeedAllowed()) return
     val controller = playerController ?: return
     if (speedBoostRestoreSpeed != null) return
 
