@@ -15,6 +15,8 @@ internal expect object PlayerSettingsStorage {
     fun saveAutoSwitchPlaybackEngineOnError(enabled: Boolean)
     fun loadStreamAutoPlayFallbackOnFailure(): Boolean?
     fun saveStreamAutoPlayFallbackOnFailure(enabled: Boolean)
+    fun loadShowIptvSourcesFirst(): Boolean?
+    fun saveShowIptvSourcesFirst(enabled: Boolean)
     fun loadStreamAutoPlayFallbackMaxSources(): Int?
     fun saveStreamAutoPlayFallbackMaxSources(count: Int)
     fun loadStreamAutoPlayFallbackStartupTimeoutSeconds(): Int?

@@ -90,6 +90,14 @@ internal fun PlaybackStreamSettings(
                         onClick = { showReuseCacheDurationDialog = true },
                     )
                 }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_iptv_first),
+                    description = stringResource(Res.string.settings_playback_iptv_first_description),
+                    checked = settings.showIptvSourcesFirst,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setShowIptvSourcesFirst,
+                )
             }
         }
 

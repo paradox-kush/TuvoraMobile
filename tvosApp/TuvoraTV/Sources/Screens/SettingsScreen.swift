@@ -1596,6 +1596,11 @@ private struct PlaybackSettingsDetail: View {
                                   isOn: player?.streamAutoPlayNextEpisodeEnabled ?? true) {
                     PlayerSettingsRepository.shared.setStreamAutoPlayNextEpisodeEnabled(enabled: !(player?.streamAutoPlayNextEpisodeEnabled ?? true))
                 }
+                SettingsToggleRow(title: "Show IPTV sources first",
+                                  subtitle: "IPTV movies and episodes appear above add-on sources, and autoplay tries them first.",
+                                  isOn: player?.showIptvSourcesFirst ?? false) {
+                    PlayerSettingsRepository.shared.setShowIptvSourcesFirst(enabled: !(player?.showIptvSourcesFirst ?? false))
+                }
             }
             SettingsGroupCard(title: "Audio & Video", subtitle: "Audio controls and video compatibility.") {
                 SettingsActionRow(title: "Preferred Audio Language", value: Self.languageLabel(player?.preferredAudioLanguage ?? "device")) {
