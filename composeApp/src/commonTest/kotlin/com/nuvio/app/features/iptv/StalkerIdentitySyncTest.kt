@@ -135,4 +135,52 @@ class StalkerIdentitySyncTest {
         assertEquals("MAG254", acc.stbModel)
         assertNull(acc.hwVersion)
     }
+
+    // --- F76: Device ID mode -------------------------------------------------------------------
+
+    @Test
+    fun `push always carries the device id mode`() {
+        val auto = playlistPushPayload(listOf(stalker)).single().jsonObject
+        assertEquals("auto", auto["device_id_mode"]!!.jsonPrimitive.content)
+        val blank = playlistPushPayload(listOf(stalker.copy(deviceIdMode = "blank"))).single().jsonObject
+        assertEquals("blank", blank["device_id_mode"]!!.jsonPrimitive.content)
+        val xtream = XtreamAccount(id = "x", name = "x", baseUrl = "http://h", username = "u", password = "p")
+        assertFalse("device_id_mode" in playlistPushPayload(listOf(xtream)).single().jsonObject)
+    }
+
+    @Test
+    fun `pull maps the device id mode and a missing key reads as automatic`() {
+        val row = PlaylistRow(sourceType = "stalker", portalUrl = "http://p:8080", macAddress = "00:1A:79:AA:BB:CC")
+        assertEquals("auto", row.toAccount()!!.deviceIdMode)
+        assertEquals("omit", row.copy(deviceIdMode = "omit").toAccount()!!.deviceIdMode)
+        assertEquals("auto", row.copy(deviceIdMode = "bogus").toAccount()!!.deviceIdMode)
+    }
+
+    @Test
+    fun `device id mode round trips merges locks and gates verify`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val blank = stalker.copy(deviceIdMode = "blank")
+        val pulled = json.decodeFromJsonElement(PlaylistRow.serializer(), playlistPushPayload(listOf(blank)).single()).toAccount()!!
+        assertEquals("blank", pulled.deviceIdMode)
+        assertFalse(blank.sameConnectionAs(stalker), "a mode change re-verifies the connection")
+        assertEquals("blank", mergeEditOntoServer(stalker, stalker, blank).deviceIdMode, "this edit's change wins")
+        assertEquals("omit", mergeEditOntoServer(stalker.copy(deviceIdMode = "omit"), stalker, stalker.copy(name = "n")).deviceIdMode,
+            "an untouched mode keeps the server's")
+        assertEquals("auto", ManagedEditPolicy.lockProviderFields(stalker, blank).deviceIdMode, "managed keeps the installed mode")
+    }
+
+    @Test
+    fun `json persisted before F76 loads as automatic and the form defaults to automatic`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = """{"id":"s","name":"n","baseUrl":"http://p","username":"","password":"",
+            "sourceType":"stalker","macAddress":"00:1A:79:AA:BB:CC"}"""
+        assertEquals("auto", json.decodeFromString(XtreamAccount.serializer(), old).deviceIdMode)
+        val input = XtreamFormInput(
+            serverUrl = "http://p:8080", username = "", password = "", name = null, epgUrl = null,
+            dnsProvider = "system", autoRefreshHours = 24, sourceType = SOURCE_TYPE_STALKER,
+            macAddress = "00:1A:79:AA:BB:CC",
+        )
+        assertEquals("auto", stalkerAccountFromForm(input)!!.deviceIdMode)
+        assertEquals("blank", stalkerAccountFromForm(input.copy(deviceIdMode = "blank"))!!.deviceIdMode)
+    }
 }

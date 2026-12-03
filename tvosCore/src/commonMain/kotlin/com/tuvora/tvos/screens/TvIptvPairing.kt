@@ -1,5 +1,6 @@
 package com.tuvora.tvos.screens
 
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
 import com.nuvio.app.features.iptv.SOURCE_TYPE_M3U_URL
 import com.nuvio.app.features.iptv.SOURCE_TYPE_STALKER
 import com.nuvio.app.features.iptv.SOURCE_TYPE_XTREAM
@@ -82,6 +83,8 @@ object TvIptvPairingPolicy {
                     signature = obj.string("signature")?.trim().orEmpty(),
                     stbModel = obj.string("stb_model")?.trim().orEmpty(),
                     hwVersion = obj.string("hw_version")?.trim().orEmpty(),
+                    // F76: absent = Automatic (pairing payloads from older web builds).
+                    deviceIdMode = StalkerDeviceIdMode.fromWire(obj.string("device_id_mode")).wire,
                 )
             }
             else -> null

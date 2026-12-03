@@ -205,6 +205,9 @@ data class XtreamAccount(
     val signature: String? = null,                            // optional signature override
     val stbModel: String? = null,                             // optional STB model (stb_type), e.g. MAG254
     val hwVersion: String? = null,                            // optional hw_version, e.g. 2.6-IB-00
+    // F76 — what get_profile sends as device_id / device_id2: "auto" (today: derived or typed),
+    // "blank" (sent empty) or "omit" (left out). See StalkerDeviceIdPolicy.
+    val deviceIdMode: String = "auto",
     // --- Catch-up (tv_archive replay) options -------------------------------------------------
     /**
      * Ask the panel for `.m3u8` catch-up first instead of `.ts`. Off by default: TS is what
@@ -315,6 +318,7 @@ fun XtreamAccount.sameConnectionAs(other: XtreamAccount): Boolean =
         deviceId == other.deviceId &&
         sendDeviceId == other.sendDeviceId &&
         deviceId2 == other.deviceId2 &&
+        deviceIdMode == other.deviceIdMode &&
         signature == other.signature &&
         stbModel == other.stbModel &&
         hwVersion == other.hwVersion

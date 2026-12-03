@@ -34,6 +34,7 @@ internal object ManagedEditPolicy {
         deviceId = pulled.deviceId,
         sendDeviceId = pulled.sendDeviceId,
         deviceId2 = pulled.deviceId2,
+        deviceIdMode = pulled.deviceIdMode,
         signature = pulled.signature,
         stbModel = pulled.stbModel,
         hwVersion = pulled.hwVersion,

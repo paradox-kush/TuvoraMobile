@@ -1153,6 +1153,8 @@ final class PlaylistFormModel: ObservableObject {
     @Published var signature = ""
     @Published var stbModel = ""
     @Published var hwVersion = ""
+    // F76: "auto" | "blank" | "omit" — what the portal is sent as device_id / device_id2.
+    @Published var deviceIdMode = "auto"
     @Published var epgUrl = ""
     @Published var autoRefreshHours: Int32 = TvPlaylistFormPolicy.shared.DEFAULT_AUTO_REFRESH_HOURS
     /// Step 0.3: backup server rows as typed, priority order (validated by the shared rules on save).
@@ -1167,6 +1169,7 @@ final class PlaylistFormModel: ObservableObject {
         macAddress = f.macAddress; stalkerUsername = f.stalkerUsername; stalkerPassword = f.stalkerPassword
         serialNumber = f.serialNumber; deviceId = f.deviceId; sendDeviceId = f.sendDeviceId
         deviceId2 = f.deviceId2; signature = f.signature; stbModel = f.stbModel; hwVersion = f.hwVersion
+        deviceIdMode = f.deviceIdMode
         epgUrl = f.epgUrl; autoRefreshHours = f.autoRefreshHours; backupUrls = f.backupUrls
     }
 
@@ -1176,7 +1179,7 @@ final class PlaylistFormModel: ObservableObject {
                        portalUrl: portalUrl, macAddress: macAddress, stalkerUsername: stalkerUsername,
                        stalkerPassword: stalkerPassword, serialNumber: serialNumber, deviceId: deviceId,
                        sendDeviceId: sendDeviceId, deviceId2: deviceId2, signature: signature,
-                       stbModel: stbModel, hwVersion: hwVersion, epgUrl: epgUrl, autoRefreshHours: autoRefreshHours,
+                       stbModel: stbModel, hwVersion: hwVersion, deviceIdMode: deviceIdMode, epgUrl: epgUrl, autoRefreshHours: autoRefreshHours,
                        backupUrls: backupUrls)
     }
 }
@@ -1317,12 +1320,27 @@ private struct PlaylistFormDialog: View {
             SettingsTextField(label: "Username (optional)", text: $form.stalkerUsername, onSubmit: submit)
             SettingsTextField(label: "Password (optional)", text: $form.stalkerPassword, secure: true, onSubmit: submit)
             SettingsTextField(label: "Serial Number (optional)", text: $form.serialNumber, onSubmit: submit)
-            SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
-            SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
+            // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
+            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
+            HStack(spacing: dp(8)) {
+                ForEach(TvPlaylistFormPolicy.shared.deviceIdModes, id: \.self) { mode in
+                    SettingsChoiceChip(label: TvPlaylistFormPolicy.shared.deviceIdModeLabel(wire: mode),
+                                       selected: form.deviceIdMode == mode) { form.deviceIdMode = mode }
+                        .accessibilityIdentifier("stalker.deviceIdMode.\(mode)")
+                }
+            }
+            .focusSection()
+            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
+            if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
+                SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
+                SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
+            }
             SettingsTextField(label: "Signature (optional)", text: $form.signature, onSubmit: submit)
             SettingsTextField(label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel, onSubmit: submit)
             SettingsTextField(label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion, onSubmit: submit)
-            SettingsActionRow(title: "Send Device ID", subtitle: "Include device identifier in portal requests",
+            // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
+            // choice above now says what happens to the ids, so the old name would contradict it.
+            SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
                               value: form.sendDeviceId ? "On" : "Off") { form.sendDeviceId.toggle() }
             SettingsHelperText(text: "Enter your portal URL and the MAC registered with the provider. The serial, device IDs and signature are derived from the MAC and Tuvora presents itself as a MAG250 — only fill in the optional fields if your provider (or your old box) gave you specific values. Long values are easier to enter from your phone: use \"Add from phone\".")
         default:

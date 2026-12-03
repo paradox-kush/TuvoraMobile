@@ -369,6 +369,8 @@ object XtreamRepository : IptvCatalog {
                 sendDeviceId = input.sendDeviceId
                     ?: _uiState.value.accounts.firstOrNull { it.id == oldId }?.sendDeviceId
                     ?: true,
+                deviceIdMode = input.deviceIdMode
+                    ?: _uiState.value.accounts.firstOrNull { it.id == oldId }?.deviceIdMode,
             ))
             else -> xtreamAccountFromForm(input)
         }
