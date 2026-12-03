@@ -84,11 +84,11 @@ internal fun ProfileCopySettingsSheet(
                 if (state.copyApiKeys) Res.string.profile_copy_settings_credentials_on
                 else Res.string.profile_copy_settings_credentials_off,
             ),
-            icon = Icons.Rounded.Key,
-            onClick = onToggleApiKeys,
-            trailingContent = {
-                Switch(checked = state.copyApiKeys, onCheckedChange = { onToggleApiKeys() }, enabled = !state.isCopying)
-            },
+            // DS fork fix (DR-29): upstream's sheet row shows the on state itself (selected + check),
+            // instead of a raw Switch; it ignores taps while a copy runs, as the Switch did.
+            icon = if (state.copyApiKeys) Icons.Rounded.CheckCircle else Icons.Rounded.Key,
+            selected = state.copyApiKeys,
+            onClick = { if (!state.isCopying) onToggleApiKeys() },
         )
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(

@@ -1,17 +1,12 @@
 package com.nuvio.app.features.dev
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
@@ -34,9 +28,10 @@ import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.SyncBackendConfig
 import com.nuvio.app.core.network.SyncBackendRepository
 import com.nuvio.app.core.network.hasSameConnectionIdentity
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioStatusModal
-import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -100,52 +95,38 @@ internal fun DebugSyncBackendSwitch(
         }
     }
 
+    // DS fork fix (DR-29): upstream's settings switch row (accent colours) instead of a raw Switch,
+    // and upstream's loading indicator while the backend changes.
     val content: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !isSwitching) { requestBackendSwitch(targetBackend) }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+        if (isSwitching) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(Res.string.settings_account_sync_backend),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textMuted,
-                )
-                Text(
-                    text = selectedBackend.displayName,
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
                     color = tokens.colors.textPrimary,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
+                NuvioLoadingIndicator(size = tokens.icons.md)
             }
-            if (isSwitching) {
-                CircularProgressIndicator(
-                    color = tokens.colors.accent,
-                    strokeWidth = NuvioTokens.Border.medium,
-                )
-            } else {
-                Switch(
-                    checked = nuvioSelected,
-                    onCheckedChange = { checked ->
-                        requestBackendSwitch(if (checked) nuvioBackend else hostedBackend)
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = tokens.colors.onAccent,
-                        checkedTrackColor = tokens.colors.accent,
-                        uncheckedThumbColor = tokens.colors.textMuted,
-                        uncheckedTrackColor = tokens.colors.borderDefault,
-                    ),
-                )
-            }
+        } else {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_account_sync_backend),
+                description = selectedBackend.displayName,
+                checked = nuvioSelected,
+                isTablet = false,
+                horizontalPadding = 16.dp,
+                onRowClick = { requestBackendSwitch(targetBackend) },
+                onCheckedChange = { checked ->
+                    requestBackendSwitch(if (checked) nuvioBackend else hostedBackend)
+                },
+            )
         }
     }
 
