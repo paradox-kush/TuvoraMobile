@@ -2061,7 +2061,7 @@
     <string name="compose_auth_link_code_expired">Ten kod wygasł.</string>
     <string name="compose_auth_link_creating_code">Tworzenie kodu…</string>
     <string name="compose_auth_link_failed">Logowanie przez link nie powiodło się.</string>
-    <string name="compose_auth_link_open">Otwórz nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Otwórz tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">Nie udało się otworzyć linku.</string>
     <string name="compose_auth_link_sign_in">Zaloguj przez Link</string>
     <string name="compose_auth_link_signing_in">Logowanie…</string>

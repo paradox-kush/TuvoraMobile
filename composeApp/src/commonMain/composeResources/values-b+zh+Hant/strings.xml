@@ -357,7 +357,7 @@
     <string name="compose_auth_link_code_expired">此代碼已過期。</string>
     <string name="compose_auth_link_creating_code">正在建立代碼…</string>
     <string name="compose_auth_link_failed">連結登入失敗。</string>
-    <string name="compose_auth_link_open">開啟 nuvio.tv/link</string>
+    <string name="compose_auth_link_open">開啟 tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">無法開啟連結。</string>
     <string name="compose_auth_link_sign_in">使用連結登入</string>
     <string name="compose_auth_link_signing_in">登入中…</string>

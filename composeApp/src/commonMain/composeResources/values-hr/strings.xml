@@ -354,7 +354,7 @@
     <string name="compose_auth_link_code_expired">Ovaj je kôd istekao.</string>
     <string name="compose_auth_link_creating_code">Stvaranje kôda…</string>
     <string name="compose_auth_link_failed">Prijava putem veze nije uspjela.</string>
-    <string name="compose_auth_link_open">Otvorite nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Otvorite tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">Otvaranje veze nije uspjelo.</string>
     <string name="compose_auth_link_sign_in">Prijavite se putem veze</string>
     <string name="compose_auth_link_signing_in">Prijava…</string>
