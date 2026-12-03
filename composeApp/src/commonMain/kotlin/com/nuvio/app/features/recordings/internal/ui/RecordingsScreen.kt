@@ -91,7 +91,7 @@ internal fun RecordingsScreen(
     val scope = rememberCoroutineScope()
     val actionFailedText = stringResource(Res.string.recordings_action_failed)
     val controller = remember(port) {
-        port?.let { RecordingsController(it, scope, TraktPlatformClock::nowEpochMs) { NuvioToastController.show(actionFailedText) } }
+        port?.let { RecordingsController(it, scope, TraktPlatformClock::nowEpochMs, onActionFailed = { NuvioToastController.show(actionFailedText) }) }
     }
     LaunchedEffect(controller) { controller?.load() }
 

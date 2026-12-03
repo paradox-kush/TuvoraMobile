@@ -370,7 +370,7 @@ object LiveTvData {
         return lineup.filter { ch ->
             val guide = grouping.guideKey(ch.epgChannelId)
             val maybe = if (targetGuide != null && guide != null) guide == targetGuide else ch.name.contains(lastWord, ignoreCase = true)
-            maybe && grouping.sameChannel(target, grouping.Candidate("", ch.name, ch.epgChannelId))
+            maybe && grouping.sameChannel(target, com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate("", ch.name, ch.epgChannelId))
         }
     }
 

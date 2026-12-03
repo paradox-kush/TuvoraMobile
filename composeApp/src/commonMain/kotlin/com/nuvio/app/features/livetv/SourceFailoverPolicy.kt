@@ -52,7 +52,7 @@ object SourceFailoverPolicy {
     }
 
     /** Failure reasons that blame the playlist (its server, line or firewall), not the one channel. */
-    fun isPlaylistWide(reason: LiveTvFailureReasonPolicy.Reason): Boolean = when (reason) {
+    internal fun isPlaylistWide(reason: LiveTvFailureReasonPolicy.Reason): Boolean = when (reason) {
         LiveTvFailureReasonPolicy.Reason.TOO_MANY_CONNECTIONS,
         LiveTvFailureReasonPolicy.Reason.PROVIDER_DOWN,
         LiveTvFailureReasonPolicy.Reason.PROVIDER_FIREWALL,

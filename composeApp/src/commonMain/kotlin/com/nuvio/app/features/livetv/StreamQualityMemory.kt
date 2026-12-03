@@ -50,7 +50,7 @@ object StreamQualityCachePolicy {
      * writes only once [REFRESH_AFTER_MS] has passed — every tune re-observes the channel, and a write per
      * zap would be a disk write per channel change for no new information.
      */
-    fun shouldWrite(existing: StoredStreamQuality?, next: StreamQuality, nextSource: StreamQualitySource, nowMs: Long): Boolean {
+    internal fun shouldWrite(existing: StoredStreamQuality?, next: StreamQuality, nextSource: StreamQualitySource, nowMs: Long): Boolean {
         if (existing == null) return true
         if (existing.quality() != next) return true
         if (existing.src != nextSource.name) return true
