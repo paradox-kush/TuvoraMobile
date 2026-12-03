@@ -159,6 +159,7 @@ internal class PendingDeviceClaimStore(
 
     fun list(): List<PendingDeviceClaim> {
         val raw = load()?.takeIf { it.isNotBlank() } ?: return emptyList()
+        // Legit fallback: unparseable local JSON means no pending claims to retry; nothing is drawn from it.
         return runCatching { json.decodeFromString<List<PendingDeviceClaim>>(raw) }.getOrDefault(emptyList())
     }
 

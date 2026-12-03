@@ -18,7 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.TextButton
+import com.nuvio.app.core.ui.NuvioActionLabel
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -286,7 +287,11 @@ private fun MoreRules(
         modifier = Modifier.fillMaxWidth(),
     )
     if (!open) {
-        TextButton(onClick = { open = true }) { Text(stringResource(Res.string.recordings_action_more_rules)) }
+        NuvioActionLabel(
+            text = stringResource(Res.string.recordings_action_more_rules),
+            modifier = Modifier.padding(vertical = NuvioTokens.Space.s8),
+            onClick = { open = true },
+        )
         return
     }
     val time = liveClockLabel(programme.startMs)

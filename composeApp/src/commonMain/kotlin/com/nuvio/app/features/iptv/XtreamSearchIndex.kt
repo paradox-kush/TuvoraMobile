@@ -281,6 +281,8 @@ object XtreamSearchIndex {
             channelJobs.getOrPut(account.id) {
                 bgScope.async {
                     val result = IptvClient.forAccount(account).liveChannels(account)
+                    // Legit fallback: this lineup feeds global search and the Sports matcher, where an unreadable
+                    // playlist just contributes no hits. Screens that draw the lineup use [liveChannelsOrThrow].
                     val channels = result.getOrDefault(emptyList())
                     synchronized(cacheLock) {
                         channelCache[account.id] = channels
@@ -300,6 +302,12 @@ object XtreamSearchIndex {
     /** All live channels of one account from the session cache (fetching on first use) — the
      *  Sports Centre channel matcher's candidate pool. */
     suspend fun liveChannelsFor(account: XtreamAccount): List<XtreamChannel> = ensureChannels(account)
+
+    /**
+     * The lineup for a screen that DRAWS it (the docked guide's channel column, the hidden-items list): an
+     * unreadable lineup throws, so the screen shows Failed with Retry instead of "no channels". Shares the cache.
+     */
+    suspend fun liveChannelsOrThrow(account: XtreamAccount): List<XtreamChannel> = ensureChannelsStrict(account)
 
     fun resetForProfile() {
         synchronized(cacheLock) {
