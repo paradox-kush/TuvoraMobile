@@ -144,7 +144,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_search_clear
-import nuvio.composeapp.generated.resources.compose_livetv_search_channels
+import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
 import nuvio.composeapp.generated.resources.compose_livetv_search_no_match
 import nuvio.composeapp.generated.resources.action_back
 import nuvio.composeapp.generated.resources.compose_iptv_hub_epg_next
@@ -324,6 +324,24 @@ fun LiveTvScreen(
         if (guideQuery.isBlank()) channels
         else com.nuvio.app.features.iptv.IptvChannelSearchPolicy.search(channels, guideQuery) { it.name }
     }
+    // F5 "Shows in the guide": the same box also searches the stored guide for programmes.
+    val showSearch = remember(recordingController) {
+        GuideShowSearchController(scope, { q ->
+            LiveTvData.searchGuideProgrammes(
+                channels, q, TraktPlatformClock.nowEpochMs(),
+                canRecord = recordingController != null, canRemind = true,
+            )
+        })
+    }
+    val showSearchState by showSearch.state.collectAsStateWithLifecycle()
+    LaunchedEffect(guideQuery) { showSearch.onQuery(guideQuery) }
+    LaunchedEffect(channels) { if (channels.isNotEmpty()) showSearch.refresh() }
+    // The tab the viewer picked; null = the default for what matched ([defaultGuideSearchTab]).
+    var pickedSearchTab by remember(guideQuery.isBlank()) { mutableStateOf<GuideSearchTab?>(null) }
+    val reminders by com.nuvio.app.features.notifications.ProgrammeReminders.reminders.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { com.nuvio.app.features.notifications.ProgrammeReminders.ensureLoaded() }
+    val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
+    val remindersBlocked by com.nuvio.app.features.notifications.ProgrammeReminders.notificationsBlocked.collectAsStateWithLifecycle()
     // Personalization overlay: reload the guide when a hide/pin/reorder edit lands (native toggle or synced from the web).
     val overlaySnapshot by com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.uiState.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -893,6 +911,29 @@ fun LiveTvScreen(
         currentTitle = channel.name
         currentLogo = channel.logo
         retryTick = 0   // a fresh channel is a first tune, not a retry — its resolve must not mint
+    }
+
+    /** F5: an airing's button in "Shows in the guide". */
+    fun onShowAction(airing: GuideProgrammeSearchPolicy.Airing, action: GuideProgrammeSearchPolicy.Action) {
+        val channel = channels.firstOrNull { it.contentId == airing.channel.contentId } ?: return
+        val programme = XtreamProgram(
+            title = airing.title, description = "", startMs = airing.startMs, endMs = airing.endMs, nowPlaying = false,
+        )
+        when (action) {
+            GuideProgrammeSearchPolicy.Action.WATCH -> switchTo(channel)
+            GuideProgrammeSearchPolicy.Action.REPLAY -> startCatchUp(channel, programme)
+            // The programme sheet already owns Record / Record series and their confirmations.
+            GuideProgrammeSearchPolicy.Action.RECORD ->
+                sheetTarget = ProgrammeSheetTarget(channel, programme, XtreamCatchUp.ProgrammeAction.NONE)
+            GuideProgrammeSearchPolicy.Action.REMIND -> scope.launch {
+                com.nuvio.app.features.notifications.ProgrammeReminders.toggle(
+                    com.nuvio.app.features.notifications.ProgrammeReminder(
+                        channelContentId = channel.contentId, channelName = channel.name,
+                        title = airing.title, startMs = airing.startMs, endMs = airing.endMs,
+                    ),
+                )
+            }
+        }
     }
 
     // F28 + B123: the live picture (aspect + manual zoom), lane F's model keyed by CHANNEL — each
@@ -1596,7 +1637,28 @@ fun LiveTvScreen(
                     onQueryChange = { guideQuery = it },
                     modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s6),
                 )
-                if (guideQuery.isNotBlank() && shownChannels.isEmpty()) {
+                val searchTab = pickedSearchTab ?: defaultGuideSearchTab(shownChannels.size)
+                if (guideQuery.isNotBlank()) {
+                    GuideSearchTabs(
+                        channelCount = shownChannels.size,
+                        showState = showSearchState,
+                        selected = searchTab,
+                        onSelect = { pickedSearchTab = it },
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s12),
+                    )
+                }
+                if (guideQuery.isNotBlank() && searchTab == GuideSearchTab.SHOWS) {
+                    GuideShowResults(
+                        state = showSearchState,
+                        nowMs = nowMs,
+                        reminderIds = reminderIds,
+                        onAction = { airing, action -> onShowAction(airing, action) },
+                        onRetry = showSearch::retry,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        notificationsBlocked = remindersBlocked,
+                        onOpenNotificationSettings = com.nuvio.app.features.notifications.ProgrammeReminders::openNotificationSettings,
+                    )
+                } else if (guideQuery.isNotBlank() && shownChannels.isEmpty()) {
                     Text(
                         text = stringResource(Res.string.compose_livetv_search_no_match, guideQuery.trim()),
                         color = colors.textSecondary,
@@ -1695,7 +1757,7 @@ private fun GuideSearchField(query: String, onQueryChange: (String) -> Unit, mod
     com.nuvio.app.core.ui.NuvioInputField(
         value = query,
         onValueChange = onQueryChange,
-        placeholder = stringResource(Res.string.compose_livetv_search_channels),
+        placeholder = stringResource(Res.string.compose_livetv_search_channels_and_shows),
         modifier = modifier,
         trailingContent = if (query.isEmpty()) null else {
             {

@@ -115,6 +115,8 @@ object EpisodeReleaseNotificationsRepository {
     }
 
     fun onProfileChanged() {
+        // F5: the new profile's programme reminders replace the old one's on the OS.
+        ProgrammeReminders.onProfileChanged()
         // Candidates carry the profile id in their episode keys: the previous profile's must not be planned.
         candidateCache.clear()
         lastScheduled = null
@@ -132,6 +134,8 @@ object EpisodeReleaseNotificationsRepository {
      */
     fun onAppOpened() {
         ensureLoaded()
+        // F5: drop passed programme reminders and re-arm the rest (Android alarms do not survive a reboot).
+        ProgrammeReminders.onAppOpened()
         scope.launch {
             val now = Clock.System.now()
             val authorized = runCatching { EpisodeReleaseNotificationPlatform.notificationsAuthorized() }.getOrDefault(false)

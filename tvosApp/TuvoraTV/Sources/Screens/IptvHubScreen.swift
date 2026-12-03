@@ -427,6 +427,8 @@ private struct LiveGuideView: View {
     @State private var customGroups: [TvGuideGroup] = []
     @State private var guideQuery = ""
     @State private var searchOpen = false
+    /// F5: the same query searched in the stored guide ("Shows" category); Apple TV offers Watch, Replay, Remind.
+    @StateObject private var shows = GuideShowSearchHolder()
     @State private var focusedChannel: LiveGuideChannel?
     @State private var previewing: LiveGuideChannel?
     @State private var previewSession: TvPlayerSession?
@@ -490,6 +492,7 @@ private struct LiveGuideView: View {
     private var visible: [LiveGuideChannel] {
         switch category {
         case "search": return TvGuideSearch.shared.channels(lineup: channels, query: guideQuery)
+        case "shows": return []
         case "all": return channels
         // F03: favourites rows keep the synced favourites order; this playlist's rows reuse the full
         // channel (schedule, pin, archive flags), another playlist's come from the library entry.
@@ -556,10 +559,15 @@ private struct LiveGuideView: View {
             GuideChannelSearchDialog(initialQuery: guideQuery) { query in
                 guideQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 leaveTimeline()
-                category = "search"
+                shows.model.onQuery(query: guideQuery)
+                // Channels when a channel name matches, else the shows (defaultGuideSearchTab on the phone).
+                let channelHits = TvGuideSearch.shared.channels(lineup: channels, query: guideQuery).count
+                category = (guideQuery.isEmpty || channelHits > 0) ? "search" : "shows"
                 searchOpen = false
             }
         }
+        .task { await shows.observe() }
+        .onChange(of: channels, initial: true) { _, now in shows.model.setLineup(channels: now) }
         .animation(NuvioTokens.Motion.medium, value: channelsFocused)
         .task(id: accountId) {
             loading = true
@@ -812,6 +820,12 @@ private struct LiveGuideView: View {
                 GuideCategoryRow(title: guideQuery.isEmpty ? "Search channels" : "Search: “\(guideQuery)”", selected: category == "search") { searchOpen = true }
                     .focused($categoryFocus, equals: "search")
                     .accessibilityIdentifier("guide.search")
+                if !guideQuery.isEmpty {
+                    GuideCategoryRow(title: shows.ui.status == "loaded" ? "Shows: “\(guideQuery)” · \(shows.ui.groups.count)" : "Shows: “\(guideQuery)”",
+                                     selected: category == "shows") { category = "shows" }
+                        .focused($categoryFocus, equals: "shows")
+                        .accessibilityIdentifier("guide.showsCategory")
+                }
                 if !suggested.isEmpty {
                     GuideCategoryRow(title: "Suggested \u{00B7} \(suggested.count)", selected: category == "suggested") { category = "suggested" }
                         .focused($categoryFocus, equals: "suggested")
@@ -961,6 +975,19 @@ private struct LiveGuideView: View {
                                   message: "Your provider didn't answer in time.") {
                     Task { loading = true; await reloadChannels(); loading = false }
                 }
+            } else if category == "shows" {
+                GuideShowsList(ui: shows.ui,
+                               onWatch: { airing in
+                                   guard let channel = shows.model.channelOf(airing: airing) else { return }
+                                   select(channel)
+                               },
+                               onReplay: { airing in
+                                   guard let channel = shows.model.channelOf(airing: airing) else { return }
+                                   startReplay(channel, shows.model.programmeOf(airing: airing))
+                               },
+                               onRetry: { shows.model.retry() },
+                               onSearch: { searchOpen = true },
+                               onLeft: showCategories)
             } else if visible.isEmpty {
                 if category == "search" {
                     NuvioStateMessage(title: guideQuery.isEmpty ? "Search channels" : "No channels match “\(guideQuery)”",
@@ -1706,8 +1733,8 @@ private struct GuideChannelSearchDialog: View {
         self.onSearch = onSearch
     }
     var body: some View {
-        NuvioDialog(title: "Search channels") {
-            TextField("Channel name", text: $query)
+        NuvioDialog(title: "Search channels and shows") {
+            TextField("Channel or show name", text: $query)
                 .onSubmit { onSearch(query) }
                 .accessibilityIdentifier("guide.search.input")
             SettingsActionRow(title: "Search", showChevron: false) { onSearch(query) }

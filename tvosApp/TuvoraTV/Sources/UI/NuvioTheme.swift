@@ -251,7 +251,10 @@ final class PlaybackCoordinator: ObservableObject {
         let screen = TvPlayerScreen(session: session, relay: relay) { [weak self] in self?.stop() }
             .id(ObjectIdentifier(session))
             // Sports alerts over the player: text only, never focusable; hold Select acts on it (SelectHoldCatcher).
-            .overlay(alignment: .topTrailing) { SportsAlertOverlay() }
+            // F5 programme reminders stack under it, the same way (ProgrammeReminderOverlay).
+            .overlay(alignment: .topTrailing) {
+                VStack(alignment: .trailing, spacing: 0) { SportsAlertOverlay(); ProgrammeReminderOverlay() }
+            }
             .environment(\.nuvio, palette)
             .environmentObject(self)
         if let host = playerHost {

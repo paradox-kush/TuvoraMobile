@@ -809,6 +809,54 @@ internal object IptvContentDb {
         }
     }
 
+    /**
+     * F5 "Shows in the guide": stored programmes in [fromMs, toMs) whose TITLE contains every one of [tokens]
+     * (lower-cased words). Title only — a synopsis mentioning a show is not an airing of it. Bounded by [limit];
+     * the caller ([com.nuvio.app.features.livetv.GuideProgrammeSearchPolicy]) re-checks the match and groups.
+     */
+    suspend fun epgTitleSearch(
+        playlistId: String,
+        tokens: List<String>,
+        fromMs: Long,
+        toMs: Long,
+        limit: Int,
+    ): List<EpgProgrammeRow> = gate.withLock {
+        if (tokens.isEmpty()) return@withLock emptyList()
+        val terms = tokens.take(8).map { "%${it.lowercase()}%" }
+        val where = terms.joinToString(" AND ") { "lower(title) LIKE ?" }
+        connection().prepare(
+            "SELECT channel_id, start_ms, end_ms, title, has_archive FROM epg_programmes " +
+                "WHERE playlist_id = ? AND start_ms < ? AND end_ms > ? AND $where ORDER BY start_ms LIMIT ?"
+        ).use { st ->
+            var i = 1
+            st.bindText(i++, playlistId); st.bindLong(i++, toMs); st.bindLong(i++, fromMs)
+            terms.forEach { st.bindText(i++, it) }
+            st.bindLong(i, limit.toLong())
+            val out = ArrayList<EpgProgrammeRow>()
+            while (st.step()) out.add(
+                EpgProgrammeRow(
+                    channelId = st.getText(0),
+                    startMs = st.getLong(1),
+                    endMs = st.getLong(2),
+                    title = st.getText(3),
+                    desc = null,
+                    hasArchive = st.getLong(4) > 0,
+                )
+            )
+            out
+        }
+    }
+
+    /** Every lineup channel's stored guide key for one playlist (sid → key), in one read. */
+    suspend fun epgChannelMap(playlistId: String): Map<Int, String> = gate.withLock {
+        connection().prepare("SELECT sid, guide_key FROM epg_channel_map WHERE playlist_id = ?").use { st ->
+            st.bindText(1, playlistId)
+            val out = HashMap<Int, String>()
+            while (st.step()) out[st.getLong(0).toInt()] = st.getText(1)
+            out
+        }
+    }
+
     suspend fun epgAround(playlistId: String, channelId: String, atMs: Long, limit: Int): List<EpgProgrammeRow> = gate.withLock {
         // Grab the currently-airing programme (start <= now < end) plus the upcoming ones. Union keeps
         // it a single indexed pass without pulling the channel's whole day.

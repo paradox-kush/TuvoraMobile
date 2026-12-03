@@ -322,6 +322,39 @@ object XmltvClient {
     }
 
     /**
+     * F5: every lineup channel's stored guide key in bulk (sid → key) — the same precedence as [storedWindow] (the
+     * viewer's manual pick, else the ingest's match, else the provider's own id), read in a handful of queries
+     * instead of three per channel. Channels with no key are absent.
+     */
+    suspend fun guideKeysBySid(acc: XtreamAccount): Map<Int, String> {
+        val partition = partitionOf(acc)
+        val mapped = IptvContentDb.epgChannelMap(partition)
+        // sid → (provider guide id, entity id)
+        val lineup: Map<Int, Pair<String?, String?>> = if (acc.sourceType == SOURCE_TYPE_XTREAM) {
+            XtreamMatchIndex.liveLineup(acc.id).associate { it.sid to (it.epgId to it.entityId) }
+        } else {
+            IptvContentDb.liveLineup(acc.id).associate { (sid, name, tvg) ->
+                sid to (tvg to com.nuvio.app.features.iptv.identity.IptvIdentity.entityId(acc.id, name, tvg))
+            }
+        }
+        val picks = runCatching { EpgOverrides.forPlaylist(acc.id) }.getOrDefault(emptyMap())
+        val manualKeys = HashMap<String, String?>()
+        for (guideId in picks.values.toSet()) manualKeys[guideId] = IptvContentDb.epgGuideKeyForGuideId(partition, guideId)
+        val out = HashMap<Int, String>()
+        for ((sid, ids) in lineup) {
+            val manual = ids.second?.let { picks[it] }?.let { manualKeys[it] }
+            val key = manual ?: EpgGuideKeyPolicy.resolve(
+                manualGuideId = null,
+                keyForGuideId = { null },
+                mappedKey = mapped[sid],
+                providerId = ids.first,
+            )
+            if (key != null) out[sid] = key
+        }
+        return out
+    }
+
+    /**
      * The MANUAL rung (F14): the guide channel the active profile picked for this channel, or null
      * when there is no pick (null falls through the ladder; a pick is never second-guessed).
      */

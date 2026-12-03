@@ -76,6 +76,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
     fun initialize(context: Context) {
         appContext = context.applicationContext
         ensureNotificationChannel()
+        ProgrammeReminderPlatform.initialize(context)
     }
 
     fun bindActivity(activity: ComponentActivity) {
