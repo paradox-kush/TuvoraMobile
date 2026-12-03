@@ -71,6 +71,13 @@ enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutco
     SERIES_INFO("series_info", 20_000L, reportsEveryOutcome = false),
     /** F5 "Shows in the guide": a programme search of the stored guide (local reads only). Failures only. */
     GUIDE_SEARCH("guide_search", 15_000L, reportsEveryOutcome = false),
+    /**
+     * One Tuvora Assistant turn (features/assistant, PATTERN §2.2): the model's stream and its tool calls. A STALL
+     * deadline (25 s with no stream event or tool reply → Failed(stalled), E6) restarted by every event; the 120 s
+     * whole-turn cap sits on top of it in the assistant's own policy. Not IPTV content, so it never counts as the
+     * first-run "first content loaded"; failures only (the assistant reports its own outcomes, PATTERN §9).
+     */
+    ASSISTANT_TURN("assistant_turn", 25_000L, reportsEveryOutcome = false),
 }
 
 sealed interface LoadStatus {
@@ -217,7 +224,9 @@ object BoundedLoad {
         val failed = outcome is LoadOutcome.Failed
         // First-run funnel: BEFORE the per-surface report filter, so a quiet surface's success still counts. Settings and
         // Calendar loads are not IPTV content (a setup-code preview must not use up the one-time step).
-        if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR) {
+        if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR &&
+            surface != LoadSurface.ASSISTANT_TURN
+        ) {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }
         if (!surface.reportsEveryOutcome) {
