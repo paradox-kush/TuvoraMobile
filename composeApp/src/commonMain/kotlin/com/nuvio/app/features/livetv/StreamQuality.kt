@@ -31,16 +31,18 @@ object StreamQualityClassifier {
     /**
      * The badge for a picture of [width] x [height] at [fps], or null when the size is unknown.
      *
-     * The class is the HIGHER of what the width and the height each say, because broadcast video
+     * The class is the HIGHER of what the width and the height each say (height alone when the width is unknown), because broadcast video
      * breaks either rule on its own: a 1920x804 scope film is FHD by width (its letterboxed height
      * says HD), and a 1440x1080 anamorphic sports feed — common on FHD channels — is FHD by height
      * (its width says HD). Width thresholds match the stream-info panel's tiers (StreamInfoFormat).
      */
     fun classify(width: Int?, height: Int?, fps: Float? = null): StreamQuality? {
-        val w = width?.takeIf { it in 1..MAX_DIMENSION } ?: return null
         val h = height?.takeIf { it in 1..MAX_DIMENSION } ?: return null
-        val landscapeW = maxOf(w, h)
-        val landscapeH = minOf(w, h)
+        val w = width?.takeIf { it in 1..MAX_DIMENSION }
+        // Height alone (Apple TV's lock-free decode-health read carries no width): classed by height, the
+        // broadcast convention, so only a letterboxed film can read one class low.
+        val landscapeW = if (w == null) 0 else maxOf(w, h)
+        val landscapeH = if (w == null) h else minOf(w, h)
         val byWidth = when {
             landscapeW >= 3600 -> StreamResolutionClass.UHD_4K
             landscapeW >= 1800 -> StreamResolutionClass.FHD

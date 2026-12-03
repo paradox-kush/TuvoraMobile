@@ -50,8 +50,16 @@ class StreamQualityClassifierTest {
     }
 
     @Test
+    fun `height alone classes the picture when the engine gives no width`() {
+        assertEquals("FHD 50", label(null, 1080, 50f), "Apple TV decode-health read")
+        assertEquals("HD", label(null, 720), "720 lines")
+        assertEquals("SD", label(null, 576), "576 lines")
+        assertEquals("4K", label(null, 2160), "2160 lines")
+    }
+
+    @Test
     fun `unknown or nonsense sizes give no badge`() {
-        assertNull(label(null, 1080), "no width")
+        assertNull(label(1920, null), "no height")
         assertNull(label(1920, 0), "zero height")
         assertNull(label(-1, -1), "negative")
         assertNull(label(100_000, 1080), "absurd width")
