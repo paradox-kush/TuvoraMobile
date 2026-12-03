@@ -90,6 +90,14 @@ fun registerFeatureContributions() {
     HomeAnnouncementsSectionAccess.register(AnnouncementsFeature.homeSection())
     // Recordings: the platform builds its repository once and publishes it (receivers and the service read it there).
     installPlatformRecordings()
+    // Recording rules (series, repeating, keyword) are evaluated when the stored guide changes — an event, never a timer.
+    // Process-lifetime: the Disposable is never disposed while the app runs. Only where this build can record at all.
+    RecordingsAccess.current()?.let { port ->
+        val caps = port.capabilities
+        if (caps.canRecordLive || caps.canSaveCatchUp) {
+            com.nuvio.app.features.recordings.api.RecordingRules.install(port, com.nuvio.app.features.livetv.LiveTvRecordingRuleGuide)
+        }
+    }
     // Calendar + reminders: the Home section (reminders card, opt-in Coming up row), the bell on details, the page.
     HomeCalendarSectionAccess.register(CalendarUiSlots.homeSection())
     DetailsCalendarBellAccess.register(CalendarUiSlots.detailsBell())

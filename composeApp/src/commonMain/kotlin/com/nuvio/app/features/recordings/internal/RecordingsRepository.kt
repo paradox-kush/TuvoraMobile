@@ -17,6 +17,8 @@ import com.nuvio.app.features.recordings.api.RecordingChannel
 import com.nuvio.app.features.recordings.api.RecordingFiles
 import com.nuvio.app.features.recordings.api.RecordingLiveCapturer
 import com.nuvio.app.features.recordings.api.RecordingProblem
+import com.nuvio.app.features.recordings.api.RecordingRule
+import com.nuvio.app.features.recordings.api.RuleCandidate
 import com.nuvio.app.features.recordings.api.RecordingSaver
 import com.nuvio.app.features.recordings.api.RecordingSchedule
 import com.nuvio.app.features.recordings.api.RecordingStatus
@@ -228,6 +230,7 @@ class RecordingsRepository(
         _state.value = RecordingsState(
             schedules = doc.scheduleValues,
             series = doc.seriesValues,
+            rules = doc.ruleValues,
             recordings = doc.recordingValues,
             exactAllowed = alarms.exactAllowed(),
             loaded = loaded,
@@ -238,11 +241,13 @@ class RecordingsRepository(
         schedules: (List<RecordingSchedule>) -> List<RecordingSchedule> = { it },
         series: (List<SeriesRule>) -> List<SeriesRule> = { it },
         recordings: (List<Recording>) -> List<Recording> = { it },
+        rules: (List<RecordingRule>) -> List<RecordingRule> = { it },
     ) {
         doc = doc.copy(
             schedules = doc.schedules.reconcile(schedules(doc.scheduleValues)) { it.id },
             series = doc.series.reconcile(series(doc.seriesValues)) { it.id },
             recordings = doc.recordings.reconcile(recordings(doc.recordingValues)) { it.id },
+            rules = doc.rules.reconcile(rules(doc.ruleValues)) { it.id },
         )
     }
 
@@ -352,9 +357,12 @@ class RecordingsRepository(
         keepLast: Int,
         listings: List<ListingInfo>,
         nowMs: Long,
+        onlyNew: Boolean,
     ): List<RecordingSchedule> = locked(nowMs) {
         val id = SeriesRuleIds.of(channel.key, title)
-        val rule = SeriesRule(id = id, channel = channel, title = title, keepLast = keepLast)
+        // Recording the series again keeps the airings the viewer skipped.
+        val kept = doc.seriesValues.firstOrNull { it.id == id }?.skipped.orEmpty()
+        val rule = SeriesRule(id = id, channel = channel, title = title, keepLast = keepLast, onlyNew = onlyNew, skipped = kept)
         edit(series = { list -> list.filterNot { it.id == id } + rule })
         val created = expandLocked(rule, listings, nowMs)
         commit()
@@ -371,7 +379,7 @@ class RecordingsRepository(
 
     private fun expandLocked(rule: SeriesRule, listings: List<ListingInfo>, nowMs: Long): List<RecordingSchedule> {
         val created = SeriesExpansion.expand(
-            rule = rule, listings = listings, existingSchedules = doc.scheduleValues, existingRecordings = doc.recordingValues,
+            rule = rule, listings = RecordingRulePolicy.seriesListings(rule, listings), existingSchedules = doc.scheduleValues, existingRecordings = doc.recordingValues,
             nowMs = nowMs, preMs = preMs, postMs = postMs,
             modeFor = { s, e -> RecordingSchedulePolicy.modeFor(rule.channel, s, e, nowMs, capabilities) },
         )
@@ -389,7 +397,7 @@ class RecordingsRepository(
             } else {
                 emptyList()
             }
-            val hadRule = doc.seriesValues.any { it.id == ruleId }
+            val hadRule = doc.seriesValues.any { it.id == ruleId } || doc.ruleValues.any { it.id == ruleId }
             if (!hadRule && waiting.isEmpty()) return@locked
             waiting.forEach { id ->
                 alarms.disarm(id); ledger.forget(id)
@@ -398,9 +406,54 @@ class RecordingsRepository(
             edit(
                 schedules = { list -> list.filterNot { it.id in waiting } },
                 series = { list -> list.filterNot { it.id == ruleId } },
+                rules = { list -> list.filterNot { it.id == ruleId } },
             )
             commit()
         }
+    }
+
+    // ---- repeating and keyword rules --------------------------------------------------------
+
+    override suspend fun saveRule(rule: RecordingRule) {
+        locked(clock()) {
+            val kept = doc.ruleValues.firstOrNull { it.id == rule.id }?.skipped.orEmpty()
+            val merged = if (kept.isEmpty()) rule else RecordingRulePolicy.withSkips(rule, (kept + rule.skipped).distinct())
+            edit(rules = { list -> list.filterNot { it.id == rule.id } + merged })
+            commit()
+        }
+    }
+
+    override suspend fun applyRule(ruleId: String, candidates: List<RuleCandidate>, nowMs: Long): List<RecordingSchedule> =
+        locked(nowMs) {
+            val rule = doc.ruleValues.firstOrNull { it.id == ruleId } ?: return@locked emptyList()
+            val created = RecordingRulePolicy.plan(
+                rule = rule, candidates = candidates, existingSchedules = doc.scheduleValues,
+                existingRecordings = doc.recordingValues, nowMs = nowMs, preMs = preMs, postMs = postMs,
+                modeFor = { ch, s, e -> RecordingSchedulePolicy.modeFor(ch, s, e, nowMs, capabilities) },
+            )
+            if (created.isEmpty()) return@locked created
+            edit(schedules = { it + created })
+            created.forEach { armAt(it, nowMs) }
+            commit()
+            created
+        }
+
+    override suspend fun skip(scheduleId: String) {
+        val now = clock()
+        locked(now) {
+            if (scheduleId in running) return@locked // a running capture is stopped by cancel below
+            val s = doc.scheduleValues.firstOrNull { it.id == scheduleId } ?: return@locked
+            val ruleId = s.seriesRuleId ?: return@locked
+            val occurrence = RecordingRuleIds.occurrence(s.channel.key, s.programmeStartMs)
+            edit(
+                series = { list ->
+                    list.map { if (it.id == ruleId) it.copy(skipped = RecordingRulePolicy.withSkip(it.skipped, occurrence, now)) else it }
+                },
+                rules = { list -> list.map { if (it.id == ruleId) RecordingRulePolicy.skip(it, occurrence, now) else it } },
+            )
+            // Persisted by cancel's commit below; a crash in between at worst brings the airing back once.
+        }
+        cancel(scheduleId)
     }
 
     // ---- cancel, delete, retry ------------------------------------------------------------

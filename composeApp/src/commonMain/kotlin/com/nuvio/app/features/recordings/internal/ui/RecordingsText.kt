@@ -7,7 +7,29 @@ import com.nuvio.app.features.livetv.liveDayLabel
 import com.nuvio.app.features.recordings.api.RecordingProblem
 import com.nuvio.app.features.recordings.api.RecordingRow
 import com.nuvio.app.features.recordings.api.RecordingStatus
+import com.nuvio.app.features.recordings.api.RepeatCadence
+import com.nuvio.app.features.recordings.api.RuleEvaluation
+import com.nuvio.app.features.recordings.api.RuleKind
+import com.nuvio.app.features.recordings.api.RuleRow
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.recordings_rule_new_only
+import nuvio.composeapp.generated.resources.recordings_rule_series
+import nuvio.composeapp.generated.resources.recordings_rule_keyword
+import nuvio.composeapp.generated.resources.recordings_rule_weekdays
+import nuvio.composeapp.generated.resources.recordings_rule_weekly
+import nuvio.composeapp.generated.resources.recordings_rule_daily
+import nuvio.composeapp.generated.resources.recordings_rule_any_channel
+import nuvio.composeapp.generated.resources.recordings_rule_channels_more
+import nuvio.composeapp.generated.resources.recordings_rule_guide_unreadable
+import nuvio.composeapp.generated.resources.recordings_rule_upcoming
+import nuvio.composeapp.generated.resources.recordings_rule_nothing_yet
+import nuvio.composeapp.generated.resources.recordings_weekday_0
+import nuvio.composeapp.generated.resources.recordings_weekday_1
+import nuvio.composeapp.generated.resources.recordings_weekday_2
+import nuvio.composeapp.generated.resources.recordings_weekday_3
+import nuvio.composeapp.generated.resources.recordings_weekday_4
+import nuvio.composeapp.generated.resources.recordings_weekday_5
+import nuvio.composeapp.generated.resources.recordings_weekday_6
 import nuvio.composeapp.generated.resources.recordings_problem_cancelled
 import nuvio.composeapp.generated.resources.recordings_problem_live_pending
 import nuvio.composeapp.generated.resources.recordings_problem_missed
@@ -29,6 +51,7 @@ import nuvio.composeapp.generated.resources.recordings_status_recording
 import nuvio.composeapp.generated.resources.recordings_status_retrying
 import nuvio.composeapp.generated.resources.recordings_status_scheduled
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** The plain-words explanation of why a recording did not happen. Exhaustive: a new problem fails the build here. */
@@ -119,4 +142,41 @@ internal fun formatRecordingBytes(bytes: Long): String {
         value >= kib -> "${((value / kib) * 10.0).toInt() / 10.0} ${localizedByteUnit("KB")}"
         else -> "$bytes ${localizedByteUnit("B")}"
     }
+}
+
+private val WEEKDAYS = listOf(
+    Res.string.recordings_weekday_0, Res.string.recordings_weekday_1, Res.string.recordings_weekday_2,
+    Res.string.recordings_weekday_3, Res.string.recordings_weekday_4, Res.string.recordings_weekday_5,
+    Res.string.recordings_weekday_6,
+)
+
+/** What a rule records, in words: "Weekdays at 21:00", "Titles with “news”", "New episodes only". */
+@Composable
+internal fun ruleWhatLine(rule: RuleRow): String = when (rule.kind) {
+    RuleKind.SERIES -> stringResource(if (rule.onlyNew) Res.string.recordings_rule_new_only else Res.string.recordings_rule_series)
+    RuleKind.KEYWORD -> stringResource(Res.string.recordings_rule_keyword, rule.title)
+    RuleKind.REPEATING -> {
+        val time = rule.slotAtMs?.let(::liveClockLabel).orEmpty()
+        when (rule.cadence) {
+            RepeatCadence.WEEKDAYS -> stringResource(Res.string.recordings_rule_weekdays, time)
+            RepeatCadence.WEEKLY -> stringResource(Res.string.recordings_rule_weekly, stringResource(WEEKDAYS[rule.weekday.coerceIn(0, 6)]), time)
+            RepeatCadence.DAILY, null -> stringResource(Res.string.recordings_rule_daily, time)
+        }
+    }
+}
+
+/** Where it records: the channel, "Any channel", or "BBC One and 2 more". */
+@Composable
+internal fun ruleWhereLine(rule: RuleRow): String = when {
+    rule.channelName == null -> stringResource(Res.string.recordings_rule_any_channel)
+    rule.channelCount > 1 -> stringResource(Res.string.recordings_rule_channels_more, rule.channelName, rule.channelCount - 1)
+    else -> rule.channelName
+}
+
+/** How the rule stands: a guide that could not be read is said as such, never "nothing found". */
+@Composable
+internal fun ruleStatusLine(rule: RuleRow): String = when {
+    rule.evaluation == RuleEvaluation.GuideUnreadable -> stringResource(Res.string.recordings_rule_guide_unreadable)
+    rule.upcoming > 0 -> pluralStringResource(Res.plurals.recordings_rule_upcoming, rule.upcoming, rule.upcoming)
+    else -> stringResource(Res.string.recordings_rule_nothing_yet)
 }

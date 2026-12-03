@@ -35,6 +35,8 @@ import com.nuvio.app.features.recordings.api.RecordingActionsPolicy
 import com.nuvio.app.features.recordings.api.RecordingRow
 import com.nuvio.app.features.recordings.api.RecordingStatus
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.recordings_action_skip
+import nuvio.composeapp.generated.resources.recordings_rule_from
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.action_retry
@@ -92,6 +94,9 @@ internal fun RecordingDetailsSheet(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (row.status == RecordingStatus.FAILED) colors.danger else colors.textSecondary,
             )
+            if (row.ruleId != null) {
+                Text(text = stringResource(Res.string.recordings_rule_from), style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+            }
             row.description?.takeIf { it.isNotBlank() }?.let {
                 Text(text = it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
@@ -163,6 +168,7 @@ internal fun RecordingDetailsSheet(
                             RecordingAction.CANCEL -> Icons.Rounded.Close to
                                 if (RecordingActionsPolicy.cancelKeepsFootage(row)) Res.string.recordings_action_stop_keep else Res.string.recordings_action_cancel
                             RecordingAction.DELETE -> Icons.Rounded.Delete to Res.string.action_delete
+                            RecordingAction.SKIP -> Icons.Rounded.Close to Res.string.recordings_action_skip
                         }
                         NuvioSheetActionButton(
                             icon = icon,
