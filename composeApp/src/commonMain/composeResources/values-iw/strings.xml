@@ -359,7 +359,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="compose_auth_link_code_expired">תוקף הקוד פג.</string>
     <string name="compose_auth_link_creating_code">יצירת קוד…</string>
     <string name="compose_auth_link_failed">ההתחברות באמצעות קישור נכשלה.</string>
-    <string name="compose_auth_link_open">פתיחת nuvio.tv/link</string>
+    <string name="compose_auth_link_open">פתיחת tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">לא ניתן לפתוח את הקישור.</string>
     <string name="compose_auth_link_sign_in">התחברות באמצעות קישור</string>
     <string name="compose_auth_link_signing_in">מתחבר…</string>

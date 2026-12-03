@@ -354,7 +354,7 @@
     <string name="compose_auth_link_code_expired">このコードは期限切れです。</string>
     <string name="compose_auth_link_creating_code">コードを作成中…</string>
     <string name="compose_auth_link_failed">リンクでのサインインに失敗しました。</string>
-    <string name="compose_auth_link_open">nuvio.tv/link を開く</string>
+    <string name="compose_auth_link_open">tuvora.co/link を開く</string>
     <string name="compose_auth_link_open_failed">リンクを開けませんでした。</string>
     <string name="compose_auth_link_sign_in">リンクでサインイン</string>
     <string name="compose_auth_link_signing_in">サインイン中…</string>

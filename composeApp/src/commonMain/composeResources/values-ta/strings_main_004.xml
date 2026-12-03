@@ -56,7 +56,7 @@
     <string name="compose_auth_link_code_expired">இந்தக் குறியீடு காலாவதியாகிவிட்டது.</string>
     <string name="compose_auth_link_creating_code">குறியீட்டை உருவாக்குகிறது…</string>
     <string name="compose_auth_link_failed">இணைப்பு வழி உள்நுழைவு தோல்வியடைந்தது.</string>
-    <string name="compose_auth_link_open">nuvio.tv/link-ஐத் திற</string>
+    <string name="compose_auth_link_open">tuvora.co/link-ஐத் திற</string>
     <string name="compose_auth_link_open_failed">இணைப்பைத் திறக்க முடியவில்லை.</string>
     <string name="compose_auth_link_sign_in">இணைப்பு மூலம் உள்நுழைக</string>
     <string name="compose_auth_link_signing_in">உள்நுழைகிறது…</string>
