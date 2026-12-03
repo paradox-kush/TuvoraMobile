@@ -24,6 +24,7 @@ import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.serverPlaybackMessage
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsRepository
+import com.nuvio.app.features.streams.NoLinkSourcePolicy
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.tuvora.tvos.player.TvPlaybackHeaders
@@ -75,6 +76,31 @@ object TvTitle {
     }
 
     fun cancelStreams() = StreamsRepository.cancelLoading()
+
+    /**
+     * F38: the add-ons that answered with no links, named with what each said ("StreamFusion (No links
+     * available), Wastream"); null when there are none. They are hidden from the list, never silently dropped.
+     */
+    fun noLinkSourcesLabel(state: StreamsUiState): String? =
+        NoLinkSourcePolicy.noLinkSources(state.groups)
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(", ") { source -> source.note?.let { "${source.name} ($it)" } ?: source.name }
+
+    /** F38: whether the settled empty list offers Retry (shared rule: add-ons answered with nothing, or failed). */
+    fun emptyListOffersRetry(state: StreamsUiState): Boolean =
+        !state.isAnyLoading && NoLinkSourcePolicy.offersRetry(state.emptyStateReason)
+
+    /** Retry is the viewer's own press: the sources are asked again, bypassing the cache. Never a timer. */
+    fun reloadStreams(type: String, videoId: String, parentMetaId: String, season: Int, episode: Int) {
+        StreamsRepository.reload(
+            type = type,
+            videoId = videoId,
+            parentMetaId = parentMetaId,
+            season = season.takeIf { it >= 0 },
+            episode = episode.takeIf { it >= 0 },
+            manualSelection = false,
+        )
+    }
 
     /** The auto-play pick has been acted on (StreamsRepository.consumeAutoPlay). */
     fun consumeAutoPlay() = StreamsRepository.consumeAutoPlay()

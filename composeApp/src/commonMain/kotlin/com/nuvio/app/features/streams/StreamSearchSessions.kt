@@ -248,16 +248,16 @@ private fun CoroutineScope.launchStreamSearchTasks(
             log.d { "Fetching streams from: $url" }
             val group = runCatchingUnlessCancelled {
                 val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
-                StreamParser.parse(
+                StreamParser.parseGroup(
                     payload = payload,
                     addonName = addon.addonName,
                     addonId = addon.addonId,
                     addonLogo = addon.manifest.logoUrl,
                 )
             }.fold(
-                onSuccess = { streams ->
-                    log.d { "Got ${streams.size} streams from ${addon.addonName}" }
-                    AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
+                onSuccess = { parsed ->
+                    log.d { "Got ${parsed.streams.size} streams from ${addon.addonName}" }
+                    parsed
                 },
                 onFailure = { error ->
                     log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
