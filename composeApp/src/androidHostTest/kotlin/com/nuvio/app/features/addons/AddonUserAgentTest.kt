@@ -34,4 +34,15 @@ class AddonUserAgentTest {
             assertEquals("VLC/3.0.20", server.takeRequest().getHeader("User-Agent"))
         }
     }
+
+    /** Sync 18 owner decision: an IPTV panel sees exactly what it saw before the sync, never the app's name. */
+    @Test
+    fun an_iptv_panel_login_is_not_given_the_app_agent() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("{}"))
+            runBlocking { httpGetText(server.url("/player_api.php?username=u&password=p").toString()) }
+            val agent = server.takeRequest().getHeader("User-Agent").orEmpty()
+            assertTrue(!agent.startsWith("Tuvora/"), agent)
+        }
+    }
 }

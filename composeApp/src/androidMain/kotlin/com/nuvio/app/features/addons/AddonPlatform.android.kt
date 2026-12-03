@@ -3,6 +3,7 @@ package com.nuvio.app.features.addons
 import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.contracts.PlaybackTrustHosts
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
@@ -152,13 +153,16 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
         .followSslRedirects(true)
         .addInterceptor { chain ->
             val request = chain.request()
-            if (request.header("User-Agent") == null) {
+            val nameApp = AppUserAgentPolicy.shouldNameApp(
+                existingUserAgent = request.header("User-Agent"),
+                host = request.url.host,
+                encodedPath = request.url.encodedPath,
+                isPanelHost = PlaybackTrustHosts::isPanelHost,
+            )
+            if (nameApp) {
                 chain.proceed(
                     request.newBuilder()
-                        .header(
-                            "User-Agent",
-                            "Tuvora/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}",
-                        )
+                        .header("User-Agent", AppUserAgentPolicy.appUserAgent(AppVersionConfig.VERSION_NAME))
                         .build(),
                 )
             } else {
