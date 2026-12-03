@@ -82,7 +82,7 @@ struct SportsAlertOverlay: View {
                 SportsAlertBannerCard(banner: banner)
                     .id(banner.id)
                     // tvOS's safe area is 60 pt top, 80 pt sides: measured from the screen edge (ignoresSafeArea below) on both hosts.
-                    .padding(.top, 60).padding(.trailing, 80)
+                    .padding(.top, NuvioSafeArea.vertical).padding(.trailing, NuvioSafeArea.horizontal)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

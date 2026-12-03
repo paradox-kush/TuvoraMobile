@@ -404,7 +404,10 @@ struct PartyPlayerPanel: View {
                     .scaleEffect(0.9)
                 }
             }
-            .padding(dp(24))
+            // The glass panel is flush with the screen edge (ignoresSafeArea below); its contents keep
+            // Apple's safe area (DR-30): 60 pt top and bottom, 80 pt on the trailing side.
+            .padding(EdgeInsets(top: NuvioSafeArea.margin(dp(24), .top), leading: dp(24),
+                                bottom: NuvioSafeArea.margin(dp(24), .bottom), trailing: NuvioSafeArea.margin(dp(24), .trailing)))
             .frame(width: dp(520))
             .frame(maxHeight: .infinity)
             .navigationGlass(in: UnevenRoundedRectangle(topLeadingRadius: dp(16), bottomLeadingRadius: dp(16)))

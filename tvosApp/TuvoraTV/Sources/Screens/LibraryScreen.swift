@@ -45,7 +45,7 @@ struct LibraryScreen: View {
                     loading
                 }
             }
-            .padding(.horizontal, dp(48)).padding(.top, dp(24)).padding(.bottom, dp(32))
+            .padding(.horizontal, dp(48)).padding(.top, NuvioSafeArea.top(dp(24))).padding(.bottom, NuvioSafeArea.bottom(dp(32)))
         }
         .scrollClipDisabled()
         .task {

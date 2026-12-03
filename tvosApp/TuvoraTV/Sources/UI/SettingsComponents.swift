@@ -276,6 +276,28 @@ struct SettingsTextField: View {
     }
 }
 
+/// A load inside a settings dialog that failed. It says so and offers Retry (focused first) and Close, so a
+/// failed read is never drawn as an empty list or a zero count (bounded-load rule: a failure is never "empty").
+struct SettingsLoadFailure: View {
+    let message: String
+    let retry: () -> Void
+    let close: () -> Void
+    @Environment(\.nuvio) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: dp(12)) {
+            Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.error)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.loadFailed")
+            HStack(spacing: dp(8)) {
+                SettingsDialogButton(title: "Retry", primary: true, initialFocus: true, action: retry)
+                SettingsDialogButton(title: "Close", action: close)
+                Spacer()
+            }
+        }
+    }
+}
+
 /// FormHelperText: bodySmall TextTertiary.
 struct SettingsHelperText: View {
     let text: String

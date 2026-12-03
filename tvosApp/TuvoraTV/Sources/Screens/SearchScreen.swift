@@ -24,7 +24,7 @@ struct SearchScreen: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: dp(16)) { content }
-                        .padding(.vertical, dp(16))
+                        .padding(.top, NuvioSafeArea.top(dp(16))).padding(.bottom, NuvioSafeArea.bottom(dp(16)))
                 }
                 .scrollClipDisabled()
                 .onChange(of: results.sections.count) { _, _ in
