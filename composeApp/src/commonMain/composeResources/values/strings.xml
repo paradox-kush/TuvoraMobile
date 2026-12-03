@@ -2793,6 +2793,7 @@
     <string name="compose_livetv_catchup_stalker_fault">The portal couldn’t build a playback link for this programme. Press Retry to try again.</string>
     <string name="compose_livetv_catchup_stalker_playback">The portal’s link for this programme stopped working. Press Retry to ask for a fresh one.</string>
     <string name="compose_livetv_catchup_no_answer">The provider didn’t start this replay in time. Press Retry to try again, or go back and pick another programme.</string>
+    <string name="compose_livetv_catchup_stalled">This replay stopped and didn’t pick up again. Press Retry to try again, or go back and pick another programme.</string>
     <string name="compose_livetv_catchup_no_recording">This provider didn't have a recording of this programme</string>
     <string name="compose_livetv_catchup_no_scrub">No scrub — the provider sent a stream, not a file</string>
     <string name="compose_livetv_catchup_session_limit">Your provider allows fewer connections than you're using · Close another device and try again</string>

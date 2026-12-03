@@ -50,6 +50,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -160,6 +161,7 @@ import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_fault
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_limit
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_nothing
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_playback
+import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalled
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_no_recording
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_no_scrub
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_session_limit
@@ -278,6 +280,9 @@ fun LiveTvScreen(
     val freezeReporter = remember { LivePlaybackFreezeReporter() }
     val decodeHealthReporter = remember { newDecodeHealthReporter() }
     val freezeReconnector = remember { LivePlaybackReconnector(freezeReporter) }
+    // F-3: who owns the source. A delayed live reconnect asks THIS (a live object), never `isCatchUp` captured by the
+    // composition that scheduled it: that copy stayed false after a replay started, and the reconnect released the replay.
+    val sourceOwnership = remember { LiveSourceOwnership() }
     // "Reconnecting… (attempt N of M)" + why; owned by the reconnector, this screen only reads it.
     val reconnectStatus by freezeReconnector.status.collectAsState()
     // The one automatic re-resolve after a playback error, per tune (never per URL: see the guard).
@@ -290,6 +295,7 @@ fun LiveTvScreen(
     // A zap is a new tune: neither recovery budget carries over from the previous channel.
     LaunchedEffect(currentContentId) {
         freezeReconnector.onChannelChanged()
+        sourceOwnership.onChannelChanged()
         autoRefreshGuard.reset()
         pendingRemint?.cancel()
         pendingRemint = null
@@ -441,6 +447,9 @@ fun LiveTvScreen(
     var startupBudget by remember { mutableStateOf(CatchUpStartupBudget()) }
     // The budget ran out with no frame: a terminal Failed (explanatory pill + Retry), never "Starting stream".
     var replayStartupFailed by remember { mutableStateOf(false) }
+    // A replay that played and then stopped moving for ReplayStallPolicy.STALL_MS: a terminal Failed + Retry (F-3).
+    var replayStalled by remember { mutableStateOf(false) }
+    val replayStall = remember { ReplayStallPolicy() }
     // Set when opening a replay failed or timed out: the error pill's Retry runs it again.
     var replayRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Why a Stalker replay did not play (the portal's own refusal, or no answer): picks the pill's words.
@@ -454,6 +463,8 @@ fun LiveTvScreen(
     var channelMenu by remember { mutableStateOf<LiveGuideChannel?>(null) }
     var catchUpNotice by remember { mutableStateOf<CatchUpNotice?>(null) }
     val isCatchUp = catchUp != null
+    // F-3: mirror the replay state into sourceOwnership (declared with the reconnector above) on every applied composition.
+    SideEffect { sourceOwnership.onReplayOnScreen(isCatchUp) }
 
     /**
      * Is a replay on screen RIGHT NOW — for callbacks that outlive the composition that made them.
@@ -481,6 +492,7 @@ fun LiveTvScreen(
         replayRetry = null
         replayFailure = null
         replayStartupFailed = false
+        replayStalled = false
         source = null
         playbackError = null
         retryTick = 0
@@ -496,6 +508,7 @@ fun LiveTvScreen(
         replayRetry = null
         replayFailure = null
         replayStartupFailed = false
+        replayStalled = false
         startupBudget = CatchUpStartupBudget()
         val ticket = openFence.next()
         replayRelease?.dispose()
@@ -601,6 +614,15 @@ fun LiveTvScreen(
         ) { LiveTvData.catchUpSource(session.contentId, session.attempt.url, session.singleUse) }.valueOrNull()
         if (resolved == null) resolveError = true else source = resolved
     }
+    // F-3: a replay took the screen. The live channel's pending reconnect / re-mint is cancelled (and fenced by
+    // sourceOwnership should it wake anyway), and its "Reconnecting… (attempt N of M)" ladder does not follow the
+    // viewer into the replay, nor back to live afterwards: leaving the replay is a fresh tune.
+    LaunchedEffect(isCatchUp) {
+        if (!isCatchUp) return@LaunchedEffect
+        pendingRemint?.cancel()
+        pendingRemint = null
+        freezeReconnector.onChannelChanged()
+    }
     // A continuing replay watches the shows that follow: look up the one after the programme on screen.
     LaunchedEffect(catchUp?.contentId, catchUp?.endMs, catchUp?.continues) {
         val session = catchUp
@@ -637,7 +659,7 @@ fun LiveTvScreen(
         )
         retriedInsideConnectionWindow = false
         if (waitMs <= 0L) { mint(); return }
-        val scheduledFor = currentContentId
+        val ticket = sourceOwnership.scheduleLiveReconnect(currentContentId)
         controller = null
         snapshot = PlayerPlaybackSnapshot()
         source = null
@@ -646,8 +668,8 @@ fun LiveTvScreen(
         pendingRemint = scope.launch {
             delay(waitMs)
             pendingRemint = null
-            // A zap or a replay since then owns the screen: this re-mint no longer applies.
-            if (currentContentId == scheduledFor && !isCatchUp) mint()
+            // A zap, a replay or a Retry since then owns the screen: this re-mint no longer applies (F-3).
+            if (sourceOwnership.mayFire(ticket, currentContentId)) mint()
         }
     }
     // B259 follow-up: the attempt's StalkerOpenFailureGate decided the first open failed on a portal-host Stalker
@@ -667,7 +689,7 @@ fun LiveTvScreen(
     // the attempt and re-open after the reconnector's backoff. The "Reconnecting… (attempt N of M)" line shows meanwhile;
     // a zap, a replay or the viewer's Retry cancels it, and the ladder's cap ends it in the error + Retry.
     fun retryOpenAfter(delayMs: Long) {
-        val scheduledFor = currentContentId
+        val ticket = sourceOwnership.scheduleLiveReconnect(currentContentId)
         connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
         controller = null
         snapshot = PlayerPlaybackSnapshot()
@@ -677,7 +699,8 @@ fun LiveTvScreen(
         pendingRemint = scope.launch {
             delay(delayMs)
             pendingRemint = null
-            if (currentContentId == scheduledFor && !isCatchUp) spacedAutomaticReMint(mint = reResolve)
+            // F-3: checked against the screen as it is NOW. A replay started during the backoff owns the source.
+            if (sourceOwnership.mayFire(ticket, currentContentId)) spacedAutomaticReMint(mint = reResolve)
         }
     }
     val onRetry: () -> Unit = {
@@ -688,6 +711,7 @@ fun LiveTvScreen(
         pendingRemint?.cancel()
         pendingRemint = null
         freezeReconnector.onUserRetry()
+        sourceOwnership.onUserRetry()
         autoRefreshGuard.reset()
         stalkerFallback.reset()
         // F2: the viewer's Retry starts the backup walk over from the copy on screen.
@@ -711,6 +735,7 @@ fun LiveTvScreen(
                 playbackError = null
                 startupBudget.reset()
                 replayStartupFailed = false
+                replayStalled = false
                 catchUp = current.copy(proven = false)
                 catchUpRetryTick++
             } ?: Unit
@@ -1285,14 +1310,44 @@ fun LiveTvScreen(
                 onCatchUpStartupTimeout()
             }
         }
-        val hasError = resolveError || playbackError != null || startupFailed || reconnectGaveUp || replayRetry != null || replayStartupFailed
+        // A replay that played and then stopped moving ends as Failed + Retry (F-3: it used to sit black forever). Sampled
+        // only while the screen is RESUMED, so background time is not stall time; Retry (catchUpRetryTick / proven=false),
+        // a new replay or leaving it re-arms it. No network: the tick only reads the engine snapshot already on screen.
+        LaunchedEffect(catchUp?.proven == true, catchUpRetryTick, lifecycleOwner) {
+            replayStall.reset()
+            if (catchUp?.proven != true) return@LaunchedEffect
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                replayStall.reset()
+                val origin = kotlin.time.TimeSource.Monotonic.markNow()
+                while (true) {
+                    delay(ReplayStallPolicy.POLL_MS)
+                    val now = snapshot
+                    val decision = replayStall.sample(
+                        origin.elapsedNow().inWholeMilliseconds,
+                        ReplayStallPolicy.Sample(
+                            positionMs = now.positionMs,
+                            wantsToPlay = now.isPlaying || now.isLoading || source == null,
+                            ended = now.isEnded,
+                        ),
+                    )
+                    if (decision == ReplayStallPolicy.Decision.FAIL) {
+                        snapshot = snapshot.copy(isLoading = false, isPlaying = false)
+                        controller = null
+                        replayStalled = true
+                        return@repeatOnLifecycle
+                    }
+                }
+            }
+        }
+        val hasError = resolveError || playbackError != null || startupFailed || reconnectGaveUp || replayRetry != null ||
+            replayStartupFailed || replayStalled
         // UX191: the failure's code, and why it failed in terms the viewer can act on. Only our own fixed
         // sentence or the reason code ever leaves the policy: never the engine's text (it can carry a host).
         val baseFailureCode = when {
             resolveError -> "resolve_failed"
             startupFailed -> "startup_failed"
             reconnectGaveUp -> "reconnect_gave_up"
-            replayStartupFailed || replayRetry != null -> "replay_failed"
+            replayStartupFailed || replayStalled || replayRetry != null -> "replay_failed"
             playbackError != null -> "playback_error"
             else -> null
         }
@@ -1429,7 +1484,7 @@ fun LiveTvScreen(
                     ),
             ) {
                 LivePlayerSurface(
-                    source = surfaceSource.takeUnless { startupFailed || replayStartupFailed },
+                    source = surfaceSource.takeUnless { startupFailed || replayStartupFailed || replayStalled },
                     isCatchUpPlayback = isCatchUp,
                     startAtLiveWindowStart = pauseSurface is LivePauseSurface.Local,
                     // B123: the live picture was hard-wired to Fit.
@@ -1616,7 +1671,7 @@ fun LiveTvScreen(
                     },
                 )
 
-                if (LiveTvErrorFramePolicy.coverVideo(resolveError || startupFailed || replayStartupFailed, playbackError != null)) {
+                if (LiveTvErrorFramePolicy.coverVideo(resolveError || startupFailed || replayStartupFailed || replayStalled, playbackError != null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }
                 // Loading / error indicators (both orientations).
@@ -1631,6 +1686,7 @@ fun LiveTvScreen(
                                 replayFailure == StalkerReplayFailure.NOTHING_TO_PLAY -> stringResource(Res.string.compose_livetv_catchup_stalker_nothing)
                                 replayFailure == StalkerReplayFailure.LINK_FAULT -> stringResource(Res.string.compose_livetv_catchup_stalker_fault)
                                 replayFailure == StalkerReplayFailure.PLAYBACK_ERROR -> stringResource(Res.string.compose_livetv_catchup_stalker_playback)
+                                replayStalled -> stringResource(Res.string.compose_livetv_catchup_stalled)
                                 replayStartupFailed || replayFailure == StalkerReplayFailure.NO_ANSWER ||
                                     replayFailure == StalkerReplayFailure.STARTUP_HANG -> stringResource(Res.string.compose_livetv_catchup_no_answer)
                                 else -> null
