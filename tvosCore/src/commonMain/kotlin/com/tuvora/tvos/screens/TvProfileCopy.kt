@@ -65,10 +65,11 @@ object TvProfileCopy {
     /**
      * Runs one copy. Returns null when it landed, else the message to show next to Retry. Never hangs past
      * [deadlineMs]; never reports success it did not get.
-     * Not named `copy`: Kotlin/Native's Objective-C export renames that to `doCopy` (it clashes with NSObject.copy()),
-     * and Swift then resolves `.copy(` to NSObject's.
+     * Name must not START with copy / mutableCopy / new / alloc / init: Kotlin/Native's Objective-C export prefixes
+     * `do` to any such name (Objective-C method families), so `copy` became NSObject's copy() and `copySettings`
+     * became `doCopySettings` in Swift.
      */
-    suspend fun copySettings(
+    suspend fun runProfileCopy(
         sourceIndex: Int,
         targetIndex: Int,
         copyApiKeys: Boolean,
