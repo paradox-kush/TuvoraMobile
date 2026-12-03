@@ -55,6 +55,10 @@ import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
+import com.nuvio.app.features.profilecopy.api.ProfileCopyCandidate
+import com.nuvio.app.features.profilecopy.api.ProfileCopyChoices
+import com.nuvio.app.features.profilecopy.api.ProfileCopyController
+import com.nuvio.app.features.profilecopy.api.ProfileSettingsCopyAccess
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -103,6 +107,20 @@ fun ProfileEditScreen(
     var promoteFailed by remember { mutableStateOf(false) }
     var showPinSetup by remember { mutableStateOf(false) }
     var showPinClear by remember { mutableStateOf(false) }
+    // Copy Settings (NuvioTV Profile Options): the controller owns the copy; this screen only renders it.
+    val copier = remember { ProfileSettingsCopyAccess.current() }
+    val copyController = remember(copier) { copier?.let { ProfileCopyController(scope, it) } }
+    val copyState = copyController?.state?.collectAsStateWithLifecycle()?.value
+    val copyCandidates = remember(profileState.profiles) {
+        profileState.profiles.map { ProfileCopyCandidate(it.profileIndex, it.name, it.profileIndex == PRIMARY_PROFILE_INDEX) }
+    }
+    var copySuccess by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(copyState?.copied) {
+        copyState?.copied?.let {
+            copySuccess = it
+            copyController?.consumeSuccess()
+        }
+    }
     val memberAccess by remember {
         MemberAccessRepository.ensureStarted()
         MemberAccessRepository.access
@@ -427,6 +445,37 @@ fun ProfileEditScreen(
             }
         }
 
+        if (!isNew && copyController != null && currentProfile != null &&
+            ProfileCopyChoices.canOffer(currentProfile.profileIndex, copyCandidates)
+        ) {
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        copySuccess = null
+                        copyController.open(
+                            ProfileCopyCandidate(currentProfile.profileIndex, currentProfile.name, currentProfile.profileIndex == PRIMARY_PROFILE_INDEX),
+                            copyCandidates,
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(stringResource(Res.string.profile_copy_settings_label))
+                }
+                copySuccess?.let { (from, to) ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(Res.string.profile_copy_settings_success, from, to),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         // Index 1 is the anchor other profiles inherit from, so "primary" is a position rather than
         // a flag. Promoting swaps this profile with it; both keep their own data.
         if (!isNew && (currentProfile?.profileIndex ?: 0) > PRIMARY_PROFILE_INDEX) {
@@ -515,6 +564,16 @@ fun ProfileEditScreen(
         },
         onDismiss = { showDeleteConfirm = false },
     )
+
+    if (copyController != null && copyState?.isOpen == true) {
+        ProfileCopySettingsSheet(
+            state = copyState,
+            onSelectSource = copyController::selectSource,
+            onToggleApiKeys = copyController::toggleApiKeys,
+            onConfirm = copyController::confirm,
+            onDismiss = copyController::dismiss,
+        )
+    }
 
     if (showPinSetup && currentProfile != null) {
         PinSetupDialog(

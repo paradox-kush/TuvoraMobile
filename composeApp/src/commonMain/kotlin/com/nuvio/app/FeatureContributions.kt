@@ -119,6 +119,8 @@ fun registerLogicFeatureContributions() {
     // Calendar + reminders: the followed-title and account ports (this file is the one place that may name the
     // library / progress / watched / Trakt / TMDB / profile objects). Lazy: nothing is read until a surface asks.
     CalendarFeature.register(CalendarSourcesAdapter, CalendarAccountsAdapter, CalendarSportsAdapter)
+    // Copy Settings (profile -> profile, through sync_copy_profile_setup): phone, desktop and Apple TV.
+    com.nuvio.app.features.profilecopy.api.ProfileCopyFeature.install()
 }
 
 /**
