@@ -329,7 +329,20 @@ struct TvPlayerScreen: View {
         .animation(NuvioTokens.Motion.fast, value: skipVisible)
         .onChange(of: state?.playIntent) { _, _ in syncKeepAwake() }
         .onChange(of: state?.isEnded) { _, _ in syncKeepAwake() }
-        .onChange(of: state?.errorMessage) { _, _ in syncKeepAwake() }
+        .onChange(of: state?.errorMessage) { _, message in
+            syncKeepAwake()
+            // F2: a live channel's terminal error (its own retries and reconnects spent) switches to the next copy of
+            // the channel on another source instead of leaving the error up (TvSourceFailover, shared policy).
+            guard message != nil, isLive else { return }
+            let from = session
+            Task {
+                if let next = try? await TvSourceFailover.shared.nextAfterFailure(failed: from) {
+                    playback.continuePlaying(next, from: from, zapper: playback.zapper)
+                }
+            }
+        }
+        // F2: every live session on screen tells the failover which channel the viewer is watching.
+        .task(id: ObjectIdentifier(session)) { TvSourceFailover.shared.onPlaying(session: session) }
         .onChange(of: scenePhase) { _, phase in
             appInBackground = phase == .background
             syncKeepAwake()
@@ -701,6 +714,11 @@ private struct PlayerChrome: View {
             Text(state.replayTitle ?? session.title).font(NuvioType.headlineMedium).foregroundStyle(.white).lineLimit(1)
             if let subtitle = session.subtitle {
                 Text(ui: subtitle).font(NuvioType.titleMedium).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+            }
+            // F2: after an automatic switch, which playlist's copy is on screen.
+            if state.isLive, let backup = TvSourceFailover.shared.backupPlaylist(session: session) {
+                Text(L("Backup") + " · " + backup).font(NuvioType.labelLarge).foregroundStyle(colors.focusRing).lineLimit(1)
+                    .accessibilityIdentifier("player.backupSource")
             }
             if state.isLive {
                 // A channel that failed is not live: the error card owns the screen, so no LIVE badge beside it.

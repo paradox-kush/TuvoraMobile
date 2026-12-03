@@ -2737,6 +2737,13 @@
     <string name="compose_livetv_pinned_channel">Pinned channel</string>
     <string name="compose_livetv_search_channels">Search channels</string>
     <string name="compose_livetv_search_no_match">No channels match “%1$s”</string>
+    <!-- F1/F2: copies of one channel (other qualities, other playlists) and the automatic backup switch. -->
+    <string name="compose_livetv_sources_chip">Sources · %1$d</string>
+    <string name="compose_livetv_backup_chip">Backup · %1$s</string>
+    <string name="compose_livetv_sources_title">Sources for %1$s</string>
+    <string name="compose_livetv_sources_hint">If a source stops working, Tuvora quietly switches to the next one.</string>
+    <string name="compose_livetv_sources_playing">Playing</string>
+    <string name="compose_livetv_sources_row">%1$s · %2$s</string>
     <string name="compose_livetv_search_channels_and_shows">Search channels and shows</string>
     <string name="compose_livetv_search_tab_channels">Channels (%1$d)</string>
     <string name="compose_livetv_search_tab_shows">Shows in the guide</string>

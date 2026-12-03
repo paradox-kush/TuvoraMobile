@@ -112,7 +112,27 @@ data class LiveGuideChannel(
      * drives the float, so the marker and the float never disagree.
      */
     val pinned: Boolean = false,
+    /** The channel's guide id (tvg-id / epg_channel_id); F1 matches copies of one channel on it. */
+    val guideId: String? = null,
+    /**
+     * F1: the other copies of this channel in the same playlist ("BBC One FHD" beside "BBC One HD"), folded into this
+     * row by [com.nuvio.app.features.iptv.DuplicateChannelGrouping]. The viewer can still pick each; F2 fails over
+     * to them ([SourceFailoverPolicy]).
+     */
+    val alternates: List<LiveGuideChannel> = emptyList(),
 )
+
+/** F1/F2: one copy of a channel, from any playlist, as the sources list and the failover walk see it. */
+data class LiveChannelCopy(
+    val contentId: String,
+    val channelName: String,
+    val logo: String?,
+    val playlistId: String?,
+    val playlistName: String,
+) {
+    fun asFailoverSource(): SourceFailoverPolicy.Source =
+        SourceFailoverPolicy.Source(contentId, playlistId, playlistName, channelName)
+}
 
 /**
  * Shared live-TV data access for the docked Live screen: resolves a channel's playable URL (reusing
@@ -264,7 +284,88 @@ object LiveTvData {
     suspend fun guideChannels(contentId: String): List<LiveGuideChannel> =
         // B302: the whole lineup is mapped (a SHA-256 identity per channel), sorted and overlaid here, and the
         // caller is a LaunchedEffect on Main that re-runs on every overlay change. Off Main, same result.
-        withContext(Dispatchers.Default) { guideChannelsOffMain(contentId) }
+        withContext(Dispatchers.Default) { groupDuplicates(guideChannelsOffMain(contentId), preferredContentId = contentId) }
+
+    /**
+     * F1: copies of one channel in the list collapse into the first copy's row (the channel being watched leads its
+     * group), the rest riding along as [LiveGuideChannel.alternates]. Runs after the overlay so hidden copies stay
+     * hidden and the viewer's order decides where the entry sits.
+     */
+    internal fun groupDuplicates(rows: List<LiveGuideChannel>, preferredContentId: String?): List<LiveGuideChannel> =
+        com.nuvio.app.features.iptv.DuplicateChannelGrouping.group(rows, preferredContentId) {
+            com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(it.contentId, it.name, it.guideId)
+        }.map { g -> if (g.alternates.isEmpty()) g.primary else g.primary.copy(alternates = g.alternates) }
+
+    /**
+     * F1/F2: every copy of [channel] the viewer can play — the row itself, its same-playlist [LiveGuideChannel.alternates],
+     * then matching channels on the viewer's OTHER enabled playlists (their live lineups are the session-cached ones
+     * live search reads; nothing is fetched on a timer). The row comes first. A playlist whose lineup cannot be read
+     * just contributes nothing: the copies are a bonus over the channel itself, never a precondition for playing it.
+     */
+    suspend fun channelCopies(channel: LiveGuideChannel): List<LiveChannelCopy> = withContext(Dispatchers.Default) {
+        val accounts = XtreamRepository.uiState.value.accounts
+        fun nameOf(playlistId: String?) = accounts.firstOrNull { it.id == playlistId }?.name.orEmpty()
+        val own = (listOf(channel) + channel.alternates).map { row ->
+            val pid = playlistIdOf(row.contentId)
+            LiveChannelCopy(row.contentId, row.name, row.logo, pid, nameOf(pid))
+        }
+        val ownPlaylist = playlistIdOf(channel.contentId)
+        val target = com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(channel.contentId, channel.name, channel.guideId)
+        val others = accounts.filter { it.enabled && it.id != ownPlaylist && CONTENT_TYPE_LIVE in it.contentTypes }
+        val foreign = others.flatMap { account ->
+            val lineup = runCatching { XtreamSearchIndex.liveChannelsFor(account) }.getOrNull().orEmpty()
+            matchingCopies(target, lineup).map { ch ->
+                LiveChannelCopy(
+                    contentId = XtreamItemRegistry.liveId(account.id, ch.streamId),
+                    channelName = account.displayChannelName(ch.name),
+                    logo = ch.logo, playlistId = account.id, playlistName = account.name,
+                )
+            }
+        }
+        own + foreign
+    }
+
+    /**
+     * F1/F2 for a player that knows only the channel's id and name (Apple TV's player session): its own playlist's
+     * other copies, then other playlists' ([channelCopies]). The tuned copy comes first.
+     */
+    suspend fun channelCopiesFor(contentId: String, name: String): List<LiveChannelCopy> = withContext(Dispatchers.Default) {
+        val parsed = XtreamItemRegistry.parseId(contentId)
+        val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == parsed?.accountId }
+        val lineup = account?.let { runCatching { XtreamSearchIndex.liveChannelsFor(it) }.getOrNull() }.orEmpty()
+        val own = lineup.firstOrNull { it.streamId.toString() == parsed?.id }
+        val guideId = own?.epgChannelId
+        val target = com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(contentId, own?.name ?: name, guideId)
+        val alternates = if (account == null) emptyList() else matchingCopies(target, lineup).mapNotNull { ch ->
+            val id = XtreamItemRegistry.liveId(account.id, ch.streamId)
+            if (id == contentId) null else LiveGuideChannel(
+                contentId = id, name = account.displayChannelName(ch.name), logo = ch.logo, streamId = ch.streamId,
+                categoryId = ch.categoryId, guideId = ch.epgChannelId,
+            )
+        }
+        channelCopies(
+            LiveGuideChannel(
+                contentId = contentId, name = name, logo = own?.logo, streamId = own?.streamId ?: 0,
+                categoryId = own?.categoryId, guideId = guideId, alternates = alternates,
+            ),
+        )
+    }
+
+    /** The channels in [lineup] that are [target] (DuplicateChannelGrouping.sameChannel), with a cheap pre-filter. */
+    internal fun matchingCopies(
+        target: com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate,
+        lineup: List<XtreamChannel>,
+    ): List<XtreamChannel> {
+        val grouping = com.nuvio.app.features.iptv.DuplicateChannelGrouping
+        val targetGuide = grouping.guideKey(target.guideId)
+        // Every match ends with the target's last folded word (equal names, or the target behind a prefix).
+        val lastWord = grouping.nameKey(target.name).substringAfterLast(' ').takeIf { it.isNotEmpty() } ?: return emptyList()
+        return lineup.filter { ch ->
+            val guide = grouping.guideKey(ch.epgChannelId)
+            val maybe = if (targetGuide != null && guide != null) guide == targetGuide else ch.name.contains(lastWord, ignoreCase = true)
+            maybe && grouping.sameChannel(target, grouping.Candidate("", ch.name, ch.epgChannelId))
+        }
+    }
 
     private suspend fun guideChannelsOffMain(contentId: String): List<LiveGuideChannel> {
         val parsed = XtreamItemRegistry.parseId(contentId) ?: return emptyList()
@@ -289,6 +390,7 @@ object LiveTvData {
                 hasArchive = CatchUpEpgRepository.supportsCatchUp(account, ch.m3uCatchUp) && ch.hasArchive,
                 catchUpDays = ch.catchUpDays,
                 entityId = com.nuvio.app.features.iptv.identity.IptvIdentity.entityId(account.id, ch.name, ch.epgChannelId),
+                guideId = ch.epgChannelId,
             )
         }
         // The channel column is the fully-materialized surface (the whole account, no paging), so the

@@ -1071,6 +1071,11 @@ private struct LiveGuideView: View {
                                             Button("Move down") { TvLiveGuide.shared.movePinned(shown: visible, channel: channel, delta: 1) }
                                         }
                                     }
+                                    // F1: copies of this channel folded into its row (HD/FHD, …) stay pickable here; other
+                                    // playlists' copies are the automatic backups (TvSourceFailover).
+                                    ForEach(channel.alternates, id: \.contentId) { copy in
+                                        Button(L("Play source") + " · " + copy.name) { select(copy) }
+                                    }
                                     // NuvioTV MENU on a channel: hide it (personalization overlay, synced).
                                     Button("Hide channel") {
                                         TvIptvPersonalize.shared.hideChannel(channel: channel)

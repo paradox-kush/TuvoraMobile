@@ -218,6 +218,14 @@ fun LiveTvScreen(
     var currentContentId by remember { mutableStateOf(initialContentId) }
     var currentTitle by remember { mutableStateOf(initialTitle) }
     var currentLogo by remember { mutableStateOf(initialLogo) }
+    // F1/F2: the guide row the viewer tuned. [currentContentId] is the copy PLAYING: a failover moves it to a backup copy
+    // while the row (highlight, zap, sources) stays the viewer's channel.
+    var rowContentId by remember { mutableStateOf(initialContentId) }
+    val failover = remember { SourceFailoverSession().apply { start(initialContentId, emptyList()) } }
+    var channelCopies by remember { mutableStateOf<List<LiveChannelCopy>>(emptyList()) }
+    var showSources by remember { mutableStateOf(false) }
+    // A playback error the one automatic re-resolve did not take (spent for this tune): terminal, so F2 may fail over.
+    var playbackErrorSpent by remember { mutableStateOf(false) }
 
     // Publish the channel in the player to the game screen's Watch block ("watching" vs "browsing").
     // And to the playing-channels holder sports alerts read (set / clear exactly this id: never another player's).
@@ -522,6 +530,7 @@ fun LiveTvScreen(
         snapshot = PlayerPlaybackSnapshot()
         resolveError = false
         playbackError = null
+        playbackErrorSpent = false
         reconnectGaveUp = false
         // Bounded (BoundedLoad): a portal that never answers create_link ends as the error pill + Retry,
         // not a spinner over a black player.
@@ -648,6 +657,8 @@ fun LiveTvScreen(
         freezeReconnector.onUserRetry()
         autoRefreshGuard.reset()
         stalkerFallback.reset()
+        // F2: the viewer's Retry starts the backup walk over from the copy on screen.
+        failover.start(currentContentId, channelCopies.map { it.asFailoverSource() })
         val reopen = replayRetry
         val session = catchUp
         when (ReplayRetryPolicy.stepFor(hasPendingReopen = reopen != null, session = session?.let { ReplayRetryPolicy.Session(it.singleUse) })) {
@@ -688,7 +699,7 @@ fun LiveTvScreen(
         if (playbackError == null) return@LaunchedEffect
         // B259: the stream's connection ended with this error: the provider's one-connection window starts now.
         connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
-        if (autoRefreshGuard.admit(snapshot.positionMs)) spacedAutomaticReMint { retryTick++ }
+        if (autoRefreshGuard.admit(snapshot.positionMs)) spacedAutomaticReMint { retryTick++ } else playbackErrorSpent = true
     }
 
     // Defence in depth for CatchUpPlayback.sessionSurvivesChannel: whatever moved the channel — a
@@ -906,11 +917,33 @@ fun LiveTvScreen(
         // the archive session is torn down first rather than leaving a replay URL wearing another
         // channel's identity. See CatchUpPlayback.allowsChannelChange.
         if (!CatchUpPlayback.allowsChannelChange(replayOnScreen())) exitCatchUp()
-        if (channel.contentId == currentContentId) return
+        if (channel.contentId == currentContentId && channel.contentId == rowContentId) return
+        // F2: a zap is the viewer's tune: a fresh backup walk for the new channel (its copies load below).
+        if (channel.contentId != rowContentId) channelCopies = emptyList()
+        rowContentId = channel.contentId
+        failover.start(channel.contentId, channelCopies.map { it.asFailoverSource() })
         currentContentId = channel.contentId
         currentTitle = channel.name
         currentLogo = channel.logo
         retryTick = 0   // a fresh channel is a first tune, not a retry — its resolve must not mint
+    }
+
+    /** F1: the viewer picked one copy from the sources sheet: tune it, and restart the backup walk from it. */
+    fun pickSource(copy: LiveChannelCopy) {
+        if (!CatchUpPlayback.allowsChannelChange(replayOnScreen())) exitCatchUp()
+        failover.start(copy.contentId, channelCopies.map { it.asFailoverSource() })
+        if (copy.contentId == currentContentId) return
+        currentContentId = copy.contentId
+        retryTick = 0
+    }
+
+    // F1/F2: every copy of the tuned row (its own alternates, then other playlists' matches), read once per row.
+    // Not a poll: it re-runs only when the row or the lineup changes.
+    LaunchedEffect(rowContentId, channels) {
+        val row = channels.firstOrNull { it.contentId == rowContentId } ?: return@LaunchedEffect
+        val copies = LiveTvData.channelCopies(row)
+        channelCopies = copies
+        failover.addSources(copies.map { it.asFailoverSource() })
     }
 
     /** F5: an airing's button in "Shows in the guide". */
@@ -959,7 +992,7 @@ fun LiveTvScreen(
         )
     }
     fun zapBy(delta: Int) {
-        val targetId = LiveFullscreenControlsPolicy.neighbour(channels.map { it.contentId }, currentContentId, delta) ?: return
+        val targetId = LiveFullscreenControlsPolicy.neighbour(channels.map { it.contentId }, rowContentId, delta) ?: return
         channels.firstOrNull { it.contentId == targetId }?.let(::switchTo)
     }
 
@@ -1206,6 +1239,21 @@ fun LiveTvScreen(
                 retriedInsideConnectionWindow = retriedInsideConnectionWindow,
             )
         } else LiveTvFailureReasonPolicy.Reason.UNKNOWN
+        // F2: a TERMINAL live failure (every open retry, re-resolve and reconnect on this copy spent) switches to the
+        // next copy of the channel instead of leaving the error up (SourceFailoverPolicy). Nothing left: the error stays.
+        val terminalLive = !isCatchUp && (resolveError || startupFailed || reconnectGaveUp || playbackErrorSpent)
+        LaunchedEffect(terminalLive) {
+            if (!terminalLive) return@LaunchedEffect
+            val backup = failover.onTerminalFailure(
+                failedContentId = currentContentId,
+                offline = networkStatus.condition == NetworkCondition.NoInternet,
+                replay = isCatchUp,
+                playlistWide = SourceFailoverPolicy.isPlaylistWide(failureReason),
+            ) ?: return@LaunchedEffect
+            currentContentId = backup.contentId
+            retryTick = 0
+        }
+        val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
             if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
@@ -1614,6 +1662,14 @@ fun LiveTvScreen(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+                // F2: fullscreen hides the guide, so the backup notice rides on the picture there.
+                if (fullscreen && backupPlaying != null) {
+                    LiveSourcesChip(
+                        copyCount = channelCopies.size, backupPlaylist = backupPlaying.playlistName,
+                        onClick = { showSources = true },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = NuvioTokens.Space.s12),
+                    )
+                }
                 catchUp?.let { session ->
                     CatchUpScrubBar(
                         session = session,
@@ -1632,6 +1688,12 @@ fun LiveTvScreen(
                     CatchUpNoticeBar(notice = notice, colors = colors, onDismiss = { catchUpNotice = null })
                 }
                 NowBar(logo = currentLogo, title = currentTitle, nowNext = nowNext, nowMs = nowMs, colors = colors)
+                // F1/F2: "Sources · N" for a channel with copies, "Backup · <playlist>" after a failover.
+                LiveSourcesChip(
+                    copyCount = channelCopies.size, backupPlaylist = backupPlaying?.playlistName,
+                    onClick = { showSources = true },
+                    modifier = Modifier.padding(start = NuvioTokens.Space.s12, top = NuvioTokens.Space.s6),
+                )
                 GuideSearchField(
                     query = guideQuery,
                     onQueryChange = { guideQuery = it },
@@ -1666,7 +1728,7 @@ fun LiveTvScreen(
                     )
                 } else LiveGuideGrid(
                     channels = shownChannels,
-                    currentContentId = currentContentId,
+                    currentContentId = rowContentId,
                     nowMs = nowMs,
                     windowStartMs = guideAnchorMs,
                     // Travel floor = the deepest window any visible channel declares; each cell
@@ -1704,6 +1766,15 @@ fun LiveTvScreen(
                 // F03: a pinned channel moves within the pinned ones (synced overlay positions).
                 onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1),
                 onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1),
+            )
+        }
+        if (showSources) {
+            LiveChannelSourcesSheet(
+                channelName = channels.firstOrNull { it.contentId == rowContentId }?.name ?: currentTitle,
+                copies = channelCopies,
+                playingContentId = currentContentId,
+                onPick = ::pickSource,
+                onDismiss = { showSources = false },
             )
         }
         // F14: the "Choose guide channel" dialog outlives the menu that opened it.
