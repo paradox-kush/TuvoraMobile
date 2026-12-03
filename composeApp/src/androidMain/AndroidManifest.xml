@@ -28,6 +28,10 @@
         <receiver
             android:name="com.nuvio.app.features.recordings.internal.RecordingAlarmReceiver"
             android:exported="false" />
+        <!-- F5 programme reminders: posts the "starts in 5 min" notification when its alarm goes off. -->
+        <receiver
+            android:name="com.nuvio.app.features.notifications.ProgrammeReminderReceiver"
+            android:exported="false" />
         <!-- System broadcasts reach a non-exported receiver (the sender is the system). Re-arms alarms only: it must never start the mediaPlayback service (Android 15 forbids that from BOOT_COMPLETED). -->
         <receiver
             android:name="com.nuvio.app.features.recordings.internal.RecordingSystemReceiver"

@@ -416,6 +416,39 @@ object LiveTvData {
     // --- Catch-up ------------------------------------------------------------------------------
 
     /** The playlist that owns [contentId], or null when it isn't a live Xtream channel. */
+    /**
+     * F5 "Shows in the guide": every stored airing whose title matches [query] on [channels] (the guide's own
+     * lineup, overlay applied), grouped by show — see [GuideProgrammeSearchPolicy]. Local reads only: the account's
+     * stored guide (its XMLTV lane, plus the panel-keyed catch-up / Stalker rows that share the main partition).
+     * Throws when the store cannot be read: the caller shows Failed with Retry, never "no shows".
+     */
+    internal suspend fun searchGuideProgrammes(
+        channels: List<LiveGuideChannel>,
+        query: String,
+        nowMs: Long,
+        canRecord: Boolean,
+        canRemind: Boolean,
+    ): List<GuideProgrammeSearchPolicy.Group> = withContext(Dispatchers.Default) {
+        val tokens = GuideProgrammeSearchPolicy.queryTokens(query)
+        val first = channels.firstOrNull() ?: return@withContext emptyList()
+        if (tokens.isEmpty()) return@withContext emptyList()
+        val (account, _) = accountFor(first.contentId) ?: return@withContext emptyList()
+        val window = GuideProgrammeSearchPolicy.searchWindow(nowMs, channels.maxOfOrNull { it.catchUpDays } ?: 0)
+        val guideKeys = XmltvClient.guideKeysBySid(account)
+        val byKey = HashMap<String, MutableList<GuideProgrammeSearchPolicy.Channel>>()
+        for (ch in channels) {
+            val c = GuideProgrammeSearchPolicy.Channel(ch.contentId, ch.name, ch.logo, ch.hasArchive, ch.catchUpDays)
+            // XMLTV rows carry the guide key; panel-keyed rows (catch-up table, Stalker bulk guide) carry the sid.
+            guideKeys[ch.streamId]?.let { byKey.getOrPut(it) { ArrayList() }.add(c) }
+            byKey.getOrPut(ch.streamId.toString()) { ArrayList() }.add(c)
+        }
+        val partitions = listOf(account.id, XmltvClient.partitionOf(account)).distinct()
+        val hits = partitions.flatMap { partition ->
+            IptvContentDb.epgTitleSearch(partition, tokens, window.first, window.last, GuideProgrammeSearchPolicy.STORE_LIMIT)
+        }.map { GuideProgrammeSearchPolicy.Hit(it.channelId, it.title, it.startMs, it.endMs, it.hasArchive) }
+        GuideProgrammeSearchPolicy.search(query, hits, byKey, nowMs, canRecord, canRemind)
+    }
+
     private fun accountFor(contentId: String): Pair<XtreamAccount, Int>? {
         val parsed = XtreamItemRegistry.parseId(contentId) ?: return null
         if (parsed.kind != XtreamKind.LIVE) return null

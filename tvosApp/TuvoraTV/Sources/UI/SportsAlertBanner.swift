@@ -173,11 +173,13 @@ final class SelectHoldHostView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
-        SportsAlertCenter.shared.perform()
+        // The sports banner sits on top, so it wins; otherwise the programme-reminder card (F5) under it.
+        if SportsAlertCenter.shared.bannerOnScreen { SportsAlertCenter.shared.perform() }
+        else if ProgrammeReminderCenter.shared.cardOnScreen { ProgrammeReminderCenter.shared.watch() }
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-        SportsAlertCenter.shared.bannerOnScreen
+        SportsAlertCenter.shared.bannerOnScreen || ProgrammeReminderCenter.shared.cardOnScreen
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

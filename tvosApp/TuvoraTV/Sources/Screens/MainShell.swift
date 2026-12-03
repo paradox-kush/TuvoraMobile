@@ -77,6 +77,8 @@ struct MainShell: View {
     @ObservedObject private var contentFocus = ContentFocusActivity.shared
     /// Sports alerts: the banner drawn top-right (never focusable) and what holding Select on it does.
     @ObservedObject private var alerts = SportsAlertCenter.shared
+    /// F5 programme reminders: the card under the sports banner; hold Select on it to watch.
+    @ObservedObject private var reminders = ProgrammeReminderCenter.shared
 
     private func openRail() {
         railEngaged = true
@@ -172,12 +174,17 @@ struct MainShell: View {
         .overlay(alignment: .bottom) { toast(colors) }
         // Sports alerts: top-right, outside the focus system (text only, no hit testing). The window-level hold
         // recognizer is armed only while a banner exists, and acts only while one is on screen (shell or player).
-        .overlay(alignment: .topTrailing) { SportsAlertOverlay().environment(\.nuvio, colors) }
-        .background(SelectHoldCatcher(armed: alerts.banner != nil).frame(width: 0, height: 0))
+        .overlay(alignment: .topTrailing) {
+            VStack(alignment: .trailing, spacing: 0) { SportsAlertOverlay(); ProgrammeReminderOverlay() }
+                .environment(\.nuvio, colors)
+        }
+        .background(SelectHoldCatcher(armed: alerts.banner != nil || reminders.card != nil).frame(width: 0, height: 0))
         .task { await alerts.observe() }
+        .task { await reminders.observe() }
         .onAppear {
             alerts.shellMounted = true
             alerts.playback = playback
+            reminders.playback = playback
             alerts.openSports = {
                 railEngaged = false
                 railFocus = nil
