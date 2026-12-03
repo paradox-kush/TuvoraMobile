@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1139,6 +1140,9 @@ private fun PlayerActionPillButton(
  */
 internal val LocalLiveTransportSlot = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
 
+/** Fork (S1b): drawn after the LIVE badge — the live player's Game control. Null = nothing. */
+internal val LocalLiveBadgeTrailingSlot = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
+
 /** Fork: the LIVE badge row that stands in for the scrubber on live streams. */
 @Composable
 private fun LiveBadgeRow(metrics: PlayerLayoutMetrics) {
@@ -1147,6 +1151,7 @@ private fun LiveBadgeRow(metrics: PlayerLayoutMetrics) {
         transport()
         return
     }
+    val trailing = LocalLiveBadgeTrailingSlot.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1156,6 +1161,10 @@ private fun LiveBadgeRow(metrics: PlayerLayoutMetrics) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LiveBadge(fontSize = metrics.timeSize)
+        if (trailing != null) {
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        }
     }
 }
 @Composable

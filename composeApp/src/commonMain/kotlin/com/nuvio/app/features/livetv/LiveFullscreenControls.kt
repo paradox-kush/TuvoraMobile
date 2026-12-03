@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.livetv.pause.LivePauseState
 import com.nuvio.app.features.player.LocalLiveTransportSlot
+import com.nuvio.app.features.player.LocalLiveBadgeTrailingSlot
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -71,6 +73,8 @@ internal fun LiveFullscreenControls(
     pauseState: LivePauseState = LivePauseState.Off,
     onSeekInWindow: (Long) -> Unit = {},
     onGoLive: () -> Unit = {},
+    /** S1b: the Game control after the LIVE badge; null = no confident game on this channel. */
+    onOpenGame: (() -> Unit)? = null,
 ) {
     // Track lists are read when a picker opens (engines answer from observed state); the tick
     // re-reads them after a pick so the selection mark follows.
@@ -103,12 +107,17 @@ internal fun LiveFullscreenControls(
                     LivePauseScrub(s, colors, onSeek = { onSeekInWindow(it); onInteraction() })
                     Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
                         LiveBadge(danger = colors.danger, behindLiveMs = s.behindLiveMs, onGoLive = onGoLive)
+                        if (onOpenGame != null) {
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                            LiveGameChip({ onOpenGame(); onInteraction() })
+                        }
                     }
                 }
             }
         }
         AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
-          CompositionLocalProvider(LocalLiveTransportSlot provides transport) {
+          val gameSlot: (@Composable () -> Unit)? = onOpenGame?.let { open -> { LiveGameChip({ open(); onInteraction() }) } }
+          CompositionLocalProvider(LocalLiveTransportSlot provides transport, LocalLiveBadgeTrailingSlot provides gameSlot) {
             PlayerControlsShell(
                 title = title,
                 streamTitle = programmeTitle.orEmpty(),

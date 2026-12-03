@@ -150,6 +150,25 @@ data class TvMoment(
     val key: String? = null,
 )
 
+/**
+ * The game's highlights (S4), as Mobile's "Watch highlights" row. [playable] = a media file the app's player opens; otherwise
+ * [notice] says plainly why the TV can't play it (YouTube / web page) — never a button that silently does nothing.
+ */
+data class TvHighlights(val url: String, val thumbnail: String?, val playable: Boolean, val notice: String?) {
+    companion object {
+        internal fun of(block: com.nuvio.app.features.sportsdetail.api.HighlightsBlock?): TvHighlights? {
+            val url = block?.url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val kind = com.nuvio.app.features.sportsdetail.internal.HighlightsLinkPolicy.kind(url)
+            return TvHighlights(
+                url = url,
+                thumbnail = block.thumbnail?.takeIf { it.isNotBlank() },
+                playable = kind == com.nuvio.app.features.sportsdetail.internal.HighlightsLinkPolicy.Kind.PLAYABLE,
+                notice = com.nuvio.app.features.sportsdetail.internal.HighlightsLinkPolicy.tvNotice(kind),
+            )
+        }
+    }
+}
+
 data class TvGameScreenModel(
     val gameId: String,
     val scoreboard: TvScoreboard,
@@ -170,6 +189,8 @@ data class TvGameScreenModel(
     val leftFit: TvLeftFit = TvLeftFit(showChart = true, showLastPlay = true),
     /** VoiceOver: posted only on a score change, once per update ("Dallas 2, Buffalo 0"). */
     val announcement: String?,
+    /** "Watch highlights" (S4); null when the feed has none for this game state. */
+    val highlights: TvHighlights? = null,
 ) {
     companion object {
         /** Dark card surface the team colours are made to read against (NuvioTheme backgroundCard family). */
@@ -217,6 +238,7 @@ data class TvGameScreenModel(
                 moments = moments.mapNotNull(::moment),
                 field = field, soccer = soccer, pitch = pitch, basketball = basketball, hockey = hockey, leftFit = leftFit,
                 announcement = announcement(detail, moments),
+                highlights = TvHighlights.of(detail.blocks.filterIsInstance<com.nuvio.app.features.sportsdetail.api.HighlightsBlock>().firstOrNull()),
             )
         }
 

@@ -475,6 +475,10 @@ class TvPlayerSession(
     val currentEpisode: Int? get() = launch.episodeNumber
     val currentVideoId: String get() = launch.videoId ?: launch.parentMetaId
 
+    /** The IPTV channel this session plays live (not a replay, not a direct URL); null otherwise. The live player's Game control (S1b) keys on it. */
+    val liveChannelId: String?
+        get() = launch.videoId?.takeIf { launch.streamType == "live" && launch.liveReplay == null && !launch.parentMetaId.startsWith(TvPlayerLaunches.DIRECT_PREFIX) }
+
     private fun loadSeries() {
         if (launch.seasonNumber == null || launch.episodeNumber == null || seriesMeta != null) return
         scope.launch {

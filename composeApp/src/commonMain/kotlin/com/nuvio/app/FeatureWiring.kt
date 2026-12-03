@@ -82,6 +82,8 @@ fun registerFeatureContributions() {
     IptvHubContentAccess.register(XtreamHubContent)
     SetupCodeEntryAccess.register(SetupCodeEntryImpl)
     SportsHubContentAccess.register(RadarHubContent)
+    // The live player's Game control (S1b): which Sports game the channel is showing, and its page over the player.
+    com.nuvio.app.core.contracts.LiveGamePanelAccess.register(com.nuvio.app.features.radar.RadarLiveGamePanel)
     LiveTvContentAccess.register(LiveTvContentImpl)
     com.nuvio.app.core.contracts.RecordingsContentAccess.register(com.nuvio.app.features.recordings.api.RecordingsContentImpl)
     // In-app announcements card on Home (lazy: the repository touches storage on first refresh).
