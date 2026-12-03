@@ -52,7 +52,7 @@ private class RuleFiles : RecordingFiles {
     override suspend fun delete(path: String) {}
 }
 
-private object NoSaver : RecordingSaver {
+private object RulesNoSaver : RecordingSaver {
     override suspend fun save(req: SaveRequest, progress: (Long) -> Unit): SaveOutcome = error("rules never save")
 }
 
@@ -85,7 +85,7 @@ private class RulesRig(capabilities: RecordingCapabilities = RecordingCapabiliti
     val files = RuleFiles()
     val alarms = RuleAlarms()
     var wall = NOW
-    val repo = RecordingsRepository(files, alarms, NoSaver, capabilities, clock = { wall })
+    val repo = RecordingsRepository(files, alarms, RulesNoSaver, capabilities, clock = { wall })
     val guide = FakeGuide()
     val runner = RecordingRulesRunner(repo, guide, FixedOffsetCalendar(), clock = { wall })
 
