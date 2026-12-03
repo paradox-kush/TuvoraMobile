@@ -31,6 +31,15 @@ data class CollectionCatalogSource(
     val genre: String? = null,
 )
 
+/** One picked title of a `titles` source; the app loads the real title from TMDB by id. */
+@Immutable
+@Serializable
+data class CollectionTitleItem(
+    val tmdbId: Int,
+    val mediaType: String,
+    val name: String? = null,
+)
+
 @Immutable
 @Serializable
 data class CollectionSource(
@@ -47,7 +56,11 @@ data class CollectionSource(
     val sortBy: String? = null,
     val sortHow: String? = null,
     val filters: TmdbCollectionFilters? = null,
+    val items: List<CollectionTitleItem>? = null,
 ) {
+    val isTitles: Boolean
+        get() = provider.equals("titles", ignoreCase = true)
+
     val isTmdb: Boolean
         get() = provider.equals("tmdb", ignoreCase = true)
 
@@ -55,7 +68,7 @@ data class CollectionSource(
         get() = provider.equals("trakt", ignoreCase = true)
 
     fun addonCatalogSource(): CollectionCatalogSource? {
-        if (isTmdb || isTrakt) return null
+        if (isTmdb || isTrakt || isTitles) return null
         val sourceAddonId = addonId?.takeIf { it.isNotBlank() } ?: return null
         val sourceType = type?.takeIf { it.isNotBlank() } ?: return null
         val sourceCatalogId = catalogId?.takeIf { it.isNotBlank() } ?: return null
@@ -70,6 +83,8 @@ data class CollectionSource(
 
 internal fun CollectionSource.catalogRouteKey(): String =
     when {
+        isTitles -> "titles_${PickedTitlesPolicy.itemsKey(items)}"
+
         isTmdb -> {
             "tmdb_${tmdbSourceType}_${tmdbId}_${mediaType}_${sortBy}_${filters.hashCode()}"
         }

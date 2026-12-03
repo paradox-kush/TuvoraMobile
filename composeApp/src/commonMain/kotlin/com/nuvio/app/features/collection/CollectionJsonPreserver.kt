@@ -112,10 +112,29 @@ internal object CollectionJsonPreserver {
         // `filters` is a nested object: merge it key by key too, so a filter this build doesn't model survives a push.
         val rawFilters = raw?.get("filters") as? JsonObject
         val encodedFilters = encoded["filters"] as? JsonObject
-        val overrides = if (rawFilters != null && encodedFilters != null) {
-            mapOf("filters" to mergeObjects(rawFilters, encodedFilters))
-        } else {
-            emptyMap()
+        val overrides = buildMap<String, JsonElement> {
+            if (rawFilters != null && encodedFilters != null) {
+                put("filters", mergeObjects(rawFilters, encodedFilters))
+            }
+            // Picked titles: merge each item with its raw twin (matched by media+id) so a field
+            // this build doesn't model inside an item survives a push too.
+            val rawItems = raw?.get("items") as? JsonArray
+            val encodedItems = encoded["items"] as? JsonArray
+            if (rawItems != null && encodedItems != null) {
+                val rawByKey = rawItems.mapNotNull { it as? JsonObject }
+                    .mapNotNull { obj -> titleItemKey(obj)?.let { it to obj } }
+                    .toMap()
+                put(
+                    "items",
+                    buildJsonArray {
+                        encodedItems.forEach { item ->
+                            val obj = item as? JsonObject
+                            val rawItem = obj?.let { titleItemKey(it) }?.let { rawByKey[it] }
+                            add(if (obj != null) mergeObjects(rawItem, obj) else item)
+                        }
+                    },
+                )
+            }
         }
         return mergeObjects(raw, encoded, overrides)
     }
@@ -178,6 +197,13 @@ internal object CollectionJsonPreserver {
                 val sortHow = obj["sortHow"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 "$provider|$listId|$mediaType|$sortBy|$sortHow"
             }
+            provider.equals("titles", ignoreCase = true) -> {
+                // Stable across a round trip: the ordered "type:id" list of its items.
+                val items = (obj["items"] as? JsonArray).orEmpty()
+                    .mapNotNull { it as? JsonObject }
+                    .joinToString(",") { titleItemKey(it).orEmpty() }
+                "$provider|$items"
+            }
             provider.equals("addon", ignoreCase = true) -> {
                 val addonId = obj["addonId"]?.jsonPrimitive?.contentOrNull
                 val type = obj["type"]?.jsonPrimitive?.contentOrNull
@@ -192,6 +218,12 @@ internal object CollectionJsonPreserver {
             // object (with its unmodelled fields) matches the re-encoded source it decoded to.
             else -> knownFieldsKey(provider, obj)
         }
+    }
+
+    private fun titleItemKey(obj: JsonObject): String? {
+        val id = obj["tmdbId"]?.jsonPrimitive?.contentOrNull ?: return null
+        val media = obj["mediaType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        return "${TmdbCollectionMediaType.fromString(media).value}:$id"
     }
 
     private fun knownFieldsKey(provider: String, obj: JsonObject): String =

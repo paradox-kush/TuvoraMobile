@@ -885,6 +885,11 @@ private fun FolderEditorPage(
                                         source = source,
                                         onRemove = { CollectionEditorRepository.removeCatalogSource(index) },
                                     )
+                                } else if (source.isTitles) {
+                                    FolderTitlesSourceCard(
+                                        source = source,
+                                        onRemove = { CollectionEditorRepository.removeCatalogSource(index) },
+                                    )
                                 } else if (source.isTrakt) {
                                     FolderTraktSourceCard(
                                         source = source,
@@ -2231,6 +2236,46 @@ private fun FolderTmdbSourceCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun FolderTitlesSourceCard(
+    source: CollectionSource,
+    onRemove: () -> Unit,
+) {
+    NuvioSurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = source.title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.source_tmdb),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(
+                        Res.string.collections_editor_titles_source_subtitle,
+                        PickedTitlesPolicy.subtitleCount(source.items),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(Res.string.action_remove),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

@@ -506,7 +506,7 @@ object HomeRepository {
         forceRefresh: Boolean,
     ): List<MetaPreview> {
         val page = when {
-            isTmdb -> TmdbCollectionSourceResolver.resolve(source = this, page = 1)
+            isTmdb || isTitles -> TmdbCollectionSourceResolver.resolve(source = this, page = 1)
             isTrakt -> TraktPublicListSourceResolver.resolve(source = this, page = 1)
             else -> {
                 val catalogSource = addonCatalogSource() ?: return emptyList()

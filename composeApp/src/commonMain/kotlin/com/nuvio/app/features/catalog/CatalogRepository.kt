@@ -238,7 +238,7 @@ private suspend fun fetchCollectionSourcePage(
         ?: error(getString(Res.string.catalog_load_failed))
 
     return when {
-        source.isTmdb -> TmdbCollectionSourceResolver.resolve(source = source, page = page)
+        source.isTmdb || source.isTitles -> TmdbCollectionSourceResolver.resolve(source = source, page = page)
         source.isTrakt -> TraktPublicListSourceResolver.resolve(source = source, page = page)
         else -> error(getString(Res.string.catalog_load_failed))
     }

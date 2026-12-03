@@ -2336,6 +2336,7 @@
     <string name="collections_tmdb_company_not_found">TMDB company not found</string>
     <string name="collections_tmdb_discover_no_data">TMDB discover returned no data</string>
     <string name="collections_tmdb_list_not_found">TMDB list not found</string>
+    <string name="collections_editor_titles_source_subtitle">%1$d titles</string>
     <string name="collections_tmdb_missing_collection_id">Missing TMDB collection ID</string>
     <string name="collections_tmdb_missing_list_id">Missing TMDB list ID</string>
     <string name="collections_tmdb_missing_person_id">Missing TMDB person ID</string>
