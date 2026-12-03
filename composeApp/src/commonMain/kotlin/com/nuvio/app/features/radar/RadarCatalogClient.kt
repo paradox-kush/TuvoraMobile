@@ -29,10 +29,10 @@ internal object RadarCatalogClient {
 
     /**
      * Leagues we deliberately didn't curate, for the "add a league" picker. Either browse by
-     * country (optionally narrowed to one sport) or free-text search. Empty on any failure —
-     * the picker shows "nothing found" rather than an error state.
+     * country (optionally narrowed to one sport) or free-text search. Null on any failure, so the search shows a
+     * failure with Retry instead of "nothing found" ([RadarLoadPolicy.search]); empty is a good answer.
      */
-    suspend fun searchLeagues(country: String = "", sport: String = "", text: String = ""): List<RadarLeague> {
+    suspend fun searchLeagues(country: String = "", sport: String = "", text: String = ""): List<RadarLeague>? {
         if (country.isBlank() && text.isBlank()) return emptyList()
         return runCatching {
             val response = SupabaseProvider.client.functions.invoke(
@@ -47,15 +47,15 @@ internal object RadarCatalogClient {
                 },
             )
             json.decodeFromString<RadarLeagueSearchResponse>(response.bodyAsText()).leagues
-        }.onFailure { e -> log.w(e) { "league search — FAILED" } }.getOrDefault(emptyList())
+        }.onFailure { e -> log.w(e) { "league search — FAILED" } }.getOrNull()
     }
 
     /**
      * Free-text club search for the "follow a team" picker. There is no browse-by-country
      * fallback here as there is for leagues: nobody scrolls to their club through a list of
-     * every team in a country, they type its name.
+     * every team in a country, they type its name. Null on any failure (see [searchLeagues]).
      */
-    suspend fun searchTeams(text: String): List<RadarTeam> {
+    suspend fun searchTeams(text: String): List<RadarTeam>? {
         if (text.isBlank()) return emptyList()
         return runCatching {
             val response = SupabaseProvider.client.functions.invoke(
@@ -63,6 +63,6 @@ internal object RadarCatalogClient {
                 body = buildJsonObject { put("team_search", text) },
             )
             json.decodeFromString<RadarTeamSearchResponse>(response.bodyAsText()).teams
-        }.onFailure { e -> log.w(e) { "team search — FAILED" } }.getOrDefault(emptyList())
+        }.onFailure { e -> log.w(e) { "team search — FAILED" } }.getOrNull()
     }
 }
