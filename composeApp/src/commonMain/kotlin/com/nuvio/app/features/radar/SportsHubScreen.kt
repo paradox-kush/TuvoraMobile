@@ -305,7 +305,7 @@ fun SportsHubScreen(
 
 /** The game page's alerts chip for [fx], or null when the game is neither in a followed league nor has a followed team. */
 @Composable
-private fun gameAlertsChip(state: RadarUiState, fx: RadarFixture): com.nuvio.app.features.sportsdetail.api.GameAlertsChip? {
+internal fun gameAlertsChip(state: RadarUiState, fx: RadarFixture): com.nuvio.app.features.sportsdetail.api.GameAlertsChip? {
     val signedIn by com.nuvio.app.features.radar.alerts.SportsAlerts.signedIn.collectAsStateWithLifecycle()
     if (fx.startEpochMs == null) return null
     return com.nuvio.app.features.radar.alerts.SportsAlerts.gameChip(state, radarFixtureKey(fx), fx.leagueId, fx.homeId, fx.awayId, signedIn)

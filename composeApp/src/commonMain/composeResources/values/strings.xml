@@ -2741,6 +2741,7 @@
     <string name="compose_livetv_previous_channel">Previous channel</string>
     <string name="compose_livetv_next_channel">Next channel</string>
     <string name="compose_livetv_fullscreen">Fullscreen</string>
+    <string name="compose_livetv_game">Game</string>
     <string name="compose_livetv_guide_back_to_now">Back to now</string>
     <string name="compose_livetv_guide_earlier">Earlier</string>
     <string name="compose_livetv_guide_later">Later</string>

@@ -955,6 +955,22 @@ fun LiveTvScreen(
         }
     }
 
+    // S1b: the Sports game this channel is showing now (confident matches only, NowShowingGamePolicy) -> the Game control.
+    // Re-asked when the channel, its programme or the minute changes; the port itself never fetches on a timer.
+    val liveGamePanel = remember { com.nuvio.app.core.contracts.LiveGamePanelAccess.current() }
+    val gameProgramme = nowNext.now?.takeIf { catchUp == null }
+    var nowShowingGame by remember(currentContentId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(liveGamePanel, currentTitle, gameProgramme?.title, gameProgramme?.startMs, nowMs / 60_000L, catchUp == null) {
+        if (liveGamePanel == null || catchUp != null) { nowShowingGame = null; return@LaunchedEffect }
+        liveGamePanel.nowShowing(
+            currentTitle,
+            gameProgramme?.let { com.nuvio.app.core.contracts.LiveProgrammeNow(it.title, it.description, it.startMs, it.endMs) },
+            nowMs,
+        ).collect { nowShowingGame = it }
+    }
+    var gamePanelKey by remember { mutableStateOf<String?>(null) }
+    val openGame: (() -> Unit)? = nowShowingGame?.let { key -> { gamePanelKey = key } }
+
     // --- Live pause / rewind (one controller per player instance; the screen only renders its state) ------
     val pause = rememberLivePauseController(
         instanceId = LIVE_TV_PAUSE_INSTANCE,
@@ -1488,6 +1504,7 @@ fun LiveTvScreen(
                         pauseState = pauseState,
                         onSeekInWindow = pause::seekInWindow,
                         onGoLive = pause::goLive,
+                        onOpenGame = openGame,
                     )
                 } else if (fullscreen) {
                     FullscreenControls(
@@ -1521,6 +1538,7 @@ fun LiveTvScreen(
                         onPlayPause = onPlayPause,
                         onEnterFullscreen = { setFullscreen(true) },
                         onStreamInfo = ::openStreamInfo,
+                        onOpenGame = openGame,
                         onBack = if (isCatchUp) ::exitCatchUp else onBack,
                     )
                 }
@@ -1658,6 +1676,16 @@ fun LiveTvScreen(
                 } else null,
             )
         }
+
+        // S1b: the game page over the player (the channel keeps playing underneath; Back returns to it).
+        val panelKey = gamePanelKey
+        if (panelKey != null && liveGamePanel != null) {
+            liveGamePanel.Panel(
+                gameKey = panelKey,
+                onClose = { gamePanelKey = null },
+                onPlayChannel = { id -> channels.firstOrNull { it.contentId == id }?.let(::switchTo) },
+            )
+        }
     }
 }
 
@@ -1756,6 +1784,8 @@ private fun DockedPlayerOverlay(
     onPlayPause: () -> Unit,
     onEnterFullscreen: () -> Unit,
     onStreamInfo: () -> Unit,
+    /** S1b: opens the game page for the game this channel is showing; null = no confident game, no control. */
+    onOpenGame: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1773,6 +1803,10 @@ private fun DockedPlayerOverlay(
                 LiveTvFailureReasonPolicy.Badge.NONE -> Unit
             }
             Spacer(Modifier.weight(1f))
+            if (onOpenGame != null) {
+                LiveGameChip(onOpenGame)
+                Spacer(Modifier.width(NuvioTokens.Space.s8))
+            }
             OverlayIconButton(Icons.Rounded.Info, stringResource(Res.string.cd_stream_info), onStreamInfo)
             Spacer(Modifier.width(NuvioTokens.Space.s8))
             OverlayIconButton(Icons.Filled.Fullscreen, stringResource(Res.string.compose_livetv_fullscreen), onEnterFullscreen)

@@ -15,7 +15,7 @@ import TuvoraCore
 
 /// Focus targets of the screen: the Play row (default) and the section chip row are two focus sections.
 private enum GameFocus: Hashable {
-    case play, more, reveal, alerts, chip(Int)
+    case play, more, highlights, reveal, alerts, chip(Int)
 }
 
 struct GameDetailScreen: View {
@@ -362,7 +362,22 @@ struct GameDetailScreen: View {
             } else {
                 GameActionButton(title: L(label.title), subtitle: label.subtitle, target: .play, focus: $focus) { showSheet = true }
             }
+            // S4: Mobile's "Watch highlights". A media file plays in the app's player; a YouTube / web link says why it can't.
+            if let highlights = screen?.highlights {
+                GameActionButton(title: L("Watch highlights"), subtitle: highlights.playable ? nil : L("Not playable on TV"),
+                                 target: .highlights, focus: $focus) { watchHighlights(highlights) }
+            }
         }
+    }
+
+    private func watchHighlights(_ highlights: TvHighlights) {
+        guard highlights.playable else {
+            playback.notify(highlights.notice ?? L("These highlights can't be played on TV."))
+            return
+        }
+        let title = [fixture.event ?? "", L("Highlights")].filter { !$0.isEmpty }.joined(separator: " · ")
+        let launch = TvPlayerLaunches.shared.direct(url: highlights.url, title: title, isLive: false, startPositionMs: 0)
+        onPlay(TvPlayerSession(launch: launch, liveReresolve: nil, vodReresolve: nil))
     }
 
     private func play(_ match: RadarChannelMatcher.ChannelMatch) {
