@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.streams.PlaybackTlsClass
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -34,13 +35,19 @@ internal class PanelFallbackCallFactory(
 
         @Volatile private var canceled = false
 
+        // Listeners added to this call must follow it onto the permissive retry, or they miss its events.
+        private val eventListeners = java.util.concurrent.CopyOnWriteArrayList<EventListener>()
+
+        private fun permissiveCall(): Call =
+            permissive.newCall(original).also { call -> eventListeners.forEach(call::addEventListener) }
+
         override fun request(): Request = original
 
         override fun execute(): Response = try {
             current.execute()
         } catch (error: SSLException) {
             if (!mayFallBack || canceled) throw error
-            current = permissive.newCall(original)
+            current = permissiveCall()
             current.execute()
         }
 
@@ -48,7 +55,7 @@ internal class PanelFallbackCallFactory(
             current.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (e is SSLException && mayFallBack && !canceled) {
-                        current = permissive.newCall(original)
+                        current = permissiveCall()
                         current.enqueue(object : Callback {
                             override fun onFailure(call: Call, e: IOException) = responseCallback.onFailure(this@FallbackCall, e)
                             override fun onResponse(call: Call, response: Response) = responseCallback.onResponse(this@FallbackCall, response)
@@ -72,6 +79,11 @@ internal class PanelFallbackCallFactory(
         override fun isCanceled(): Boolean = canceled || current.isCanceled()
 
         override fun timeout(): Timeout = current.timeout()
+
+        override fun addEventListener(eventListener: EventListener) {
+            eventListeners += eventListener
+            current.addEventListener(eventListener)
+        }
 
         override fun <T : Any> tag(type: kotlin.reflect.KClass<T>): T? = current.tag(type)
 
