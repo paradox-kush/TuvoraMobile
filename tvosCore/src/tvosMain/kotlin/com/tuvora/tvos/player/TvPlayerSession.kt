@@ -13,6 +13,7 @@ import com.nuvio.app.features.player.MpvStartPosition
 import com.nuvio.app.features.player.NuvioPlayerBridge
 import com.nuvio.app.features.player.decodeHealthSignals
 import com.nuvio.app.features.player.decodeHealthStreamInfo
+import com.nuvio.app.features.livetv.StreamQualityBadges
 import com.nuvio.app.features.player.decodePlayerStreamInfo
 import com.nuvio.app.features.player.onLiveSnapshot
 import com.nuvio.app.features.player.NuvioPlayerBridgeCreator
@@ -363,6 +364,7 @@ class TvPlayerSession(
     // Sources that keep their own watched state (media servers): the neutral session-reporter registry,
     // fed from the same moments as the phone (start once playing, a tick, pause/seek landing, stop on flush).
     private val sessionVideoId = launch.videoId ?: launch.parentMetaId
+    private val qualityLearner = com.nuvio.app.features.livetv.StreamQualityTuneLearner()
     private var sessionReported = false
     private var lastSessionTickAtMs = 0L
     private var resumeOfferAsked = false
@@ -1102,6 +1104,20 @@ class TvPlayerSession(
         failureTrail.onError(error, engine = lane.name)
         // A frame showed: this tune's header profile is proven (an IDENTITY trial is remembered for the playlist).
         if (liveTune && LivePlaybackStartupPolicy.hasStarted(snapshot)) identityFallback?.onFirstFrame()
+        // F61: learn the channel's quality badge from what the engine reports (observed copies: no synchronous mpv
+        // read, safe on Main). Live tunes only — a replay is a recording, not the channel.
+        if (liveTune) {
+            val tuned = sessionVideoId
+            qualityLearner.onSnapshot(
+                key = tuned,
+                started = LivePlaybackStartupPolicy.hasStarted(snapshot),
+                nowMs = clock.elapsedNow().inWholeMilliseconds,
+            ) {
+                b.decodeHealthStreamInfo()?.let { info ->
+                    StreamQualityBadges.fromStreamInfo(info.videoWidth, info.videoHeight, info.videoFrameRate)
+                }
+            }?.let { quality -> StreamQualityBadges.recordPlayed(tuned, quality) }
+        }
         if (error != null && handleFailure(lane, error)) return
         if (snapshot.isPlaying && snapshot.positionMs > 0L) TvLaneMemory.put(progressKey, lane)
         applyLanguagePreferences(b)

@@ -10,6 +10,7 @@ import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.features.livetv.LiveGuideChannel
 import com.nuvio.app.features.livetv.LiveTvData
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import com.nuvio.app.features.library.toLibraryItem
 
 /**
@@ -123,4 +124,23 @@ object TvLiveGuide {
     private fun overlay() = com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.uiState.value.channels
 
     fun nowMs(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+    /**
+     * F61: contentId -> quality badge text (`FHD 50`), learned when each channel last played on this Apple TV
+     * (TvPlayerSession) or rechecked. Emits again whenever a badge is learned.
+     */
+    val qualityLabels: kotlinx.coroutines.flow.Flow<Map<String, String>>
+        get() = com.nuvio.app.features.livetv.StreamQualityBadges.badges.map { badges -> badges.mapValues { it.value.label } }
+
+    fun qualityLabel(contentId: String): String? = com.nuvio.app.features.livetv.StreamQualityBadges.qualityOf(contentId)?.label
+
+    /**
+     * F61: the user's "Recheck quality" (hold OK on a channel); returns the sentence to show. Never throws. Stalker,
+     * Xtream and non-HLS channels are not contacted (StreamQualityProbePolicy): the badge updates on the next play.
+     */
+    suspend fun recheckQuality(contentId: String, channelName: String, playingContentId: String?): String =
+        TvStreamQualityText.recheckMessage(
+            com.nuvio.app.features.livetv.StreamQualityBadges.recheck(contentId, playingContentId),
+            channelName,
+        )
 }

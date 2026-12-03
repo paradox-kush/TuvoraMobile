@@ -80,4 +80,11 @@ internal actual object XtreamAccountStorage {
     actual fun savePinSuggestionsJson(profileId: Int, json: String) {
         NSUserDefaults.standardUserDefaults.setObject(json, forKey = "xtream_pin_suggestions_$profileId")
     }
+
+    actual fun loadStreamQualityJson(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey("live_stream_quality")
+
+    actual fun saveStreamQualityJson(json: String) {
+        NSUserDefaults.standardUserDefaults.setObject(json, forKey = "live_stream_quality")
+    }
 }

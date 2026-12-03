@@ -480,6 +480,8 @@ private struct LiveGuideView: View {
     /// A replay that did not open or never started (an M3U catch-up link that hung): Retry asks for it again.
     @State private var replayRetry: GuideSheetTarget?
     @State private var notice: String?
+    /// F61: contentId -> learned quality badge text, live from tvosCore.
+    @State private var qualityLabels: [String: String] = [:]
     @State private var hideAsk: (String, String)?
     @State private var catchUpSupported = false
     @State private var pendingEdge: Int = 0
@@ -591,6 +593,7 @@ private struct LiveGuideView: View {
             }
         }
         .task { for await next in TvLiveGuide.shared.recents { recents = next } }
+        .task { for await next in TvLiveGuide.shared.qualityLabels { qualityLabels = next } }
         // A play counted, a Not now or the Settings switch: the Suggested group appears or goes. It only ever appears in the
         // list; it never opens or takes focus by itself.
         .task { for await _ in TvPinSuggestions.shared.changes { refreshSuggested() } }
@@ -1014,6 +1017,7 @@ private struct LiveGuideView: View {
                                             favorite: favorites.contains(channel.contentId),
                                             suggestedMark: category == "suggested",
                                             removed: pendingRemoval?.contentId == channel.contentId && !undoInFlight,
+                                            quality: qualityLabels[channel.contentId],
                                             interactive: timelineChannel == channel.contentId,
                                             nowFraction: timeline.containsNow(startMs: windowStart, nowMs: now)
                                                 ? timeline.nowFraction(startMs: windowStart, nowMs: now) : nil,
@@ -1080,6 +1084,16 @@ private struct LiveGuideView: View {
                                     Button("Hide channel") {
                                         TvIptvPersonalize.shared.hideChannel(channel: channel)
                                         smokeLog("SMOKE guide hid channel=%@", channel.name)
+                                    }
+                                    // F61: re-learn the quality badge. Stalker/Xtream are never contacted (the outcome
+                                    // says it updates on the next play); an M3U's .m3u8 master playlist is read once.
+                                    Button("Recheck quality") {
+                                        let playing = previewing?.contentId
+                                        Task { @MainActor in
+                                            if let text = try? await TvLiveGuide.shared.recheckQuality(
+                                                contentId: channel.contentId, channelName: channel.name, playingContentId: playing
+                                            ) { playback.notify(text) }
+                                        }
                                     }
                                 }
                         }
@@ -1460,6 +1474,8 @@ private struct GuideChannelRow: View {
     var suggestedMark: Bool = false
     /// P5: a favourite just removed, kept in its favourites row while Undo is offered.
     var removed: Bool = false
+    /// F61: the channel's learned quality (`FHD 50`), nil until it has played on this Apple TV.
+    var quality: String? = nil
     let interactive: Bool
     let nowFraction: Double?
     let labelWidth: CGFloat
@@ -1507,6 +1523,7 @@ private struct GuideChannelRow: View {
             // closes; the row keeps its normal focus look so it is clearly still the one to hold OK on.
             Text(channel.name).font(NuvioType.bodySmall).foregroundStyle(removed ? colors.textSecondary : colors.textPrimary)
                 .strikethrough(removed).lineLimit(1)
+            StreamQualityPill(label: quality)
             if channel.hasArchive {
                 Text("⟲").font(NuvioType.labelSmall.weight(.bold)).foregroundStyle(colors.primary)
             }
