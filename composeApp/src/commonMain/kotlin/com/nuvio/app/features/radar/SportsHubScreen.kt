@@ -1941,13 +1941,22 @@ private fun ChannelMatchRow(
         )
         Spacer(Modifier.width(NuvioTokens.Space.s12))
         Column(Modifier.weight(1f)) {
-            Text(
-                match.channel.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    match.channel.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // F61: which of these channels is the sharp, smooth one — learned when it last played.
+                com.nuvio.app.features.livetv.StreamQualityBadge(
+                    contentId = match.channel.contentId,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = NuvioTokens.Space.s6),
+                )
+            }
             val programme = match.programme
             Text(
                 when {

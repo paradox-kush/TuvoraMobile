@@ -216,6 +216,7 @@ fun LiveTvScreen(
     val colors = MaterialTheme.nuvio.colors
 
     var currentContentId by remember { mutableStateOf(initialContentId) }
+    val qualityLearner = remember { StreamQualityTuneLearner() }
     var currentTitle by remember { mutableStateOf(initialTitle) }
     var currentLogo by remember { mutableStateOf(initialLogo) }
 
@@ -1405,6 +1406,20 @@ fun LiveTvScreen(
                         }
                         if (LivePlaybackStartupPolicy.hasStarted(it)) autoRefreshGuard.onPlayback(it.positionMs)
                         if (!isCatchUp && LivePlaybackStartupPolicy.hasStarted(it)) stalkerFallback.onFirstFrame()
+                        // F61: learn the channel's quality badge from what the engine reports — free, no request.
+                        // A replay is a recording of the channel, not the channel, so catch-up never writes it.
+                        if (!isCatchUp) {
+                            val tuned = currentContentId
+                            qualityLearner.onSnapshot(
+                                key = tuned,
+                                started = LivePlaybackStartupPolicy.hasStarted(it),
+                                nowMs = TraktPlatformClock.nowEpochMs(),
+                            ) {
+                                controller?.getStreamInfo()?.let { info ->
+                                    StreamQualityBadges.fromStreamInfo(info.videoWidth, info.videoHeight, info.videoFrameRate)
+                                }
+                            }?.let { quality -> StreamQualityBadges.recordPlayed(tuned, quality) }
+                        }
                         if (!playbackStartRecorded.value && LivePlaybackStartupPolicy.hasStarted(it)) {
                             playbackStartRecorded.value = true
                             com.nuvio.app.core.telemetry.api.TelemetryAccess.current().recordPlayback(
@@ -1701,6 +1716,7 @@ fun LiveTvScreen(
                 ),
                 onToggleFavorite = { onFavoriteChannel(ch.contentId) },
                 onDismiss = { channelMenu = null },
+                playingContentId = currentContentId,
                 // F03: a pinned channel moves within the pinned ones (synced overlay positions).
                 onMoveEarlier = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, -1),
                 onMoveLater = LiveGuidePinnedMoves.move(channels, overlaySnapshot.channels, ch, +1),
