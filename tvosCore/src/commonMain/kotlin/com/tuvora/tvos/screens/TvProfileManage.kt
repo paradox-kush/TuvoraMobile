@@ -40,7 +40,7 @@ enum class TvPinSaveKind { Saved, CurrentPinRequired, Failed }
 data class TvPinSaveOutcome(val kind: TvPinSaveKind, val message: String? = null, val next: TvPinFlowState? = null)
 
 /** One entry of the profile options dialog (NuvioTV "Profile Options"). */
-enum class TvProfileOption { Edit, SetPin, ChangePin, RemovePin, Delete }
+enum class TvProfileOption { Edit, CopySettings, SetPin, ChangePin, RemovePin, Delete }
 
 /**
  * The manage-profiles decisions of NuvioTV's ProfileSelectionScreen (options dialog, PIN set / change /
@@ -55,9 +55,13 @@ object TvProfileManagePolicy {
 
     fun isPrimary(profileIndex: Int): Boolean = profileIndex == PRIMARY_PROFILE_INDEX
 
-    /** Edit; Set PIN or Change PIN; Remove PIN when locked; Delete unless primary. */
-    fun options(profileIndex: Int, pinEnabled: Boolean): List<TvProfileOption> = buildList {
+    /**
+     * Edit; Copy Settings when there is another profile to copy from (and copying is wired); Set PIN or
+     * Change PIN; Remove PIN when locked; Delete unless primary. NuvioTV's order.
+     */
+    fun options(profileIndex: Int, pinEnabled: Boolean, profileCount: Int = 1, canCopy: Boolean = false): List<TvProfileOption> = buildList {
         add(TvProfileOption.Edit)
+        if (canCopy && profileCount > 1) add(TvProfileOption.CopySettings)
         add(if (pinEnabled) TvProfileOption.ChangePin else TvProfileOption.SetPin)
         if (pinEnabled) add(TvProfileOption.RemovePin)
         if (!isPrimary(profileIndex)) add(TvProfileOption.Delete)
@@ -65,6 +69,7 @@ object TvProfileManagePolicy {
 
     fun optionTitle(option: TvProfileOption): String = when (option) {
         TvProfileOption.Edit -> "Edit"
+        TvProfileOption.CopySettings -> "Copy Settings"
         TvProfileOption.SetPin -> "Set PIN"
         TvProfileOption.ChangePin -> "Change PIN"
         TvProfileOption.RemovePin -> "Remove PIN"
@@ -77,7 +82,7 @@ object TvProfileManagePolicy {
         TvProfileOption.ChangePin -> TvPinMode.VerifyForChange
         TvProfileOption.RemovePin -> TvPinMode.VerifyForRemove
         TvProfileOption.Delete -> if (pinEnabled) TvPinMode.VerifyForDelete else null
-        TvProfileOption.Edit -> null
+        TvProfileOption.Edit, TvProfileOption.CopySettings -> null
     }
 
     /** Profile names are capped at NuvioTV's 20 characters. */

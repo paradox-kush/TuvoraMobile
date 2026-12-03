@@ -8,9 +8,10 @@ import TuvoraCore
 // apply locally for a signed-out or anonymous session instead of dropping the edit), and a failed save
 // keeps the editor open with the phone's message rather than closing as if it had worked.
 //
-// Not ported: "Copy settings from another profile" — NuvioTV copies through the `sync_copy_profile_setup`
-// RPC, which exists only on Nuvio's cloud (not in nuvio-backend or NuvioMedia/self-host) and has no
-// shared-code path; and the member-only profile background tab (the inert membership subsystem).
+// "Copy Settings" (NuvioTV ProfileSettingsCopyDialogs.kt) is ProfileCopyDialog below: it copies through the
+// shared ProfileSettingsCopier port (`sync_copy_profile_setup` in nuvio-backend, Apple TV's 'tvos' blob since
+// 20261203120000); decisions, copy and the deadline live in tvosCore TvProfileCopy.
+// Not ported: the member-only profile background tab (the inert membership subsystem).
 // Colour: like NuvioTV and the phone, a profile's colour comes from the
 // chosen avatar's background colour; neither offers a separate colour picker.
 
@@ -72,13 +73,15 @@ private struct OverlayScrim<Content: View>: View {
 /// "Profile Options" (NuvioDialog 360dp): Edit, Set / Change PIN, Remove PIN, Delete.
 struct ProfileOptionsDialog: View {
     let profile: NuvioProfile
+    let profileCount: Int
     let onChoose: (TvProfileOption) -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         OverlayScrim(opacity: 0.6, onDismiss: onDismiss) {
             NuvioDialog(title: "Profile Options", subtitle: profile.name, width: dp(360)) {
-                ForEach(TvProfileManagePolicy.shared.options(profileIndex: profile.profileIndex, pinEnabled: profile.pinEnabled), id: \.self) { option in
+                ForEach(TvProfileManagePolicy.shared.options(profileIndex: profile.profileIndex, pinEnabled: profile.pinEnabled,
+                                                             profileCount: Int32(profileCount), canCopy: TvProfileCopy.shared.isAvailable()), id: \.self) { option in
                     SettingsDialogButton(title: TvProfileManagePolicy.shared.optionTitle(option: option),
                                          destructive: option == .delete, fullWidth: true) { onChoose(option) }
                 }
@@ -104,6 +107,85 @@ struct ProfileDeleteDialog: View {
                 SettingsDialogButton(title: "Cancel", fullWidth: true, initialFocus: true, action: onDismiss)
             }
             .focusSection()
+        }
+    }
+}
+
+/// "Copy Settings to <profile>" (NuvioTV ProfileSettingsCopyDialogs.kt, NuvioDialog 560dp): pick the source
+/// (primary preselected), choose whether missing API keys come along, read what stays unchanged, confirm.
+/// A failure stays here with its message and the button becomes Retry; Cancel and Back are ignored while copying.
+struct ProfileCopyDialog: View {
+    let target: NuvioProfile
+    let profiles: [NuvioProfile]
+    let onDismiss: () -> Void
+    let onCopied: (String) -> Void
+    @Environment(\.nuvio) private var colors
+    @State private var selected: Int32?
+    @State private var copyApiKeys = false
+    @State private var copying = false
+    @State private var error: String?
+
+    private var sources: [ProfileCopyCandidate] { TvProfileCopy.shared.sources(targetIndex: target.profileIndex, profiles: profiles) }
+
+    var body: some View {
+        OverlayScrim(opacity: 0.6, onDismiss: { if !copying { onDismiss() } }) {
+            NuvioDialog(title: TvProfileCopy.shared.title(targetName: target.name),
+                        subtitle: TvProfileCopy.shared.SUBTITLE,
+                        width: dp(560)) {
+                Text(ui: TvProfileCopy.shared.FROM).font(NuvioType.labelLarge).foregroundStyle(colors.textSecondary)
+                ForEach(sources, id: \.profileId) { source in
+                    SettingsDialogButton(title: TvProfileCopy.shared.sourceLabel(name: source.name, isPrimary: source.isPrimary),
+                                         primary: source.profileId == selected, fullWidth: true,
+                                         initialFocus: source.profileId == defaultSource) {
+                        if !copying { selected = source.profileId; error = nil }
+                    }
+                }
+                SettingsDialogButton(title: TvProfileCopy.shared.credentialsLabel(copyApiKeys: copyApiKeys),
+                                     primary: copyApiKeys, fullWidth: true) {
+                    if !copying { copyApiKeys.toggle() }
+                }
+                Text(ui: TvProfileCopy.shared.DETAILS).font(NuvioType.bodySmall).foregroundStyle(colors.textTertiary)
+                if let error {
+                    Text(ui: error).font(NuvioType.bodySmall).foregroundStyle(colors.error)
+                }
+                HStack(spacing: dp(12)) {
+                    SettingsDialogButton(title: TvProfileCopy.shared.CANCEL, fullWidth: true) { if !copying { onDismiss() } }
+                    SettingsDialogButton(title: copying ? TvProfileCopy.shared.COPYING
+                                            : (error == nil ? TvProfileCopy.shared.ACTION : TvProfileCopy.shared.RETRY),
+                                         primary: true, fullWidth: true, action: copy)
+                }
+            }
+            .focusSection()
+        }
+        .onAppear { if selected == nil { selected = defaultSource } }
+    }
+
+    private var defaultSource: Int32? {
+        TvProfileCopy.shared.defaultSourceIndex(targetIndex: target.profileIndex, profiles: profiles)?.int32Value
+    }
+
+    private func copy() {
+        guard !copying, let source = selected else { return }
+        let sourceName = sources.first { $0.profileId == source }?.name ?? ""
+        copying = true
+        error = nil
+        smokeLog("SMOKE profile copy %d->%d", source, target.profileIndex)
+        Task { @MainActor in
+            // nil = the copy landed; a String = why not (shown beside Retry); a throw reads as "could not copy".
+            let message: String?
+            do {
+                message = try await TvProfileCopy.shared.copy(
+                    sourceIndex: source, targetIndex: target.profileIndex, copyApiKeys: copyApiKeys,
+                    deadlineMs: TvProfileCopy.shared.DEADLINE_MS)
+            } catch {
+                message = TvProfileCopy.shared.message(failure: .unavailable)
+            }
+            copying = false
+            if let message {
+                error = message
+            } else {
+                onCopied(TvProfileCopy.shared.success(sourceName: sourceName, targetName: target.name))
+            }
         }
     }
 }

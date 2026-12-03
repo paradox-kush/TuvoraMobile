@@ -47,6 +47,7 @@ enum ProfileOverlay: Equatable {
     case options(Int32)
     case editor(Int32?)          // nil = create
     case deleteConfirm(Int32)
+    case copySettings(Int32)
     case pin(Int32, TvPinMode)
 }
 
@@ -201,7 +202,8 @@ struct ProfilePickerView: View {
     /// Long-press: NuvioTV's Profile Options, as the native tvOS context menu.
     @ViewBuilder
     private func contextMenu(_ profile: NuvioProfile) -> some View {
-        ForEach(TvProfileManagePolicy.shared.options(profileIndex: profile.profileIndex, pinEnabled: profile.pinEnabled), id: \.self) { option in
+        ForEach(TvProfileManagePolicy.shared.options(profileIndex: profile.profileIndex, pinEnabled: profile.pinEnabled,
+                                                     profileCount: Int32(profiles.count), canCopy: TvProfileCopy.shared.isAvailable()), id: \.self) { option in
             Button(TvProfileManagePolicy.shared.optionTitle(option: option), role: option == .delete ? .destructive : nil) {
                 choose(option, for: profile)
             }
@@ -215,7 +217,7 @@ struct ProfilePickerView: View {
         switch overlay {
         case .options(let index):
             if let profile = profile(index) {
-                ProfileOptionsDialog(profile: profile, onChoose: { choose($0, for: profile) }, onDismiss: closeOverlay)
+                ProfileOptionsDialog(profile: profile, profileCount: profiles.count, onChoose: { choose($0, for: profile) }, onDismiss: closeOverlay)
             }
         case .editor(let index):
             ProfileEditorOverlay(profile: index.flatMap(profile), avatars: avatars,
@@ -228,6 +230,10 @@ struct ProfilePickerView: View {
                     closeOverlay()
                     Task { try? await ProfileRepository.shared.deleteProfile(profileIndex: index) }
                 }
+            }
+        case .copySettings(let index):
+            if let profile = profile(index) {
+                ProfileCopyDialog(target: profile, profiles: profiles, onDismiss: closeOverlay, onCopied: finished)
             }
         case .pin, .none:
             EmptyView()
@@ -242,6 +248,8 @@ struct ProfilePickerView: View {
             overlay = .editor(profile.profileIndex)
         } else if option == .delete {
             overlay = .deleteConfirm(profile.profileIndex)
+        } else if option == .copySettings {
+            overlay = .copySettings(profile.profileIndex)
         }
     }
 
@@ -274,7 +282,7 @@ struct ProfilePickerView: View {
 
     /// Simulator hooks: `-smokePickProfile <i>` picks; `-smokePin <i>` opens the unlock overlay;
     /// `-smokeSetPin <i>` the set-PIN overlay; `-smokeProfileOptions <i>`, `-smokeEditProfile <i|new>`
-    /// and `-smokeDeleteProfile <i>` the management overlays; `-smokeManage` opens manage mode.
+    /// `-smokeDeleteProfile <i>` and `-smokeCopySettings <i>` the management overlays; `-smokeManage` opens manage mode.
     @State private var smokeHandled = false
     /// Once per launch: a picker reopened later (Settings -> Manage Profiles) must not re-run them.
     private static var smokeRanThisLaunch = false
@@ -301,6 +309,8 @@ struct ProfilePickerView: View {
             overlay = .options(i)
         } else if let i = index(after: "-smokeDeleteProfile") {
             overlay = .deleteConfirm(i)
+        } else if let i = index(after: "-smokeCopySettings") {
+            overlay = .copySettings(i)
         } else if let v = value(after: "-smokeEditProfile") {
             overlay = .editor(v == "new" ? nil : Int32(v))
         } else {
