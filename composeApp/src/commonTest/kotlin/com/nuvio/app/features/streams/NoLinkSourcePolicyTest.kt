@@ -141,7 +141,7 @@ class NoLinkSourcePolicyTest {
     }
 
     @Test
-    fun `note is one line, prefers title, and is capped`() {
+    fun `note is one line and prefers title and is capped`() {
         assertEquals("No links available", NoLinkSourcePolicy.noteOf("SF", "No links\n available", null))
         assertEquals("from description", NoLinkSourcePolicy.noteOf("SF", " ", "from description"))
         assertEquals("SF", NoLinkSourcePolicy.noteOf("SF", null, null))
