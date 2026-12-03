@@ -627,7 +627,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekForward = { seekBy(10_000L) },
             onResizeModeClick = { cycleResizeMode() },
             onVideoZoomClick = { openVideoZoomPanel() },
-            onSpeedClick = { cyclePlaybackSpeed() },
+            // F58: no speed at the live edge (this player has no live time-shift, and catch-up plays in Live TV).
+            onSpeedClick = if (liveSpeedAllowed()) ({ cyclePlaybackSpeed() }) else null,
             onSubtitleClick = {
                 refreshTracks()
                 showSubtitleModal = true

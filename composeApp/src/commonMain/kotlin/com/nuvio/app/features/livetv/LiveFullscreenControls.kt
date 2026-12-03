@@ -45,8 +45,9 @@ import com.nuvio.app.features.player.playerHorizontalSafePadding
  * F28 on phone/tablet (+ B123): fullscreen Live TV draws the regular player's controls
  * ([PlayerControlsShell] in live mode — its LIVE badge instead of a scrubber) and the regular
  * player's own pickers ([SubtitleModal], [AudioTrackModal], [VideoZoomPanel]), with the live
- * keep/drop list from [LiveFullscreenControlsPolicy]: channel down/up in place of ±10 s; no speed,
- * sources, episodes or lock. Aspect cycles Fit/Fill/Zoom and manual zoom is lane F's — the picture
+ * keep/drop list from [LiveFullscreenControlsPolicy]: channel down/up in place of ±10 s; no sources,
+ * episodes or lock; speed only while time-shifted (F58). The Audio picker carries the channel's own
+ * audio sync offset (F4a). Aspect cycles Fit/Fill/Zoom and manual zoom is lane F's — the picture
  * the live player was missing (B123). Retry stays the screen's own error pill, shown only on error.
  *
  * A replay (catch-up) keeps its own transport; this is only drawn for live.
@@ -75,6 +76,12 @@ internal fun LiveFullscreenControls(
     onGoLive: () -> Unit = {},
     /** S1b: the Game control after the LIVE badge; null = no confident game on this channel. */
     onOpenGame: (() -> Unit)? = null,
+    /** F58: the speed in force, and the pill's tap; null = at the live edge, no speed control. */
+    playbackSpeed: Float = 1f,
+    onSpeedClick: (() -> Unit)? = null,
+    /** F4a: this channel's audio sync offset, saved per channel by the caller. */
+    audioDelayMs: Int = 0,
+    onAudioDelayChanged: (Int) -> Unit = {},
 ) {
     // Track lists are read when a picker opens (engines answer from observed state); the tick
     // re-reads them after a pick so the selection mark follows.
@@ -93,6 +100,7 @@ internal fun LiveFullscreenControls(
         subtitleTracks = subtitleTracks.size,
         audioTracks = audioTracks.size,
         channelCount = channelCount,
+        audioDelay = controller?.supportsAudioDelay == true,
     )
     val settings by PlayerSettingsRepository.uiState.collectAsState()
 
@@ -125,7 +133,7 @@ internal fun LiveFullscreenControls(
                 seasonNumber = null,
                 episodeNumber = null,
                 episodeTitle = null,
-                playbackSnapshot = snapshot,
+                playbackSnapshot = snapshot.copy(playbackSpeed = playbackSpeed),
                 displayedPositionMs = snapshot.positionMs,
                 metrics = metrics,
                 resizeMode = resizeMode,
@@ -139,7 +147,7 @@ internal fun LiveFullscreenControls(
                 onSeekForward = {},
                 onResizeModeClick = onAspect,
                 onVideoZoomClick = { showZoom = true; onInteraction() },
-                onSpeedClick = null,
+                onSpeedClick = onSpeedClick?.let { tap -> { tap(); onInteraction() } },
                 onSubtitleClick = if (buttons.subtitles) ({ showSubtitles = true; onInteraction() }) else null,
                 onAudioClick = if (buttons.audio) ({ showAudio = true; onInteraction() }) else null,
                 onStreamInfoClick = onStreamInfoClick,
@@ -193,6 +201,9 @@ internal fun LiveFullscreenControls(
                 showAudio = false
             },
             onDismiss = { showAudio = false },
+            showAudioDelay = controller?.supportsAudioDelay == true,
+            audioDelayMs = audioDelayMs,
+            onAudioDelayChanged = onAudioDelayChanged,
         )
         VideoZoomPanel(
             visible = showZoom,
