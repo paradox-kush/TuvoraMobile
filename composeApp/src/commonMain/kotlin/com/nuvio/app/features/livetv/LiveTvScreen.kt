@@ -266,6 +266,9 @@ fun LiveTvScreen(
     val freezeReporter = remember { LivePlaybackFreezeReporter() }
     val decodeHealthReporter = remember { newDecodeHealthReporter() }
     val freezeReconnector = remember { LivePlaybackReconnector(freezeReporter) }
+    // F-3: who owns the source. A delayed live reconnect asks THIS (a live object), never `isCatchUp` captured by the
+    // composition that scheduled it: that copy stayed false after a replay started, and the reconnect released the replay.
+    val sourceOwnership = remember { LiveSourceOwnership() }
     // "Reconnecting… (attempt N of M)" + why; owned by the reconnector, this screen only reads it.
     val reconnectStatus by freezeReconnector.status.collectAsState()
     // The one automatic re-resolve after a playback error, per tune (never per URL: see the guard).
@@ -419,9 +422,7 @@ fun LiveTvScreen(
     var channelMenu by remember { mutableStateOf<LiveGuideChannel?>(null) }
     var catchUpNotice by remember { mutableStateOf<CatchUpNotice?>(null) }
     val isCatchUp = catchUp != null
-    // F-3: who owns the source. A delayed live reconnect asks THIS (a live object), never `isCatchUp` captured by the
-    // composition that scheduled it: that copy stayed false after a replay started, and the reconnect released the replay.
-    val sourceOwnership = remember { LiveSourceOwnership() }
+    // F-3: mirror the replay state into sourceOwnership (declared with the reconnector above) on every applied composition.
     SideEffect { sourceOwnership.onReplayOnScreen(isCatchUp) }
 
     /**
