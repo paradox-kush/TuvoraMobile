@@ -70,6 +70,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -157,6 +158,7 @@ actual fun PlatformPlayerSurface(
     sourceHeaders: Map<String, String>,
     originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -195,6 +197,7 @@ actual fun PlatformPlayerSurface(
         // A relayed source is opened on loopback: origin-bound credentials have no origin to stay on there.
         originBoundHeaders = if (pinned.isRelayed) emptyMap() else originBoundHeaders,
         sourceResponseHeaders = sourceResponseHeaders,
+        clearKeys = clearKeys,
         externalSubtitles = engineSubtitles,
         streamType = streamType,
         isCatchUpPlayback = isCatchUpPlayback,
@@ -227,6 +230,7 @@ private fun PlatformPlayerSurfaceInner(
     /** Media3 only: the libmpv branch below never receives these (FFmpeg forwards headers across redirects). */
     originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -260,6 +264,7 @@ private fun PlatformPlayerSurfaceInner(
         normalizeStreamType(streamType).orEmpty(),
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
+        clearKeys.orEmpty(),
     )
     // Live no longer force-selects libmpv. The old reason ("raw continuous MPEG-TS, which ExoPlayer
     // can't sustain — buffers forever") is handled now that the extractor sets
@@ -276,8 +281,18 @@ private fun PlatformPlayerSurfaceInner(
     // (Auto -> ExoPlayer); the startup failover below still switches a stream to libmpv if it
     // genuinely cannot sustain on ExoPlayer.
     // ponytail: if a codec class regresses on ExoPlayer, narrow the force back BY CODEC, not by "live".
+    // libmpv decrypts ClearKey DASH and MP4 through FFmpeg, but FFmpeg's HLS demuxer rejects
+    // SAMPLE-AES-CTR key tags, so an encrypted HLS stream stays on ExoPlayer.
+    val clearKeysNeedExoPlayer = clearKeys != null && remember(sourceUrl, sourceResponseHeaders, streamType) {
+        playbackMediaItemFromUrl(sourceUrl, sanitizePlaybackResponseHeaders(sourceResponseHeaders), normalizeStreamType(streamType))
+            .localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
+    }
     // Upstream "switch player": a per-session override from the player's action row wins over the setting.
-    val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
+    val requestedEngine = if (clearKeysNeedExoPlayer) {
+        AndroidPlaybackEngine.ExoPlayer
+    } else {
+        playbackEngine ?: playerSettings.androidPlaybackEngine
+    }
     // A spent-after-first-open link (Stalker create_link) gets no in-engine re-open on either engine.
     val linkReconnectMode = LiveLinkReconnectPolicy.modeFor(singleUseLink)
     // F13: the user's live buffer length (null = engine default; VOD and catch-up never get one).
@@ -293,7 +308,7 @@ private fun PlatformPlayerSurfaceInner(
         // Streaming Box), even when the resolved engine is ExoPlayer. Live only; device-gated
         // (LiveHardwareDecoderPolicy, narrow + tunable). Android already defaults to libmpv, so this
         // only bites the Auto/ExoPlayer users. NuvioTV made the same change.
-        val gated = if (base == ResolvedAndroidPlaybackEngine.ExoPlayer &&
+        val gated = if (!clearKeysNeedExoPlayer && base == ResolvedAndroidPlaybackEngine.ExoPlayer &&
             normalizeStreamType(streamType) == "live" &&
             LiveHardwareDecoderProbe.preferLibmpvForLive()
         ) {
@@ -318,6 +333,7 @@ private fun PlatformPlayerSurfaceInner(
             sourceHeaders = sourceHeaders,
             originBoundHeaders = originBoundHeaders,
             sourceResponseHeaders = sourceResponseHeaders,
+            clearKeys = clearKeys,
             externalSubtitles = externalSubtitles,
             streamType = streamType,
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
@@ -369,6 +385,7 @@ private fun PlatformPlayerSurfaceInner(
                 autoSyncMayProbeSource = autoSyncMayProbeSource,
                 sourceAudioUrl = sourceAudioUrl,
                 sourceHeaders = sourceHeaders,
+                clearKeys = clearKeys,
                 externalSubtitles = externalSubtitles,
                 // The ENGINE choice stays live (a replay arrives down the same pipe, so it
                 // needs libmpv exactly as much), but this flag drives rejoin-the-live-edge on
@@ -447,6 +464,7 @@ private fun ExoPlayerSurface(
      */
     originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -507,7 +525,15 @@ private fun ExoPlayerSurface(
         normalizedStreamType.orEmpty(),
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
+        clearKeys.orEmpty(),
     )
+    // ClearKey DRM answered locally from the stream's keys; null for clear streams.
+    val drmSessionManagerProvider = remember(clearKeys) {
+        clearKeys?.let { keys ->
+            Log.i(TAG, "DRM: ClearKey with ${keys.count { it == ',' } + 1} key(s)")
+            DrmSessionManagerProvider { ClearKeyDrmSessionManager(keys) }
+        }
+    }
     // Tracks whether an ASS track was actively selected and video effects need activation.
     // When this flips to true, the player remember key changes and player rebuilds with effects.
     var videoEffectsNeeded by remember(playerSourceKey) { mutableStateOf(false) }
@@ -659,7 +685,9 @@ private fun ExoPlayerSurface(
         if (!sourceAudioUrl.isNullOrBlank()) {
             // Keep libass parsing for addon ASS subtitles, like sources the player builds itself.
             val mediaSourceFactory = getAssMediaSourceFactoryCompat()
-                ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory).withLinkRetry(allowTransportRetry)
+                ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory).withLinkRetry(allowTransportRetry).apply {
+                    drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
+                }
             val videoSource = mediaSourceFactory.createMediaSource(videoMediaItem)
             val audioSource = mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl))
             val mergedSource = AudioDelayMediaSource(MergingMediaSource(videoSource, audioSource), audioDelayUs::get)
@@ -680,6 +708,7 @@ private fun ExoPlayerSurface(
         sourceAudioUrl,
         sanitizedSourceHeaders,
         sanitizedSourceResponseHeaders,
+        drmSessionManagerProvider,
         normalizedStreamType,
         useYoutubeChunkedPlayback,
         effectiveDecoderPriority,
@@ -853,6 +882,7 @@ private fun ExoPlayerSurface(
                 renderersFactory = renderersFactory,
                 allowLoadRetry = allowTransportRetry,
                 audioDelayUsProvider = audioDelayUs::get,
+                drmSessionManagerProvider = drmSessionManagerProvider,
             ).also { builtPlayer ->
                 builtPlayer.getAssHandlerCompat()?.applyAssFontScaleCompat(
                     playerSettings.assSubtitleStyle.assScale.toFloat(),
@@ -876,7 +906,7 @@ private fun ExoPlayerSurface(
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
                 extractorsFactory,
-            ).withLinkRetry(allowTransportRetry)
+            ).withLinkRetry(allowTransportRetry).apply { drmSessionManagerProvider?.let(::setDrmSessionManagerProvider) }
 
             playerBuilder
                 .setRenderersFactory(renderersFactory)
@@ -1761,6 +1791,7 @@ private fun LibmpvPlayerSurface(
     autoSyncMayProbeSource: Boolean,
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     isLiveStream: Boolean,
     /** Resume target, delivered as mpv's load-time `start=` ([MpvStartPosition]), not a later seek. */
@@ -2085,7 +2116,7 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles, streamLavfOptions) {
+    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, clearKeys, externalSubtitles, streamLavfOptions) {
         val view = playerViewRef ?: return@LaunchedEffect
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
@@ -2104,6 +2135,7 @@ private fun LibmpvPlayerSurface(
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
             requestHeaders = sanitizedSourceHeaders,
+            clearKeys = clearKeys,
             externalSubtitles = externalSubtitles,
             playWhenReady = latestPlayWhenReady.value,
             startOption = startOption,
@@ -2216,6 +2248,7 @@ private class NuvioLibmpvView(
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
     private var currentRequestHeaders: Map<String, String> = emptyMap()
+    private var currentClearKeys: String? = null
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
     private var currentStreamLavfOptions: String = LiveLinkReconnectPolicy.ENGINE_RECONNECT_LAVF_OPTIONS
 
@@ -2866,6 +2899,7 @@ private class NuvioLibmpvView(
         sourceUrl: String,
         sourceAudioUrl: String?,
         requestHeaders: Map<String, String>,
+        clearKeys: String?,
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
         playWhenReady: Boolean,
         startOption: String? = null,
@@ -2875,12 +2909,14 @@ private class NuvioLibmpvView(
             currentSourceUrl == sourceUrl &&
                 currentSourceAudioUrl == sourceAudioUrl &&
                 currentRequestHeaders == requestHeaders &&
+                currentClearKeys == clearKeys &&
                 currentExternalSubtitles == externalSubtitles &&
                 currentStreamLavfOptions == streamLavfOptions
         currentStreamLavfOptions = streamLavfOptions
         currentSourceUrl = sourceUrl
         currentSourceAudioUrl = sourceAudioUrl
         currentRequestHeaders = requestHeaders
+        currentClearKeys = clearKeys
         currentExternalSubtitles = externalSubtitles
         if (!sameSource) {
             ctl { loadCurrentSource(playWhenReady = playWhenReady, startOption = startOption) }
@@ -2912,6 +2948,8 @@ private class NuvioLibmpvView(
         // options require reloading the file for changes to take effect"). Set as a global, not a
         // loadfile per-file option, so retry()/restartFromBeginning()/live rejoin reuse it unchanged.
         mpv.setPropertyString("stream-lavf-o", currentStreamLavfOptions)
+        // Upstream ClearKey: FFmpeg's DASH/MP4 demuxers get the keys; global like the headers, so set (or cleared) per file.
+        mpv.setPropertyString("demuxer-lavf-o", currentClearKeys?.let(::clearKeyLavfOptions).orEmpty())
         // A refused live open ends END_FILE "loading failed" with no status; FFmpeg's "HTTP error NNN" warning is the
         // only carrier, in module "ffmpeg", which stays silent otherwise (MpvLogLevelPolicy). Ask for it for this open.
         if (isLiveStream) mpv.setPropertyString("msg-level", MpvLogLevelPolicy.specFor(liveOpen = true))

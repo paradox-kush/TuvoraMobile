@@ -33,13 +33,14 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
     /// NuvioPlayerLinkReconnectBridge (Kotlin, hand-mirrored): the `stream-lavf-o` the NEXT loadfile opens
     /// with. A single-use Stalker link gets reconnect=0 (LiveLinkReconnectPolicy); stored, then applied in startLoad.
     func setStreamLavfOptions(options: String) { ensurePlayerViewController().streamLavfOptions = options }
-    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?) {
+    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?, lavfOptions: String?) {
         ensurePlayerViewController().loadFile(
             videoUrl,
             audioUrl: audioUrl,
             requestHeaders: parseRequestHeaders(headersJson),
             subtitles: parseSubtitles(subtitlesJson),
-            startOption: startOption
+            startOption: startOption,
+            lavfOptions: lavfOptions ?? ""
         )
     }
 
@@ -327,6 +328,8 @@ private struct PendingLoadRequest {
     let subtitles: [PluginSubtitle]
     /// mpv per-file `start=` option for a resume (see Kotlin MpvStartPosition), or nil.
     let startOption: String?
+    /// libmpv `demuxer-lavf-o` (ClearKey keys for FFmpeg's DASH/MP4 demuxers), "" to clear it.
+    let lavfOptions: String
     let queuedAtUptime: TimeInterval
 }
 
@@ -901,13 +904,14 @@ final class MPVPlayerViewController: UIViewController {
 
     // MARK: - Playback API
 
-    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startOption: String? = nil) {
+    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startOption: String? = nil, lavfOptions: String = "") {
         let request = PendingLoadRequest(
             urlString: urlString,
             audioUrl: audioUrl,
             requestHeaders: requestHeaders,
             subtitles: subtitles,
             startOption: startOption,
+            lavfOptions: lavfOptions,
             queuedAtUptime: ProcessInfo.processInfo.systemUptime
         )
 
@@ -950,6 +954,8 @@ final class MPVPlayerViewController: UIViewController {
         // Same serial mpv queue as the loadfile below, so the new file opens with it. A global (not a
         // per-file loadfile option), so retry()/rejoin reloads of this source keep it.
         setStringProperty("stream-lavf-o", streamLavfOptions)
+        // ClearKey keys for FFmpeg's DASH/MP4 demuxers; global like the headers, so set (or cleared) per file.
+        setStringProperty("demuxer-lavf-o", request.lavfOptions)
         isPlayerLoading = true
         isFileLoaded = false
         isPlayerEnded = false

@@ -34,6 +34,8 @@ data class HomeCatalogSettingsItem(
     val isPinnedToTop: Boolean = false,
     /** A row a source (a media server) contributes: orderable / hideable / renamable, never a hero source, device-local. */
     val isContributed: Boolean = false,
+    val canReorder: Boolean = true,
+    val addonKey: String? = null,
 ) {
     val displayTitle: String
         get() = customTitle.ifBlank { defaultTitle }
@@ -47,6 +49,7 @@ data class HomeCatalogSettingsUiState(
     // resume position, so mobile/desktop surface them as a "recents" row; off keeps home VOD-only (TV
     // never shows them). Default true = current behaviour.
     val showLiveOnHome: Boolean = true,
+    val followAddonsOrder: Boolean = false,
     val items: List<HomeCatalogSettingsItem> = emptyList(),
     /** The stored `home_sections` value (null: never customised). Kept so a write can start from it. */
     val homeSections: HomeSectionsConfig? = null,
@@ -70,6 +73,8 @@ data class HomeCatalogSettingsUiState(
             append(showLiveOnHome)
             append('|')
             append(sections.joinToString(separator = ",") { "${it.id}:${it.enabled}" })
+            append('|')
+            append(followAddonsOrder)
             append('|')
             append(
                 items.joinToString(separator = "|") { item ->
@@ -108,6 +113,7 @@ private data class StoredHomeCatalogSettingsPayload(
     val showCatalogType: Boolean = true,
     val hideUnreleasedContent: Boolean = false,
     val showLiveOnHome: Boolean = true,
+    val followAddonsOrder: Boolean = false,
     val items: List<StoredHomeCatalogPreference> = emptyList(),
     val homeSections: HomeSectionsConfig? = null,
     // Device-local: set once this profile has Continue Watching items or recent live channels, so the
@@ -144,6 +150,7 @@ object HomeCatalogSettingsRepository {
     private var showLiveOnHome = true
     private var homeSections: HomeSectionsConfig? = null
     private var hasWatchHistory = false
+    private var followAddonsOrder = false
 
     fun onProfileChanged() {
         hasLoaded = false
@@ -154,6 +161,7 @@ object HomeCatalogSettingsRepository {
         showLiveOnHome = true
         homeSections = null
         hasWatchHistory = false
+        followAddonsOrder = false
         definitions = emptyList()
         collectionDefinitions = emptyList()
         contributedDefinitions = emptyList()
@@ -176,6 +184,7 @@ object HomeCatalogSettingsRepository {
         showLiveOnHome = true
         homeSections = null
         hasWatchHistory = false
+        followAddonsOrder = false
         _uiState.value = HomeCatalogSettingsUiState()
     }
 
@@ -246,16 +255,17 @@ object HomeCatalogSettingsRepository {
 
     internal fun snapshot(): HomeCatalogSettingsSnapshot {
         ensureLoaded()
+        val effectiveOrder = effectiveOrderIndex()
         return HomeCatalogSettingsSnapshot(
             heroEnabled = heroEnabled,
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
-            preferences = preferences.mapValues { (_, value) ->
+            preferences = preferences.mapValues { (key, value) ->
                 HomeCatalogPreference(
                     customTitle = value.customTitle,
                     enabled = value.enabled,
                     heroSourceEnabled = value.heroSourceEnabled,
-                    order = value.order,
+                    order = effectiveOrder[key] ?: value.order,
                 )
             },
         )
@@ -406,6 +416,16 @@ object HomeCatalogSettingsRepository {
         )
     }
 
+    /** Upstream 1dabfd10d: catalogs follow the add-on order; device-local like upstream (persisted, not pushed). */
+    fun setFollowAddonsOrder(enabled: Boolean) {
+        ensureLoaded()
+        if (followAddonsOrder == enabled) return
+        followAddonsOrder = enabled
+        publish()
+        persist()
+        HomeRepository.applyCurrentSettings()
+    }
+
     fun setHeroSourceEnabled(key: String, enabled: Boolean) {
         updatePreference(key, pushRemote = false) { preference ->
             if (!enabled) {
@@ -437,6 +457,7 @@ object HomeCatalogSettingsRepository {
         hideUnreleasedContent = false
         showLiveOnHome = true
         homeSections = HomeSectionOrderPolicy.reset().takeIf { homeSections != null }
+        followAddonsOrder = false
         preferences = emptyMap()
         normalizePreferences()
         enforcePinnedCollectionsAtTop()
@@ -456,12 +477,33 @@ object HomeCatalogSettingsRepository {
 
     fun moveByIndex(fromIndex: Int, toIndex: Int) {
         ensureLoaded()
-        val allKeys = allOrderedKeys()
-        if (allKeys.isEmpty()) return
-        if (fromIndex !in allKeys.indices || toIndex !in allKeys.indices) return
-        if (fromIndex == toIndex) return
-        val orderedKeys = allKeys.toMutableList()
-        orderedKeys.add(toIndex, orderedKeys.removeAt(fromIndex))
+        moveInEffectiveOrder(effectiveOrderedKeys(), fromIndex, toIndex)
+    }
+
+    fun moveByKey(fromKey: String, toKey: String): Boolean {
+        ensureLoaded()
+        val allKeys = effectiveOrderedKeys()
+        return moveInEffectiveOrder(allKeys, allKeys.indexOf(fromKey), allKeys.indexOf(toKey))
+    }
+
+    private fun moveInEffectiveOrder(allKeys: List<String>, fromIndex: Int, toIndex: Int): Boolean {
+        if (allKeys.isEmpty()) return false
+        if (fromIndex !in allKeys.indices || toIndex !in allKeys.indices) return false
+        if (fromIndex == toIndex) return false
+        val pinnedKeys = pinnedCollectionKeys()
+        if (allKeys[fromIndex] in pinnedKeys || allKeys[toIndex] in pinnedKeys) return false
+        val orderedKeys = if (followAddonsOrder) {
+            dragCollectionOverAddonBlock(
+                order = allKeys,
+                key = allKeys[fromIndex],
+                targetKey = allKeys[toIndex],
+                collectionKeys = freeMovingKeys(),
+                pinnedKeys = pinnedKeys,
+                ownerOf = catalogOwnerOf(),
+            ) ?: return false
+        } else {
+            allKeys.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+        }
         val updatedPreferences = preferences.toMutableMap()
         orderedKeys.forEachIndexed { index, itemKey ->
             val current = updatedPreferences[itemKey] ?: return@forEachIndexed
@@ -472,6 +514,7 @@ object HomeCatalogSettingsRepository {
         persist()
         HomeRepository.applyCurrentSettings()
         HomeCatalogSettingsSyncService.triggerPush()
+        return true
     }
 
     private fun ensureLoaded() {
@@ -492,6 +535,7 @@ object HomeCatalogSettingsRepository {
             showLiveOnHome = parsedPayload.showLiveOnHome
             homeSections = parsedPayload.homeSections
             hasWatchHistory = parsedPayload.hasWatchHistory
+            followAddonsOrder = parsedPayload.followAddonsOrder
             preferences = parsedPayload.items.associateBy { it.key }
             publish()
             return
@@ -557,6 +601,7 @@ object HomeCatalogSettingsRepository {
 
     private fun publish() {
         val collectionMap = collectionDefinitions.associateBy { it.key }
+        val effectiveOrder = effectiveOrderIndex()
         val catalogItems = definitions
             .map { definition ->
                 val preference = preferences[definition.key]
@@ -567,7 +612,9 @@ object HomeCatalogSettingsRepository {
                     customTitle = preference?.customTitle.orEmpty(),
                     enabled = preference?.enabled ?: true,
                     heroSourceEnabled = preference?.heroSourceEnabled ?: true,
-                    order = preference?.order ?: 0,
+                    order = effectiveOrder[definition.key] ?: preference?.order ?: 0,
+                    canReorder = !followAddonsOrder,
+                    addonKey = definition.addonKey(),
                 )
             }
 
@@ -580,7 +627,7 @@ object HomeCatalogSettingsRepository {
                 customTitle = preference?.customTitle.orEmpty(),
                 enabled = preference?.enabled ?: true,
                 heroSourceEnabled = false,
-                order = preference?.order ?: 0,
+                order = effectiveOrder[declared.key] ?: preference?.order ?: 0,
                 isContributed = true,
             )
         }
@@ -594,14 +641,14 @@ object HomeCatalogSettingsRepository {
                 customTitle = preference?.customTitle.orEmpty(),
                 enabled = preference?.enabled ?: true,
                 heroSourceEnabled = false,
-                order = preference?.order ?: 0,
+                order = effectiveOrder[colDef.key] ?: preference?.order ?: 0,
                 isCollection = true,
                 collectionId = colDef.collectionId,
                 isPinnedToTop = colDef.isPinnedToTop,
             )
         }
 
-        val rowIndex = allOrderedKeys().withIndex().associate { (index, key) -> key to index }
+        val rowIndex = effectiveOrderedKeys().withIndex().associate { (index, key) -> key to index }
         val items = (catalogItems + contributedItems + collectionItems)
             .sortedBy { rowIndex[it.key] ?: Int.MAX_VALUE }
 
@@ -610,6 +657,7 @@ object HomeCatalogSettingsRepository {
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
             showLiveOnHome = showLiveOnHome,
+            followAddonsOrder = followAddonsOrder,
             items = items,
             homeSections = homeSections,
             hasWatchHistory = hasWatchHistory,
@@ -625,6 +673,7 @@ object HomeCatalogSettingsRepository {
                     showCatalogType = showCatalogType,
                     hideUnreleasedContent = hideUnreleasedContent,
                     showLiveOnHome = showLiveOnHome,
+                    followAddonsOrder = followAddonsOrder,
                     items = preferences.values.sortedBy { it.order },
                     homeSections = homeSections,
                     hasWatchHistory = hasWatchHistory,
@@ -663,17 +712,20 @@ object HomeCatalogSettingsRepository {
         direction: Int,
     ) {
         ensureLoaded()
-        val orderedKeys = allOrderedKeys().toMutableList()
-        if (orderedKeys.isEmpty()) return
+        val allKeys = effectiveOrderedKeys()
+        if (allKeys.isEmpty()) return
 
-        val currentIndex = orderedKeys.indexOf(key)
-        if (currentIndex == -1) return
+        val orderedKeys = if (followAddonsOrder) {
+            moveCollectionInAddonsOrder(allKeys, key, direction) ?: return
+        } else {
+            val currentIndex = allKeys.indexOf(key)
+            if (currentIndex == -1) return
 
-        val targetIndex = currentIndex + direction
-        if (targetIndex !in orderedKeys.indices) return
+            val targetIndex = currentIndex + direction
+            if (targetIndex !in allKeys.indices) return
 
-        val movingKey = orderedKeys.removeAt(currentIndex)
-        orderedKeys.add(targetIndex, movingKey)
+            allKeys.toMutableList().apply { add(targetIndex, removeAt(currentIndex)) }
+        }
 
         val updatedPreferences = preferences.toMutableMap()
         orderedKeys.forEachIndexed { index, itemKey ->
@@ -782,6 +834,59 @@ object HomeCatalogSettingsRepository {
             orderOf = { key -> preferences[key]?.order },
         )
 
+    private fun pinnedCollectionKeys(): Set<String> =
+        collectionDefinitions
+            .asSequence()
+            .filter { it.isPinnedToTop }
+            .map { it.key }
+            .toSet()
+
+    /**
+     * Rows that are not an add-on's catalogs, so follow-addons mode moves them freely between add-on blocks:
+     * collections and (fork) rows a media server contributes.
+     */
+    private fun freeMovingKeys(): Set<String> =
+        collectionDefinitions.mapTo(mutableSetOf()) { it.key }.also { keys ->
+            contributedDefinitions.mapTo(keys) { it.key }
+        }
+
+    private fun catalogOwnerOf(): (String) -> String? {
+        val owners = definitions.associate { it.key to it.addonKey() }
+        return owners::get
+    }
+
+    private fun effectiveOrderedKeys(): List<String> {
+        val orderedKeys = allOrderedKeys()
+        if (!followAddonsOrder) return orderedKeys
+        val pinnedKeys = pinnedCollectionKeys()
+        return orderedKeys.filter { it in pinnedKeys } + followAddonsOrderKeys(
+            addonKeys = definitions.map { it.key },
+            collectionKeys = (collectionDefinitions.map { it.key } + contributedDefinitions.map { it.key })
+                .filterNot { it in pinnedKeys },
+            referenceOrderKeys = orderedKeys.filterNot { it in pinnedKeys },
+            ownerOf = catalogOwnerOf(),
+        )
+    }
+
+    private fun effectiveOrderIndex(): Map<String, Int> {
+        if (!followAddonsOrder) return emptyMap()
+        return effectiveOrderedKeys().withIndex().associate { (index, key) -> key to index }
+    }
+
+    private fun moveCollectionInAddonsOrder(
+        orderedKeys: List<String>,
+        key: String,
+        direction: Int,
+    ): List<String>? =
+        moveCollectionAcrossAddonBlock(
+            order = orderedKeys,
+            key = key,
+            direction = direction,
+            collectionKeys = freeMovingKeys(),
+            pinnedKeys = pinnedCollectionKeys(),
+            ownerOf = catalogOwnerOf(),
+        )
+
     /**
      * Rewrites the stored order to match the display order, so what is persisted and pushed keeps
      * pinned collections first too. Display already applies the pin on every read (B81); this only
@@ -823,6 +928,8 @@ object HomeCatalogSettingsRepository {
             keys.addAll(collectionDefinitions.map { it.key })
             keys.addAll(contributedDefinitions.map { it.key })
         }
+
+    private fun HomeCatalogDefinition.addonKey(): String = serverConnectionId ?: manifestUrl
 
     private fun HomeCatalogDefinition.addonIdForSync(): String {
         val suffix = ":$type:$catalogId"

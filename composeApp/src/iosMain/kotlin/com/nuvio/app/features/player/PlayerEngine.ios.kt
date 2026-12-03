@@ -59,6 +59,7 @@ actual fun PlatformPlayerSurface(
     // any host, so origin-bound credentials (a Stalker portal's Cookie / Bearer) would leak; [sourceHeaders] only.
     @Suppress("UNUSED_PARAMETER") originBoundHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -98,6 +99,7 @@ actual fun PlatformPlayerSurface(
         sourceAudioUrl = sourceAudioUrl,
         sourceHeaders = sourceHeaders,
         sourceResponseHeaders = sourceResponseHeaders,
+        clearKeys = clearKeys,
         externalSubtitles = engineSubtitles,
         streamType = streamType,
         isCatchUpPlayback = isCatchUpPlayback,
@@ -127,6 +129,7 @@ private fun PlatformPlayerSurfaceInner(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     isCatchUpPlayback: Boolean,
@@ -468,7 +471,7 @@ private fun PlatformPlayerSurfaceInner(
     }
 
     // Load file and set initial state
-    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, singleUseLink) {
+    LaunchedEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, clearKeys, externalSubtitles, singleUseLink) {
         bridge.applyIosVideoOutputSettings(latestPlayerSettings.value)
         // A replay must NOT reload-to-live-edge on foreground: it would skip the viewer to the
         // end of the recording they were part-way through.
@@ -493,6 +496,7 @@ private fun PlatformPlayerSurfaceInner(
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             startOption = startOption,
+            lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
         )
         if (startOption != null) {
             latestInitialPositionRequestKey.value?.let { key -> latestOnInitialPositionHandled.value(key, true) }
@@ -508,7 +512,7 @@ private fun PlatformPlayerSurfaceInner(
     // and never times out). On a real switch, re-open the same source on the new network: a live channel rejoins the
     // edge, anything else resumes at the playhead ([PlaybackNetworkSwitchPolicy]). Never for a single-use link.
     val latestNetworkSwitchPlayWhenReady = rememberUpdatedState(playWhenReady)
-    DisposableEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, singleUseLink) {
+    DisposableEffect(bridge, sourceUrl, sourceAudioUrl, sourceHeaders, clearKeys, externalSubtitles, singleUseLink) {
         var active = true
         val networkSwitch = ApplePlaybackNetworkSwitch.coordinator.register(singleUseLink) {
             dispatch_async(dispatch_get_main_queue()) {
@@ -523,6 +527,7 @@ private fun PlatformPlayerSurfaceInner(
                     headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
                     subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
                     startOption = MpvStartPosition.loadOption(bridge.getPositionMs(), isLive),
+                    lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
                 )
                 if (latestNetworkSwitchPlayWhenReady.value) bridge.play() else bridge.pause()
             }

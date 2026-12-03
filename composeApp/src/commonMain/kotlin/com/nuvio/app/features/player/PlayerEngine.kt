@@ -154,6 +154,8 @@ expect fun PlatformPlayerSurface(
      */
     originBoundHeaders: Map<String, String> = emptyMap(),
     sourceResponseHeaders: Map<String, String> = emptyMap(),
+    // ClearKey DRM pairs (`kid:key,kid:key`, hex) of the stream, or null.
+    clearKeys: String? = null,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     streamType: String? = null,
     /**

@@ -22,6 +22,16 @@ class PlaybackLanePolicyTest {
     }
 
     @Test
+    fun `a clearkey stream plays on libmpv whatever the setting or memory`() {
+        for (setting in EngineSetting.entries) {
+            val lane = PlaybackLanePolicy.initial(
+                input("https://cdn/x/movie.mp4", setting = setting, remembered = PlaybackLane.AvPlayer).copy(hasClearKeys = true),
+            )
+            assertEquals(PlaybackLane.Libmpv, lane, setting.name)
+        }
+    }
+
+    @Test
     fun `vod in a container avplayer plays goes to avplayer`() {
         for (url in listOf("https://cdn/x/movie.mp4", "https://cdn/x/Movie.M4V?token=1", "https://cdn/x/a.mov", "https://cdn/hls/master.m3u8#t")) {
             assertEquals(PlaybackLane.AvPlayer, PlaybackLanePolicy.initial(input(url)), url)

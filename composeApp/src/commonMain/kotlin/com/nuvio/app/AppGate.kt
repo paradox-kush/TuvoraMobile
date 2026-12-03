@@ -3,6 +3,7 @@ package com.nuvio.app
 import com.nuvio.app.features.auth.AccountSessionPrompts
 import com.nuvio.app.features.profiles.ProfileSwitchController
 import com.nuvio.app.features.settings.PreloadAppBrandWordmark
+import com.nuvio.app.features.settings.ThemeSettingsRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.MutableTransitionState
@@ -283,6 +284,8 @@ internal fun AppGate(
             appGateController?.beginContentReload()
         }
         autoSkipProfileSelection = false
+        // Upstream 36b768c9a: the picked profile's theme shows from the tap (the switching screen included).
+        ThemeSettingsRepository.applyProfileTheme(profile.profileIndex)
         pendingProfileSwitch = PendingProfileSwitch(profile, sync)
         gateScreen = AppGateScreen.ProfileSwitching.name
     }
@@ -319,6 +322,8 @@ internal fun AppGate(
         }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             pendingProfileSwitch = null
+            // The switch did not happen: back to the still-active profile's theme.
+            ThemeSettingsRepository.onProfileChanged()
             profileSelectionLoading = false
             gateScreen = AppGateScreen.ProfileSelection.name
         }

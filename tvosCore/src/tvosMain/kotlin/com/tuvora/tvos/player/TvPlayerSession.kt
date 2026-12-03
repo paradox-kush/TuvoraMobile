@@ -10,6 +10,7 @@ import com.nuvio.app.features.player.LivePlaybackRejoinPolicy
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.iptv.stalker.StalkerStreamFallback
 import com.nuvio.app.features.player.MpvStartPosition
+import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.NuvioPlayerBridge
 import com.nuvio.app.features.player.decodeHealthSignals
 import com.nuvio.app.features.player.decodeHealthStreamInfo
@@ -293,7 +294,8 @@ class TvPlayerSession(
             bridge?.loadFileWithAudio(fresh.url, launch.sourceAudioUrl,
                 headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                 launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
-                MpvStartPosition.loadOption(position, false))
+                MpvStartPosition.loadOption(position, false),
+                clearKeyLavf)
             // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
             if (paused) bridge?.pause() else bridge?.play()
         },
@@ -403,6 +405,8 @@ class TvPlayerSession(
     private var seekSaveJob: Job? = null
     private var lastSaveAtMs = 0L
     private var snapshot = PlayerPlaybackSnapshot()
+    /** libmpv `demuxer-lavf-o` for an add-on's ClearKey keys (upstream 8f42a9527); "" clears it per load. */
+    private val clearKeyLavf: String = launch.stream?.behaviorHints?.clearKeys?.let(::clearKeyLavfOptions).orEmpty()
 
     private val _state = MutableStateFlow(
         TvPlayerState(
@@ -414,6 +418,7 @@ class TvPlayerSession(
                     remembered = TvLaneMemory.get(progressKey),
                     hasExternalSubtitles = launch.externalSubtitles.isNotEmpty(),
                     mimeType = launch.sourceResponseHeaders.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value,
+                    hasClearKeys = launch.stream?.behaviorHints?.clearKeys != null,
                 ),
             ),
             engineGeneration = 0,
@@ -707,6 +712,7 @@ class TvPlayerSession(
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             startOption = MpvStartPosition.loadOption(snapshot.positionMs, isLive),
+            lavfOptions = clearKeyLavf,
         )
         // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
         if (wantsToPlay) b.play() else b.pause()
@@ -1119,6 +1125,7 @@ class TvPlayerSession(
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             // The resume rides the load (mpv `start=`), as on the phone (B59b).
             startOption = MpvStartPosition.loadOption(startMs, isLive),
+            lavfOptions = clearKeyLavf,
         )
         created.updateNowPlayingMetadata(title = launch.title, subtitle = subtitle, artworkUrl = launch.poster ?: launch.background)
         if (!wantsToPlay) created.pause()
@@ -1418,6 +1425,8 @@ class TvPlayerSession(
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = null,
             startOption = null,
+            // A live re-mint: own-source IPTV, never ClearKey.
+            lavfOptions = "",
         )
         restorePlayIntent(b)
         announceLiveSource(b)

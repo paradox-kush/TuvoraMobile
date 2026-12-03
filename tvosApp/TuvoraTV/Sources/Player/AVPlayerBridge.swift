@@ -31,10 +31,11 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func createPlayerViewController() -> UIViewController { controller }
 
     func loadFile(url: String) {
-        loadFileWithAudio(videoUrl: url, audioUrl: nil, headersJson: nil, subtitlesJson: nil, startOption: nil)
+        loadFileWithAudio(videoUrl: url, audioUrl: nil, headersJson: nil, subtitlesJson: nil, startOption: nil, lavfOptions: nil)
     }
 
-    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?) {
+    /// [lavfOptions] (libmpv ClearKey) does not apply: a ClearKey stream never takes the AVPlayer lane (PlaybackLanePolicy).
+    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?, lavfOptions: String?) {
         guard let url = URL(string: videoUrl) else { errorMessage = "Invalid address"; return }
         var options: [String: Any] = [:]
         if let data = headersJson?.data(using: .utf8),

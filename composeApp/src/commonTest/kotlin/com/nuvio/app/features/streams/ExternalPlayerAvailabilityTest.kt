@@ -23,6 +23,14 @@ class ExternalPlayerAvailabilityTest {
     }
 
     @Test
+    fun `clearkey streams never leave the app`() {
+        val drm = addon.copy(behaviorHints = StreamBehaviorHints(clearKeys = "00112233445566778899aabbccddeeff:00112233445566778899aabbccddeeff"))
+        assertFalse(ExternalPlayerAvailability.canHandOff(drm), "listed clearkey stream")
+        assertFalse(ExternalPlayerAvailability.routeExternally(drm, externalPlaybackReady = true), "setting on, clearkey stream")
+        assertFalse(ExternalPlayerAvailability.routeExternally(drm, externalPlaybackReady = false, forceExternal = true), "forced external, clearkey stream")
+    }
+
+    @Test
     fun `ordinary streams can be handed off`() {
         assertTrue(ExternalPlayerAvailability.canHandOff(addon), "add-on stream")
         assertTrue(ExternalPlayerAvailability.canHandOffProvider("a"), "add-on provider")

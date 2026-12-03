@@ -13,7 +13,7 @@ final class AVPlayerBridgeTests: XCTestCase {
         defer { bridge.destroy() }
         bridge.loadFileWithAudio(videoUrl: "file:///tmp/tuvora-header-regression.mp4", audioUrl: nil,
             headersJson: #"{"User-Agent":"VLC/3","X-Emby-Token":"test-token","Referer":"https://portal.invalid"}"#,
-            subtitlesJson: nil, startOption: nil)
+            subtitlesJson: nil, startOption: nil, lavfOptions: nil)
         bridge.retry()
         XCTAssertEqual(requests.count, 2)
         XCTAssertEqual(requests.first?.0, requests.last?.0)
@@ -31,7 +31,7 @@ final class AVPlayerBridgeTests: XCTestCase {
         })
         defer { bridge.destroy() }
         bridge.loadFileWithAudio(videoUrl: "file:///tmp/tuvora-first.mp4", audioUrl: nil,
-            headersJson: #"{"X-Emby-Token":"first-token"}"#, subtitlesJson: nil, startOption: nil)
+            headersJson: #"{"X-Emby-Token":"first-token"}"#, subtitlesJson: nil, startOption: nil, lavfOptions: nil)
         bridge.loadFile(url: "file:///tmp/tuvora-second.mp4")
         bridge.retry()
         XCTAssertEqual(options.count, 3)

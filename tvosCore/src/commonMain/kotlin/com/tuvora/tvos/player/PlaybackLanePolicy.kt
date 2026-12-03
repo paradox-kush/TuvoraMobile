@@ -35,6 +35,8 @@ data class LaneInput(
     val remembered: PlaybackLane?,
     val hasExternalSubtitles: Boolean,
     val mimeType: String? = null,
+    /** The add-on gave ClearKey keys (`behaviorHints.clearKeys`): only libmpv (FFmpeg) can decrypt them. */
+    val hasClearKeys: Boolean = false,
 )
 
 object PlaybackLanePolicy {
@@ -47,6 +49,8 @@ object PlaybackLanePolicy {
 
     fun initial(input: LaneInput): PlaybackLane {
         if (input.isLive) return PlaybackLane.Libmpv
+        // AVPlayer has no ClearKey; libmpv decrypts DASH/MP4 ClearKey (upstream 8f42a9527), whatever the setting.
+        if (input.hasClearKeys) return PlaybackLane.Libmpv
         when (input.setting) {
             EngineSetting.Libmpv -> return PlaybackLane.Libmpv
             EngineSetting.AvPlayer -> return PlaybackLane.AvPlayer
