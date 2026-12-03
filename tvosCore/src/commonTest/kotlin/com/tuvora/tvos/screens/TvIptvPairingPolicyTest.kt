@@ -62,4 +62,13 @@ class TvIptvPairingPolicyTest {
         assertNull(p.payloadToForm(json("""{"source_type":"xtream","base_url":"http://p.test"}""")))
         assertNull(p.payloadToForm(json("""["x"]""")))
     }
+
+    /** F76: "Add from phone" carries the Device ID choice; an older payload without it is Automatic. */
+    @Test
+    fun `stalker pairing payload carries the device id mode`() {
+        val blank = p.payloadToForm(json("""{"source_type":"stalker","portal_url":"http://portal.test","mac_address":"00:1A:79:00:00:01","device_id_mode":"blank"}"""))!!
+        assertEquals("blank", blank.deviceIdMode)
+        val old = p.payloadToForm(json("""{"source_type":"stalker","portal_url":"http://portal.test","mac_address":"00:1A:79:00:00:01"}"""))!!
+        assertEquals("auto", old.deviceIdMode)
+    }
 }

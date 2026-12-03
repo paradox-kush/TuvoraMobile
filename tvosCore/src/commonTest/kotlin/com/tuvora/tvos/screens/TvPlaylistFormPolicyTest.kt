@@ -136,6 +136,7 @@ class TvPlaylistFormPolicyTest {
         assertEquals(pulled.signature, input.signature, "signature")
         assertEquals(pulled.stbModel, input.stbModel, "stb model")
         assertEquals(pulled.hwVersion, input.hwVersion, "hw version")
+        assertEquals(pulled.deviceIdMode, input.deviceIdMode, "device id mode")
         assertEquals(pulled.sourceType, input.sourceType, "source type")
     }
 
@@ -218,5 +219,27 @@ class TvPlaylistFormPolicyTest {
     fun `a pasted link on an unmanaged edit still falls back to the url route`() {
         val form = TvPlaylistFormPolicy.empty().copy(pasteLink = true, playlistUrl = "http://host:8080/")
         assertNull(TvPlaylistFormPolicy.toEditInput(form, managedXtream, managed = false))
+    }
+
+    // --- F76: the Device ID choice ---------------------------------------------------------------
+
+    @Test
+    fun `stalker device id mode defaults to automatic and round trips`() {
+        val form = TvPlaylistFormPolicy.empty(SOURCE_TYPE_STALKER).copy(portalUrl = "http://portal:88", macAddress = "00:1A:79:AA:BB:CC")
+        assertEquals("auto", assertNotNull(TvPlaylistFormPolicy.toInput(form)).deviceIdMode)
+        assertEquals("blank", assertNotNull(TvPlaylistFormPolicy.toInput(form.copy(deviceIdMode = "blank"))).deviceIdMode)
+        val account = XtreamAccount(id = "s", name = "s", baseUrl = "http://portal:88", username = "", password = "",
+            sourceType = SOURCE_TYPE_STALKER, macAddress = "00:1A:79:AA:BB:CC", deviceIdMode = "omit")
+        assertEquals("omit", TvPlaylistFormPolicy.fromAccount(account).deviceIdMode)
+    }
+
+    @Test
+    fun `device id mode choices and labels match the phone`() {
+        assertEquals(listOf("auto", "blank", "omit"), TvPlaylistFormPolicy.deviceIdModes)
+        assertEquals("Automatic", TvPlaylistFormPolicy.deviceIdModeLabel("auto"))
+        assertEquals("Send blank", TvPlaylistFormPolicy.deviceIdModeLabel("blank"))
+        assertEquals("Don't send", TvPlaylistFormPolicy.deviceIdModeLabel("omit"))
+        assertTrue(TvPlaylistFormPolicy.showsDeviceIdFields("auto"))
+        assertFalse(TvPlaylistFormPolicy.showsDeviceIdFields("blank"))
     }
 }

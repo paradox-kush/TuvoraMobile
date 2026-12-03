@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
@@ -359,6 +360,7 @@ internal data class PlaylistRow(
     @SerialName("send_device_id") val sendDeviceId: Boolean = true,
     // F46 (nuvio-backend 20261003120000_iptv_playlists_stalker_identity.sql)
     @SerialName("device_id2") val deviceId2: String? = null,
+    @SerialName("device_id_mode") val deviceIdMode: String? = null,     // F76; absent = auto
     val signature: String? = null,
     @SerialName("stb_model") val stbModel: String? = null,
     @SerialName("hw_version") val hwVersion: String? = null,
@@ -448,6 +450,7 @@ private fun PlaylistRow.toDerivedAccount(): XtreamAccount? = when (sourceType) {
             deviceId = deviceId?.takeIf { it.isNotBlank() },
             sendDeviceId = sendDeviceId,
             deviceId2 = deviceId2?.takeIf { it.isNotBlank() },
+            deviceIdMode = StalkerDeviceIdMode.fromWire(deviceIdMode).wire,
             signature = signature?.takeIf { it.isNotBlank() },
             stbModel = stbModel?.takeIf { it.isNotBlank() },
             hwVersion = hwVersion?.takeIf { it.isNotBlank() },
@@ -568,6 +571,8 @@ internal fun playlistPushPayload(accounts: List<XtreamAccount>): JsonArray = bui
                     put("signature", acc.signature)
                     put("stb_model", acc.stbModel)
                     put("hw_version", acc.hwVersion)
+                    // F76: always present, like the F46 keys (presence-based on the server).
+                    put("device_id_mode", StalkerDeviceIdMode.fromWire(acc.deviceIdMode).wire)
                 }
             }
             acc.epgUrl?.let { put("epg_url", it) }

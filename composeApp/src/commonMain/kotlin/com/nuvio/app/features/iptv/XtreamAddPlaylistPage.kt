@@ -1,5 +1,7 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -206,6 +208,8 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
         var sendDeviceId by remember(editing?.id) { mutableStateOf(editing?.sendDeviceId ?: true) }
         // F46: the rest of a real box's identity (all optional, blank = derived / preset).
         var deviceId2 by remember(editing?.id) { mutableStateOf(editing?.deviceId2 ?: "") }
+        // F76: Automatic / Send blank / Don't send.
+        var deviceIdMode by remember(editing?.id) { mutableStateOf(StalkerDeviceIdMode.fromWire(editing?.deviceIdMode)) }
         var signature by remember(editing?.id) { mutableStateOf(editing?.signature ?: "") }
         var stbModel by remember(editing?.id) { mutableStateOf(editing?.stbModel ?: "") }
         var hwVersion by remember(editing?.id) { mutableStateOf(editing?.hwVersion ?: "") }
@@ -304,6 +308,8 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                     onSendDeviceIdChange = { sendDeviceId = it },
                     deviceId2 = deviceId2,
                     onDeviceId2Change = { deviceId2 = it },
+                    deviceIdMode = deviceIdMode,
+                    onDeviceIdModeChange = { deviceIdMode = it },
                     signature = signature,
                     onSignatureChange = { signature = it },
                     stbModel = stbModel,
@@ -396,6 +402,7 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                         deviceId = deviceId.trim().ifEmpty { null },
                         sendDeviceId = sendDeviceId,
                         deviceId2 = deviceId2.trim().ifEmpty { null },
+                        deviceIdMode = deviceIdMode.wire,
                         signature = signature.trim().ifEmpty { null },
                         stbModel = stbModel.trim().ifEmpty { null },
                         hwVersion = hwVersion.trim().ifEmpty { null },
@@ -549,6 +556,8 @@ private fun StalkerFieldsSection(
     onSendDeviceIdChange: (Boolean) -> Unit,
     deviceId2: String,
     onDeviceId2Change: (String) -> Unit,
+    deviceIdMode: StalkerDeviceIdMode,
+    onDeviceIdModeChange: (StalkerDeviceIdMode) -> Unit,
     signature: String,
     onSignatureChange: (String) -> Unit,
     stbModel: String,
@@ -606,19 +615,22 @@ private fun StalkerFieldsSection(
                 onValueChange = onSerialChange,
                 label = "Serial number (optional)",
             )
-            FormOutlinedField(
-                value = deviceId,
-                onValueChange = onDeviceIdChange,
-                label = "Device ID (optional)",
-            )
-            FormOutlinedField(
-                value = deviceId2,
-                onValueChange = onDeviceId2Change,
-                label = "Device ID 2 (optional)",
-            )
+            StalkerDeviceIdModeChoice(selected = deviceIdMode, onSelected = onDeviceIdModeChange)
+            if (StalkerDeviceIdPolicy.showsDeviceIdFields(deviceIdMode)) {
+                FormOutlinedField(
+                    value = deviceId,
+                    onValueChange = onDeviceIdChange,
+                    label = "Device ID (optional)",
+                )
+                FormOutlinedField(
+                    value = deviceId2,
+                    onValueChange = onDeviceId2Change,
+                    label = "Device ID 2 (optional)",
+                )
+            }
             SettingsSwitchRow(
                 title = "Send device signature",
-                description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs are still sent.",
+                description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs follow the Device ID choice above.",
                 checked = sendDeviceId,
                 isTablet = isTablet,
                 onCheckedChange = onSendDeviceIdChange,
@@ -652,6 +664,52 @@ private fun StalkerFieldsSection(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/** F76 — Automatic / Send blank / Don't send for the Stalker Device ID (labels shared via the policy). */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun StalkerDeviceIdModeChoice(
+    selected: StalkerDeviceIdMode,
+    onSelected: (StalkerDeviceIdMode) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
+        Text(
+            text = StalkerDeviceIdPolicy.TITLE,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.colors.textPrimary,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+        ) {
+            StalkerDeviceIdPolicy.CHOICES.forEach { (mode, label) ->
+                FilterChip(
+                    selected = selected == mode,
+                    onClick = { onSelected(mode) },
+                    label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected == mode,
+                        borderColor = tokens.colors.borderDefault.copy(alpha = tokens.opacity.medium),
+                        selectedBorderColor = tokens.colors.accent.copy(alpha = tokens.opacity.strong),
+                    ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = tokens.colors.accent.copy(alpha = tokens.opacity.selected),
+                        selectedLabelColor = tokens.colors.textPrimary,
+                        labelColor = tokens.colors.textSecondary,
+                    ),
+                )
+            }
+        }
+        Text(
+            text = StalkerDeviceIdPolicy.HELP,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.colors.textMuted,
+        )
     }
 }
 

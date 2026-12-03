@@ -177,4 +177,27 @@ class StalkerIdentityOverridesTest {
         val stbTypes = requests.filter { param(it.first, "action") == "get_profile" }.map { param(it.first, "stb_type") }
         assertTrue(stbTypes.isNotEmpty() && stbTypes.all { it == "MAG254" }, "only the pinned box may be presented: $stbTypes")
     }
+
+    // --- F76: the Device ID choice on the wire -------------------------------------------------
+
+    @Test
+    fun `send blank puts empty device ids on get_profile`() = runBlocking {
+        session = StalkerSession(account().copy(deviceIdMode = "blank"), portal())
+        session!!.request(mapOf("type" to "itv", "action" to "get_genres"))
+        val (url, _) = profileRequest()
+        assertEquals("", param(url, "device_id"), "device_id must be present and empty: $url")
+        assertEquals("", param(url, "device_id2"), "device_id2 must be present and empty: $url")
+        assertEquals("", param(url, "signature"))
+        assertEquals(StalkerProtocol.deriveDeviceIdentity(mac).serialNumber, param(url, "sn"), "the serial is unaffected")
+    }
+
+    @Test
+    fun `do not send leaves the device ids out of get_profile`() = runBlocking {
+        session = StalkerSession(account().copy(deviceIdMode = "omit"), portal())
+        session!!.request(mapOf("type" to "itv", "action" to "get_genres"))
+        val (url, _) = profileRequest()
+        assertNull(param(url, "device_id"), url)
+        assertNull(param(url, "device_id2"), url)
+        assertNull(param(url, "signature"), url)
+    }
 }

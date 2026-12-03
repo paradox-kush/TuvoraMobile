@@ -35,6 +35,8 @@ internal data class XtreamFormInput(
     val sendDeviceId: Boolean? = null,
     // F46: the optional rest of the STB identity (blank = derived / preset, as before).
     val deviceId2: String? = null,
+    // F76: "auto" | "blank" | "omit"; null means no explicit choice (preserve on edit, auto on add).
+    val deviceIdMode: String? = null,
     val signature: String? = null,
     val stbModel: String? = null,
     val hwVersion: String? = null,

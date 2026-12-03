@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
 import io.ktor.http.Url
 
 /**
@@ -181,6 +182,7 @@ internal fun stalkerAccountFromForm(input: XtreamFormInput): XtreamAccount? {
         deviceId = input.deviceId?.trim()?.takeIf { it.isNotEmpty() },
         sendDeviceId = input.sendDeviceId ?: true,
         deviceId2 = input.deviceId2?.trim()?.takeIf { it.isNotEmpty() },
+        deviceIdMode = StalkerDeviceIdMode.fromWire(input.deviceIdMode).wire,
         signature = input.signature?.trim()?.takeIf { it.isNotEmpty() },
         stbModel = input.stbModel?.trim()?.takeIf { it.isNotEmpty() },
         hwVersion = input.hwVersion?.trim()?.takeIf { it.isNotEmpty() },

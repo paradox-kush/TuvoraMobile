@@ -7,6 +7,8 @@ import com.nuvio.app.features.iptv.SOURCE_TYPE_XTREAM
 import com.nuvio.app.features.iptv.XtreamAccount
 import com.nuvio.app.features.iptv.XtreamFormInput
 import com.nuvio.app.features.iptv.parseXtreamAccount
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
+import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
 import kotlin.random.Random
 
 /**
@@ -37,6 +39,8 @@ data class TvPlaylistForm(
     val signature: String = "",
     val stbModel: String = "",
     val hwVersion: String = "",
+    /** F76: "auto" | "blank" | "omit" — what get_profile sends as device_id / device_id2. */
+    val deviceIdMode: String = "auto",
     val epgUrl: String,
     val autoRefreshHours: Int,
     /** Step 0.3: backup server rows as typed, priority order (Xtream / M3U link / Stalker only). */
@@ -115,6 +119,7 @@ object TvPlaylistFormPolicy {
             signature = if (stalker) form.signature.trim().ifEmpty { null } else null,
             stbModel = if (stalker) form.stbModel.trim().ifEmpty { null } else null,
             hwVersion = if (stalker) form.hwVersion.trim().ifEmpty { null } else null,
+            deviceIdMode = if (stalker) StalkerDeviceIdMode.fromWire(form.deviceIdMode).wire else null,
             // Raw rows: the repository validates + normalizes them (BackupServerValidation) on save.
             backupUrls = if (TvBackupServers.supports(form.sourceType)) form.backupUrls else emptyList(),
         )
@@ -157,6 +162,7 @@ object TvPlaylistFormPolicy {
             signature = pulled.signature,
             stbModel = pulled.stbModel,
             hwVersion = pulled.hwVersion,
+            deviceIdMode = pulled.deviceIdMode,
             backupUrls = pulled.backupUrls,
         )
     }
@@ -184,11 +190,27 @@ object TvPlaylistFormPolicy {
                 signature = account.signature.orEmpty(),
                 stbModel = account.stbModel.orEmpty(),
                 hwVersion = account.hwVersion.orEmpty(),
+                deviceIdMode = StalkerDeviceIdMode.fromWire(account.deviceIdMode).wire,
             )
             SOURCE_TYPE_M3U_FILE -> base
             else -> base.copy(server = account.baseUrl, username = account.username, password = account.password)
         }
     }
+
+    // --- F76: the Device ID choice, as plain strings for SwiftUI (labels shared with the phone) ---
+
+    /** The choices' wire values, in display order. */
+    val deviceIdModes: List<String> = StalkerDeviceIdPolicy.CHOICES.map { it.first.wire }
+
+    fun deviceIdModeLabel(wire: String): String =
+        StalkerDeviceIdPolicy.CHOICES.first { it.first == StalkerDeviceIdMode.fromWire(wire) }.second
+
+    const val DEVICE_ID_MODE_TITLE: String = StalkerDeviceIdPolicy.TITLE
+    const val DEVICE_ID_MODE_HELP: String = StalkerDeviceIdPolicy.HELP
+
+    /** Whether the Device ID / Device ID 2 text fields apply (Automatic only). */
+    fun showsDeviceIdFields(wire: String): Boolean =
+        StalkerDeviceIdPolicy.showsDeviceIdFields(StalkerDeviceIdMode.fromWire(wire))
 
     /** A virtual STB MAC in Infomir's 00:1A:79 range (NuvioTV randomStbMac). */
     fun randomStbMac(): String = randomStbMac(Random.Default)
