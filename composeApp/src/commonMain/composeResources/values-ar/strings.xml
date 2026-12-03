@@ -355,7 +355,7 @@
     <string name="compose_auth_link_code_expired">انتهت صلاحية هذا الرمز.</string>
     <string name="compose_auth_link_creating_code">جارٍ إنشاء الرمز…</string>
     <string name="compose_auth_link_failed">فشل تسجيل الدخول عبر الرابط.</string>
-    <string name="compose_auth_link_open">افتح nuvio.tv/link</string>
+    <string name="compose_auth_link_open">افتح tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">تعذر فتح الرابط.</string>
     <string name="compose_auth_link_sign_in">تسجيل الدخول عبر الرابط</string>
     <string name="compose_auth_link_signing_in">جارٍ تسجيل الدخول…</string>

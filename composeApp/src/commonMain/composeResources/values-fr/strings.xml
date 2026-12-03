@@ -357,7 +357,7 @@
     <string name="compose_auth_link_code_expired">Ce code a expiré.</string>
     <string name="compose_auth_link_creating_code">Création du code…</string>
     <string name="compose_auth_link_failed">Échec de la connexion par lien.</string>
-    <string name="compose_auth_link_open">Ouvrir nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Ouvrir tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">Impossible d’ouvrir le lien.</string>
     <string name="compose_auth_link_sign_in">Se connecter avec un lien</string>
     <string name="compose_auth_link_signing_in">Connexion en cours…</string>

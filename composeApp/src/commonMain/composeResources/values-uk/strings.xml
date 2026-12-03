@@ -354,7 +354,7 @@
     <string name="compose_auth_link_code_expired">Термін дії цього коду минув.</string>
     <string name="compose_auth_link_creating_code">Створення коду…</string>
     <string name="compose_auth_link_failed">Не вдалося ввійти за посиланням.</string>
-    <string name="compose_auth_link_open">Відкрити nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Відкрити tuvora.co/link</string>
     <string name="compose_auth_link_open_failed">Не вдалося відкрити посилання.</string>
     <string name="compose_auth_link_sign_in">Увійти за посиланням</string>
     <string name="compose_auth_link_signing_in">Вхід…</string>
