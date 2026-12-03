@@ -236,7 +236,15 @@ object XtreamHubRepository {
             com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.uiState.collect {
                 overlaySnapshot = it
                 // Group membership or a channel hide may have changed: re-resolve groups when next shown.
-                synchronized(categoryLock) { groupItems.clear() }
+                synchronized(categoryLock) {
+                    groupItems.clear()
+                    // F60: a group hide must also leave the Recently-added row, which was filtered when it loaded.
+                    for ((key, rows) in cache.entries.toList()) {
+                        if (rows.any { it.id == IptvRecentlyAddedPolicy.ROW_ID && it.loaded }) {
+                            cache[key] = rows.map { if (it.id == IptvRecentlyAddedPolicy.ROW_ID) it.copy(items = emptyList(), loaded = false, load = LoadStatus.Idle) else it }
+                        }
+                    }
+                }
                 val st = _uiState.value
                 val acc = st.selectedAccountId ?: return@collect
                 showSection(acc, st.section)
@@ -435,6 +443,10 @@ object XtreamHubRepository {
      * loading); the guide already carries channel-level hide/pin/order.
      */
     private fun applyCategoryOverlay(accountId: String, contentType: String, cats: List<XtreamHubCategory>): List<XtreamHubCategory> {
+        // F60: the Recently-added row is the app's own row, not a provider category — the category overlay
+        // (hide / rename / reorder, keyed on provider names) never touches it, and it stays on top.
+        val recent = cats.firstOrNull { it.id == IptvRecentlyAddedPolicy.ROW_ID }
+        if (recent != null) return listOf(recent) + applyCategoryOverlay(accountId, contentType, cats.filter { it !== recent })
         val overlaid = applyCategoryOverlayToRows(accountId, contentType, cats)
         if (contentType != CONTENT_TYPE_LIVE) return overlaid
         // F10: cleaned channel names when the user opted in for this playlist — applied BEFORE the
@@ -615,13 +627,18 @@ object XtreamHubRepository {
             val stored = runCatching { XtreamMatchIndex.categoriesFor(account.id, section.matchKind) }.getOrDefault(emptyList())
             if (stored.isNotEmpty()) {
                 if (catalogueEpoch(accountId) != epoch) return
+                // F60: the Recently-added row leads Movies/Series when the provider's own stamps support one.
+                val recentRow = recentlyAddedRowFor(account, section)
                 val merged = synchronized(categoryLock) {
                     if ((catalogueEpochs[accountId] ?: 0L) != epoch) return
                     val previous = cache[accountId to section].orEmpty().associateBy { it.id }
-                    val next = stored.map { (id, name) ->
+                    val provider = stored.map { (id, name) ->
                         val old = previous[id]
                         XtreamHubCategory(id, name, items = old?.items ?: emptyList(), loaded = old?.loaded ?: false, hasMore = old?.hasMore ?: false, rawOffset = old?.rawOffset ?: 0)
                     }
+                    val next = listOfNotNull(recentRow?.let { row ->
+                        previous[row.id]?.let { old -> row.copy(items = old.items, loaded = old.loaded, load = if (old.loaded) old.load else LoadStatus.Idle) } ?: row
+                    }) + provider
                     cache[accountId to section] = next
                     next
                 }
@@ -871,6 +888,7 @@ object XtreamHubRepository {
         prefetch: Boolean = false,
     ): RawWindow<MetaPreview> {
         val accountId = account.id
+        if (categoryId == IptvRecentlyAddedPolicy.ROW_ID) return recentlyAddedWindow(account, section, offset, prefetch)
         when (account.sourceType) {
             SOURCE_TYPE_XTREAM -> {
                 val kind = section.matchKind
@@ -889,22 +907,7 @@ object XtreamHubRepository {
                     page.filter { it.poster == null }.map { it.sid }
                         .takeIf { it.isNotEmpty() }
                         ?.let { com.nuvio.app.features.iptv.match.PosterEnricher.enqueue(account, kind, it, prioritize = !prefetch) }
-                    val resolved = page.map { r ->
-                        when (section) {
-                            XtreamHubSection.LIVE -> XtreamResolvedItem(
-                                XtreamItemRegistry.liveId(accountId, r.sid), accountId, XtreamKind.LIVE,
-                                r.name, XtreamClient.liveStreamUrl(account, r.sid), logo = r.poster, streamType = "live",
-                            )
-                            XtreamHubSection.MOVIES -> XtreamResolvedItem(
-                                XtreamItemRegistry.vodId(accountId, r.sid), accountId, XtreamKind.VOD,
-                                r.name, XtreamClient.movieStreamUrl(account, r.sid, r.ext ?: "mp4"), poster = r.poster,
-                            )
-                            XtreamHubSection.SERIES -> XtreamResolvedItem(
-                                XtreamItemRegistry.seriesId(accountId, r.sid), accountId, XtreamKind.SERIES,
-                                r.name, null, poster = r.poster,
-                            )
-                        }
-                    }
+                    val resolved = resolveIndexed(account, section, page)
                     XtreamItemRegistry.registerAll(resolved)
                     val previews = resolved.map { it.toMetaPreview() }
                     // LIVE hub rows: record each card's identity for the display-time overlay; page + previews are 1:1.
@@ -990,6 +993,79 @@ object XtreamHubRepository {
                 }
             }
         }
+    }
+
+    /** Index rows -> resolved items (stream URLs rebuilt from the account), one shape for every Xtream window. */
+    private fun resolveIndexed(account: XtreamAccount, section: XtreamHubSection, page: List<com.nuvio.app.features.iptv.match.IndexedItem>): List<XtreamResolvedItem> {
+        val accountId = account.id
+        return page.map { r ->
+            when (section) {
+                XtreamHubSection.LIVE -> XtreamResolvedItem(
+                    XtreamItemRegistry.liveId(accountId, r.sid), accountId, XtreamKind.LIVE,
+                    r.name, XtreamClient.liveStreamUrl(account, r.sid), logo = r.poster, streamType = "live",
+                )
+                XtreamHubSection.MOVIES -> XtreamResolvedItem(
+                    XtreamItemRegistry.vodId(accountId, r.sid), accountId, XtreamKind.VOD,
+                    r.name, XtreamClient.movieStreamUrl(account, r.sid, r.ext ?: "mp4"), poster = r.poster,
+                )
+                XtreamHubSection.SERIES -> XtreamResolvedItem(
+                    XtreamItemRegistry.seriesId(accountId, r.sid), accountId, XtreamKind.SERIES,
+                    r.name, null, poster = r.poster,
+                )
+            }
+        }
+    }
+
+    /**
+     * F60: the Recently-added row for [section] of [account], or null when there is no honest signal for one:
+     * not an Xtream playlist (M3U has no stamps; Stalker is stored page by page), Live, a section the playlist
+     * offers nothing of, no stamped title inside the window, or a catalog-wide restamp. Two local indexed reads.
+     */
+    private suspend fun recentlyAddedRowFor(account: XtreamAccount, section: XtreamHubSection): XtreamHubCategory? {
+        if (account.sourceType != SOURCE_TYPE_XTREAM || section == XtreamHubSection.LIVE) return null
+        if (!com.nuvio.app.features.iptv.match.IptvSourceCategoryPolicy.offers(account, section.contentKey)) return null
+        val kind = section.matchKind
+        val window = IptvRecentlyAddedPolicy.window(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())
+        val offered = runCatching {
+            val inWindow = XtreamMatchIndex.addedCountBetween(account.id, kind, window.fromMs, window.toMs)
+            IptvRecentlyAddedPolicy.offersRow(XtreamMatchIndex.indexedCount(account.id, kind) ?: 0, inWindow)
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            false
+        }
+        if (!offered) return null
+        return XtreamHubCategory(IptvRecentlyAddedPolicy.ROW_ID, recentlyAddedTitle(section))
+    }
+
+    /** English fallback title (Apple TV shows it as is; the Compose hub swaps in its localized string by row id). */
+    internal fun recentlyAddedTitle(section: XtreamHubSection): String =
+        if (section == XtreamHubSection.SERIES) "Recently updated" else "Recently added"
+
+    /**
+     * F60: the row's one window — the provider's newest stamped titles, minus adult titles, hidden groups and the
+     * playlist's excluded categories (IptvRecentlyAddedPolicy.select). Local reads only; a failure propagates so the
+     * row shows Retry rather than reading as "nothing new".
+     */
+    private suspend fun recentlyAddedWindow(account: XtreamAccount, section: XtreamHubSection, offset: Int, prefetch: Boolean): RawWindow<MetaPreview> {
+        if (offset > 0 || account.sourceType != SOURCE_TYPE_XTREAM || section == XtreamHubSection.LIVE) return RawWindow(emptyList(), false, 0)
+        val kind = section.matchKind
+        val nowMs = com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs()
+        val window = IptvRecentlyAddedPolicy.window(nowMs)
+        val candidates = XtreamMatchIndex.addedBetween(account.id, kind, window.fromMs, window.toMs, IptvRecentlyAddedPolicy.SCAN_LIMIT)
+            .map { IptvRecentlyAddedPolicy.Candidate(it.sid, it.addedAtMs, it.categoryId, it.adult) }
+        val overlay = overlaySnapshot.categories
+        val hidden = if (overlay.values.none { it.hidden }) emptySet() else {
+            val names = XtreamMatchIndex.categoriesFor(account.id, kind).map { (id, name) -> com.nuvio.app.features.iptv.overlay.IptvHiddenItemsPolicy.NamedCategory(id, name) }
+            com.nuvio.app.features.iptv.overlay.IptvHiddenItemsPolicy.hiddenCategoryIds(account.id, section.contentKey, names, overlay)
+        }
+        val chosen = IptvRecentlyAddedPolicy.select(candidates, nowMs, hidden, allowedBySelection = { account.allowsCategory(section.contentKey, it) })
+        val rows = XtreamMatchIndex.itemsBySid(account.id, kind, chosen.map { it.sid })
+        rows.filter { it.poster == null }.map { it.sid }
+            .takeIf { it.isNotEmpty() }
+            ?.let { com.nuvio.app.features.iptv.match.PosterEnricher.enqueue(account, kind, it, prioritize = !prefetch) }
+        val resolved = resolveIndexed(account, section, rows)
+        XtreamItemRegistry.registerAll(resolved)
+        return RawWindow(resolved.map { it.toMetaPreview() }, false, rows.size)
     }
 
     /** Background-refresh every section's category list on launch, throttled to once per TTL. */

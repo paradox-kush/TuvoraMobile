@@ -198,7 +198,9 @@ private struct IptvShelves: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: NuvioTokens.Layout.rowGap) {
-                ForEach(hub.categories, id: \.id) { category in
+                // A row that LOADED empty collapses (as on phone): the Recently-added row (F60) can end empty once
+                // hidden groups are filtered out, and shimmer there would never end.
+                ForEach(hub.categories.filter { !($0.loaded && $0.items.isEmpty) }, id: \.id) { category in
                     IptvShelf(category: category, generation: hub.catalogueGeneration, onOpen: onOpen)
                 }
             }
