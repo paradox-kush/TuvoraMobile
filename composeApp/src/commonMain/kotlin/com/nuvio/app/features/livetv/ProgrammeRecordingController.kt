@@ -4,6 +4,11 @@ import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.features.recordings.api.ListingInfo
 import com.nuvio.app.features.recordings.api.ProgrammeRecordPolicy
 import com.nuvio.app.features.recordings.api.RecordingChannel
+import com.nuvio.app.features.recordings.api.RecordingRule
+import com.nuvio.app.features.recordings.api.RecordingRuleFactory
+import com.nuvio.app.features.recordings.api.RecordingRules
+import com.nuvio.app.features.recordings.api.RecordingRulesPort
+import com.nuvio.app.features.recordings.api.RepeatCadence
 import com.nuvio.app.features.recordings.api.RecordingsPlatform
 import com.nuvio.app.features.recordings.api.RecordingsPort
 import com.nuvio.app.features.recordings.api.ScheduleConfirmation
@@ -31,6 +36,9 @@ internal sealed interface RecordWork {
 
     /** The stored guide could not be read, so a series would have been scheduled short. Nothing was scheduled. */
     data object GuideUnreadable : RecordWork
+
+    /** A repeating or keyword rule was saved; the rules runner schedules its airings now and on every guide change. */
+    data object RuleSaved : RecordWork
 }
 
 /**
@@ -44,7 +52,12 @@ internal class ProgrammeRecordingController(
     private val clock: () -> Long,
     /** The stored guide read; a seam so a failing read can be tested. */
     private val historyProgrammes: suspend (channelKey: String, fromMs: Long, toMs: Long) -> List<XtreamProgram> = LiveTvData::historyProgrammes,
+    /** Where rules are evaluated; null where this build cannot record (no rules offered). */
+    private val rules: () -> RecordingRulesPort? = { RecordingRules.current() },
 ) {
+    /** Whether the sheet offers repeating and keyword rules. */
+    val rulesAvailable: Boolean get() = rules() != null
+
     private val _prep = MutableStateFlow<RecordPrep>(RecordPrep.Preparing)
     val prep: StateFlow<RecordPrep> = _prep
     private val _work = MutableStateFlow<RecordWork>(RecordWork.Idle)
@@ -88,7 +101,7 @@ internal class ProgrammeRecordingController(
     }
 
     /** Saves the rule and schedules every airing the stored guide already has. [shown] = what the grid has in memory. */
-    fun recordSeries(channel: RecordingChannel, programme: XtreamProgram, shown: List<XtreamProgram>) {
+    fun recordSeries(channel: RecordingChannel, programme: XtreamProgram, shown: List<XtreamProgram>, onlyNew: Boolean = false) {
         _work.value = RecordWork.Working
         scope.launch {
             _work.value = try {
@@ -106,13 +119,42 @@ internal class ProgrammeRecordingController(
                 }
                 val created = port.addSeriesRule(
                     channel = channel, title = programme.title, keepLast = 0,
-                    listings = (stored + shown + programme).toListings(), nowMs = now,
+                    listings = (stored + shown + programme).toListings(), nowMs = now, onlyNew = onlyNew,
                 )
                 RecordWork.Confirmed(
                     ScheduleConfirmationPolicy.forSeries(created, port.capabilities, port.state.value.exactAllowed) {
                         RecordingsPlatform.takeExactAlarmPromptTurn()
                     },
                 )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RecordWork.Failed
+            }
+        }
+    }
+
+    /** "Every day / weekday / week at this time on this channel" from [programme]. */
+    fun recordSlot(channel: RecordingChannel, programme: XtreamProgram, cadence: RepeatCadence) =
+        saveRule(RecordingRuleFactory.repeating(channel, programme.title, programme.startMs, programme.endMs, cadence))
+
+    /** "Anything called this": on [channel] only, or on any channel when it is null. */
+    fun recordKeyword(programme: XtreamProgram, channel: RecordingChannel?) {
+        val rule = RecordingRuleFactory.keyword(programme.title, listOfNotNull(channel), onlyNew = false)
+        if (rule == null) {
+            _work.value = RecordWork.Failed
+            return
+        }
+        saveRule(rule)
+    }
+
+    private fun saveRule(rule: RecordingRule) {
+        _work.value = RecordWork.Working
+        scope.launch {
+            _work.value = try {
+                port.saveRule(rule)
+                rules()?.evaluateSoon(rule.id)
+                RecordWork.RuleSaved
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,6 +196,8 @@ internal class ProgrammeRecordingController(
      * Idempotent in the port, so a repeat adds nothing.
      */
     fun refreshSeriesRules() {
+        // Where the rules runner is installed it owns this (every rule kind, the same local reads): one path, not two.
+        rules()?.let { it.evaluateSoon(); return }
         scope.launch {
             try {
                 val now = clock()
