@@ -79,6 +79,10 @@ object AssistantErrorPolicy {
     fun scrambled(): AssistantFailure =
         AssistantFailure(FailureCopy.G1_SCRAMBLED, listOf(FailureAction.TRY_AGAIN, FailureAction.EDIT_REQUEST), reason = "layout_invalid")
 
+    /** Undo refused because the thing changed after the apply (`preview_stale` / `not_found` on the inverse). */
+    fun undoChanged(): AssistantFailure =
+        AssistantFailure(FailureCopy.U1_UNDO_CHANGED, listOf(FailureAction.OK), RetryRule.Never, reason = "undo_changed")
+
     /** The title database (TMDB) unreachable or timed out with nothing resolved (T8). */
     fun titleDatabase(): AssistantFailure =
         AssistantFailure(FailureCopy.T8_TITLE_DATABASE, listOf(FailureAction.TRY_AGAIN), reason = "title_database")

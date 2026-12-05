@@ -35,6 +35,8 @@ enum class FailureCopy {
     T7_NOT_IN_REGION,
     T8_TITLE_DATABASE,
     G1_SCRAMBLED,
+    /** Undo found the thing changed since the apply (or already gone): putting it back would undo more than this. */
+    U1_UNDO_CHANGED,
 
     /**
      * Not in PATTERN §6: OpenAI refused something about *our* request or our client (unsupported capability, wrong
