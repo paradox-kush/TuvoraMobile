@@ -1,5 +1,10 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +24,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -975,36 +977,29 @@ private fun BackupServersSection(
                     // UX89: the two reorder arrows stack in one narrow column (they fit the field's
                     // height) instead of taking two full-width buttons, so a long URL stays readable.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = { onRowsChange(BackupServerListEdits.moveUp(rows, index)) },
-                            enabled = index > 0,
-                            modifier = Modifier.size(BACKUP_ARROW_TARGET),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Move up",
-                                tint = if (index > 0) tokens.colors.textSecondary else tokens.colors.textDisabled,
-                            )
-                        }
-                        IconButton(
-                            onClick = { onRowsChange(BackupServerListEdits.moveDown(rows, index)) },
-                            enabled = index < rows.lastIndex,
-                            modifier = Modifier.size(BACKUP_ARROW_TARGET),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Move down",
-                                tint = if (index < rows.lastIndex) tokens.colors.textSecondary else tokens.colors.textDisabled,
-                            )
-                        }
-                    }
-                    IconButton(onClick = { onRowsChange(BackupServerListEdits.remove(rows, index)) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove backup server",
-                            tint = tokens.colors.textSecondary,
+                        val canMoveUp = index > 0
+                        val canMoveDown = index < rows.lastIndex
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Move up",
+                            tint = if (canMoveUp) tokens.colors.textSecondary else tokens.colors.textDisabled,
+                            modifier = Modifier.size(BACKUP_ARROW_TARGET).semantics { if (!canMoveUp) disabled() },
+                            onClick = { if (canMoveUp) onRowsChange(BackupServerListEdits.moveUp(rows, index)) },
+                        )
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Move down",
+                            tint = if (canMoveDown) tokens.colors.textSecondary else tokens.colors.textDisabled,
+                            modifier = Modifier.size(BACKUP_ARROW_TARGET).semantics { if (!canMoveDown) disabled() },
+                            onClick = { if (canMoveDown) onRowsChange(BackupServerListEdits.moveDown(rows, index)) },
                         )
                     }
+                    NuvioIconActionButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Remove backup server",
+                        tint = tokens.colors.textSecondary,
+                        onClick = { onRowsChange(BackupServerListEdits.remove(rows, index)) },
+                    )
                 }
                 problems[index]?.let { problem ->
                     Text(
@@ -1023,14 +1018,17 @@ private fun BackupServersSection(
                 }
             }
             if (BackupServerListEdits.canAdd(rows)) {
-                TextButton(onClick = { onRowsChange(BackupServerListEdits.add(rows)) }) {
+                Row(
+                    modifier = Modifier.padding(vertical = NuvioTokens.Space.s8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
                         tint = tokens.colors.accent,
                     )
                     Spacer(Modifier.width(NuvioTokens.Space.s8))
-                    Text(text = "Add backup server", color = tokens.colors.accent)
+                    NuvioActionLabel(text = "Add backup server", onClick = { onRowsChange(BackupServerListEdits.add(rows)) })
                 }
             }
         }
@@ -1076,9 +1074,8 @@ private fun SaveSection(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(
+                NuvioLoadingIndicator(
                     modifier = Modifier.size(tokens.icons.md),
-                    strokeWidth = tokens.borders.medium,
                     color = tokens.colors.accent,
                 )
                 Spacer(Modifier.width(NuvioTokens.Space.s8))

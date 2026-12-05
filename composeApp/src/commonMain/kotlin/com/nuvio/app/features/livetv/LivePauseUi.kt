@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -117,7 +117,7 @@ internal fun LivePauseStatus(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
             ) {
-                CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(20.dp))
+                NuvioLoadingIndicator(color = colors.accent, modifier = Modifier.size(20.dp))
                 Text(
                     text = stringResource(Res.string.compose_livetv_pause_preparing),
                     style = MaterialTheme.typography.bodyMedium,

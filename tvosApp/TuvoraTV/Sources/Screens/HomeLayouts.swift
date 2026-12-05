@@ -171,7 +171,7 @@ struct ClassicHomeView: View {
                         }
                     }
                 }
-                .padding(.top, showHero && !heroItems.isEmpty ? 0 : dp(24)).padding(.bottom, dp(24))
+                .padding(.top, NuvioSafeArea.top(showHero && !heroItems.isEmpty ? 0 : dp(24))).padding(.bottom, NuvioSafeArea.bottom(dp(24)))
             }
             .scrollClipDisabled()
         }
@@ -348,7 +348,7 @@ struct GridHomeView: View {
                             }
                         }
                     }
-                    .padding(.top, showHero && !heroItems.isEmpty ? 0 : dp(24)).padding(.bottom, dp(32))
+                    .padding(.top, NuvioSafeArea.top(showHero && !heroItems.isEmpty ? 0 : dp(24))).padding(.bottom, NuvioSafeArea.bottom(dp(32)))
                 }
                 .scrollClipDisabled()
             }

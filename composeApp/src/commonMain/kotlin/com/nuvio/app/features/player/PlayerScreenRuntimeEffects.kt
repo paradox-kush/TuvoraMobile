@@ -1110,6 +1110,8 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                 // that mints a fresh Stalker create_link (Xtream URLs come back identical and are
                 // rejected by the candidate's url != failedUrl check, which is correct: a 401 on a
                 // stable URL is an account problem, not a token problem).
+                // Triaged: a failed re-resolve leaves no candidate, which surfaces the original
+                // playback error below (with its retry) — it is never drawn as an empty screen.
                 val streams = runCatchingUnlessCancelled {
                     streamProvider.resolveMatchStreams(matchedSourceId, type, currentVideoId, season, episode)
                 }.getOrDefault(emptyList())

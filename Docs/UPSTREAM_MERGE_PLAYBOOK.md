@@ -196,6 +196,27 @@ The textual merge misses semantic breaks; the compiler finds them. Recurring cat
 ```
 Arch gate must be green and `arch-baseline.txt` must not have grown.
 
+### Phase 4b — Regenerate the design-ratchet inputs (every repo, every sync)
+
+`DesignArchitectureTest` (DR-29: fork UI uses upstream's components, never raw `TextButton(` /
+`IconButton(` / `AlertDialog(` / `CircularProgressIndicator(` / `Switch(` …, plus `Toast.makeText(` on TV)
+measures the fork against the **upstream commit just merged**. Its inputs are generated, never hand-edited —
+regenerate them in the merge commit, in **each** repo (NuvioMobile, NuvioDesktop, NuvioTV):
+
+```bash
+# from the repo root, on the merge result; <sha> = the upstream commit the merge brought in (its 2nd parent)
+python3 scripts/design-ratchet/generate.py --upstream "$(git rev-parse HEAD^2)"
+git add composeApp/src/*Test/resources/design-ratchet app/src/test/resources/design-ratchet 2>/dev/null
+```
+This rewrites `design-ratchet/fork-owned-files.txt` (files absent upstream) and `upstream-allowance.tsv`
+(upstream's own counts in the files it owns, which the fork may keep). Then run the test
+(Mobile `:composeApp:testAndroidHostTest`, Desktop `:composeApp:desktopTest`, TV `:app:testFullDebugUnitTest`,
+filter `*DesignArchitectureTest*`):
+- **A count went up** → the merge resolution put a raw component into fork code: fix the resolution.
+- **A count went below its baseline** (upstream adopted a component in a file the fork edits, or a fork
+  file became upstream's) → lower or delete that `DesignBaseline.kt` line.
+- **Never** re-run with `--baseline` and never raise a `DesignBaseline` line: the baseline only shrinks.
+
 ## Phase 5 — Desktop, TV, backend, release
 
 - **Desktop** (`NuvioDesktop`, upstream `origin/Dev`): same recipe (no strip); reuse Mobile's resolved twins via

@@ -82,7 +82,8 @@ struct ProfilePickerView: View {
         }
         .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.32), value: isPinOverlay)
         .animation(NuvioTokens.Motion.fast, value: toast)
-        .ignoresSafeArea()
+        // DR-30: only the background and the dialog scrims bleed (each ignores the safe area itself); the
+        // picker's own margins are folded into the system safe area, so it draws where it did.
         .task { for await items in AvatarRepository.shared.avatars { avatars = items } }
         .task {
             for await state in ProfileRepository.shared.state {
@@ -144,8 +145,8 @@ struct ProfilePickerView: View {
                     .foregroundStyle(NuvioPrimitives.neutral600.opacity(0.9))
             }
         }
-        .padding(.horizontal, PickerMetrics.screenPaddingH)
-        .padding(.vertical, PickerMetrics.screenPaddingV)
+        .padding(.horizontal, NuvioSafeArea.leading(PickerMetrics.screenPaddingH))
+        .padding(.vertical, NuvioSafeArea.top(PickerMetrics.screenPaddingV))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Opened from Settings (Manage Profiles / Switch profile): Menu returns to the running app, no
         // profile switch. The startup picker has nothing behind it, so Menu is left to tvOS, which

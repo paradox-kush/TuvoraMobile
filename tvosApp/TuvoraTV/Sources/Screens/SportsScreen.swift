@@ -256,7 +256,7 @@ struct SportsScreen: View {
                     }
                 }
             }
-            .padding(.top, dp(24)).padding(.bottom, dp(48))
+            .padding(.top, NuvioSafeArea.top(dp(24))).padding(.bottom, NuvioSafeArea.bottom(dp(48)))
         }
         .scrollClipDisabled()
     }

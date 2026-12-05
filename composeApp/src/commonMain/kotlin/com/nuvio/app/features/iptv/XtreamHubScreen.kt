@@ -1,5 +1,7 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.TextButton
 import com.nuvio.app.core.ui.KeepRestoredItemsInView
 import com.nuvio.app.core.ui.LiveRecentActionTarget
 import com.nuvio.app.core.ui.NuvioToastController
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -602,13 +602,12 @@ private fun XtreamHubHeader(
         }
         Spacer(Modifier.weight(1f))
         if (onSearch != null) {
-            IconButton(onClick = onSearch) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = stringResource(Res.string.compose_iptv_hub_search_open),
-                    tint = tokens.colors.textSecondary,
-                )
-            }
+            NuvioIconActionButton(
+                icon = Icons.Filled.Search,
+                contentDescription = stringResource(Res.string.compose_iptv_hub_search_open),
+                tint = tokens.colors.textSecondary,
+                onClick = onSearch,
+            )
         }
         // Always a dropdown so it's obvious you can switch playlists (and it lists all of them,
         // plus an "Add Playlist" entry so a second provider is one tap away).
@@ -817,13 +816,12 @@ private fun XtreamHubCategoryPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = sectionPadding, vertical = NuvioTokens.Space.s6),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.nuvio.colors.textPrimary,
-                )
-            }
+            NuvioIconActionButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MaterialTheme.nuvio.colors.textPrimary,
+                onClick = onBack,
+            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -833,7 +831,7 @@ private fun XtreamHubCategoryPage(
                 modifier = Modifier.weight(1f),
             )
             if (onHideGroup != null) {
-                TextButton(onClick = onHideGroup) { Text("Hide group") }
+                NuvioActionLabel(text = "Hide group", modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8), onClick = onHideGroup)
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {

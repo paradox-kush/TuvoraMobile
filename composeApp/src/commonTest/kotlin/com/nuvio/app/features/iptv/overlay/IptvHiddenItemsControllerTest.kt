@@ -21,7 +21,7 @@ class IptvHiddenItemsControllerTest {
     private class FakeSource(var items: List<HiddenItem>) : IptvHiddenItemsSource {
         val unhidden = mutableListOf<HiddenItem>()
         val hiddenGroups = mutableListOf<Pair<String, String>>()
-        override suspend fun load(account: XtreamAccount) = items
+        override suspend fun loadOrThrow(account: XtreamAccount) = items
         override fun unhide(account: XtreamAccount, item: HiddenItem) { unhidden += item }
         override fun hideGroup(account: XtreamAccount, contentType: String, categoryName: String) { hiddenGroups += contentType to categoryName }
     }

@@ -1,21 +1,10 @@
 package com.nuvio.app.features.epg
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,11 +12,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.NuvioTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -66,63 +60,42 @@ internal fun EpgRegionPickerDialog(
 ) {
     var selected by remember(initiallySelected) { mutableStateOf(initiallySelected) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Guide regions") },
-        text = {
-            Column {
-                Text(
-                    text = if (selected.isEmpty()) {
-                        "Using every region. Pick the ones you watch to shrink the guide data " +
-                            "stored on this device."
-                    } else {
-                        "${selected.size} of ${available.size} selected."
-                    },
-                    fontSize = 13.sp,
+    DialogSurface(onDismissRequest = onDismiss, title = "Guide regions") {
+        Text(
+            text = if (selected.isEmpty()) {
+                "Using every region. Pick the ones you watch to shrink the guide data " +
+                    "stored on this device."
+            } else {
+                "${selected.size} of ${available.size} selected."
+            },
+            fontSize = 13.sp,
+        )
+        LazyColumn(
+            modifier = Modifier.heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+        ) {
+            items(available, key = { it.name }) { region ->
+                val flag: (@Composable () -> Unit)? =
+                    if (region.flag.isNotEmpty()) { { Text(region.flag, fontSize = 18.sp) } } else null
+                // B119: under "All" (empty) every row is checked and a tap removes just that one.
+                DialogOption(
+                    text = region.name,
+                    description = "${region.channelCount} channels",
+                    selected = EpgRegionSelection.isChecked(selected, region.name),
+                    role = Role.Checkbox,
+                    leading = flag,
+                    onClick = { selected = EpgRegionSelection.toggle(selected, available.map { it.name }, region.name) },
                 )
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(available, key = { it.name }) { region ->
-                        // B119: under "All" (empty) every row is checked and a tap removes just that one.
-                        val checked = EpgRegionSelection.isChecked(selected, region.name)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selected = EpgRegionSelection.toggle(selected, available.map { it.name }, region.name)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Spacer(Modifier.width(10.dp))
-                            if (region.flag.isNotEmpty()) {
-                                Text(region.flag, fontSize = 18.sp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(region.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${region.channelCount} channels",
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
             }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (selected.isNotEmpty()) {
-                    TextButton(onClick = { selected = emptySet() }) { Text("Use all") }
-                }
-                TextButton(onClick = { onApply(selected) }) { Text("Apply") }
+        }
+        DialogButtons {
+            DialogButton(text = "Cancel", onClick = onDismiss)
+            if (selected.isNotEmpty()) {
+                DialogButton(text = "Use all", onClick = { selected = emptySet() })
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            DialogButton(text = "Apply", style = DialogButtonStyle.Primary, onClick = { onApply(selected) })
+        }
+    }
 }
 
 /**

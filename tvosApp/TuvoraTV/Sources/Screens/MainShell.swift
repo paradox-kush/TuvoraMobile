@@ -63,6 +63,10 @@ struct MainShell: View {
     /// The drawer is open only when the viewer brought focus there (LEFT at the edge, or Menu). Collapsed
     /// items cannot take focus, exactly as NuvioTV's `canFocus = expanded`, so launch focus lands in content.
     @State private var railEngaged = false
+    /// The rail's gap from the screen edge (NuvioTV dp(12)), folded into the safe area (DR-30): 0 inside it.
+    static let railLeading = NuvioSafeArea.leading(dp(12))
+    /// The collapsed glass panel: a dp(48) item plus dp(10) padding each side.
+    static let railWidth = dp(68)
     /// Open exactly while engaged: tying it to "an item has focus" collapsed the drawer for the instant
     /// a fence held focus, removing the profile item the fence was bouncing back to.
     private var expanded: Bool { railEngaged }
@@ -98,7 +102,10 @@ struct MainShell: View {
             content
                 // "Collapse Sidebar" hides the drawer until LEFT/Menu: the content then takes the full width
                 // (it kept the drawer's inset, leaving an empty strip - tester report 2026-10-01).
-                .padding(.leading, collapseSidebar ? 0 : dp(80))
+                // DR-30: the content sits in the system safe area and starts where the collapsed rail ends
+                // (NuvioTV: dp(12) + the dp(68) panel = dp(80) from the screen edge; here the rail's own dp(12)
+                // is folded into the 80 pt safe edge, so content starts at 216 pt instead of 160 pt).
+                .padding(.leading, collapseSidebar ? 0 : Self.railLeading + Self.railWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .overlay(Color.black.opacity(expanded ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea())
                 .animation(NuvioTokens.Motion.medium, value: expanded)
@@ -161,6 +168,8 @@ struct MainShell: View {
                 // leftmost cards (now at the 104 pt gutter), and the focus engine skips covered views.
                 .frame(width: collapseSidebar ? 40 : dp(70))
                 .frame(maxHeight: .infinity)
+                // Invisible focus geometry, not content: it keeps its place at the screen edge.
+                .ignoresSafeArea(edges: .leading)
                 .focusable(contentFocus.everFocused && !contentFocus.leftEdgeOwned)
                 .focused($edgeFocused)
                 .onChange(of: edgeFocused) { _, now in if now { openRail() } }
@@ -169,7 +178,8 @@ struct MainShell: View {
         }
         .environment(\.nuvio, colors)
         .environmentObject(playback)
-        .ignoresSafeArea()
+        // DR-30: no `.ignoresSafeArea()` on the shell. The background and the drawer's dim bleed on their
+        // own; content, the rail and the toast stay inside Apple's 60/80 pt safe area.
         .onChange(of: contentFocus.railRequests) { _, _ in openRail() }
         .overlay(alignment: .bottom) { toast(colors) }
         // Sports alerts: top-right, outside the focus system (text only, no hit testing). The window-level hold
@@ -278,7 +288,7 @@ struct MainShell: View {
                 .padding(.horizontal, dp(20)).padding(.vertical, dp(10))
                 .background(colors.backgroundElevated, in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
                 .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-                .padding(.bottom, dp(32))
+                .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
                 .transition(.opacity)
         }
     }
@@ -330,7 +340,7 @@ private struct Sidebar: View {
         }
         .padding(dp(10))
         .navigationGlass(in: RoundedRectangle(cornerRadius: dp(30), style: .continuous))
-        .padding(.leading, dp(12))
+        .padding(.leading, MainShell.railLeading)
         .frame(maxHeight: .infinity)
         .focusSection()
         .defaultFocus(focus, destination, priority: .userInitiated)

@@ -1,9 +1,9 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -63,9 +63,8 @@ internal fun RefreshNowRow(state: ManualRefreshUiState, isTablet: Boolean, onRef
         enabled = !running,
         trailingContent = {
             if (running) {
-                CircularProgressIndicator(
+                NuvioLoadingIndicator(
                     modifier = Modifier.size(tokens.icons.md),
-                    strokeWidth = tokens.borders.medium,
                     color = tokens.colors.accent,
                 )
             } else {

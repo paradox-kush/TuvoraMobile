@@ -1,9 +1,8 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import nuvio.composeapp.generated.resources.Res
@@ -13,11 +12,10 @@ import org.jetbrains.compose.resources.stringResource
 /** Library header shortcut to the Recordings page, next to Downloads. */
 @Composable
 internal fun LibraryRecordingsButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(
-            imageVector = Icons.Rounded.VideoLibrary,
-            contentDescription = stringResource(Res.string.recordings_title),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    NuvioIconActionButton(
+        icon = Icons.Rounded.VideoLibrary,
+        contentDescription = stringResource(Res.string.recordings_title),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick = onClick,
+    )
 }

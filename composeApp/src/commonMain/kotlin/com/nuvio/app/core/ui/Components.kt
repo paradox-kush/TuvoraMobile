@@ -540,17 +540,12 @@ fun NuvioToastHost(
                         )
                         val actionLabel = currentToast.actionLabel
                         if (actionLabel != null && currentToast.onAction != null) {
-                            androidx.compose.material3.TextButton(
+                            // DS fork fix (DR-29): the Undo action is upstream's action label, not a raw TextButton.
+                            NuvioActionLabel(
+                                text = actionLabel,
+                                modifier = Modifier.padding(end = NuvioTokens.Space.s16),
                                 onClick = { NuvioToastController.performAction(currentToast.id) },
-                                modifier = Modifier.padding(end = NuvioTokens.Space.s6),
-                            ) {
-                                Text(
-                                    text = actionLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = tokens.colors.accent,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                            )
                         }
                     }
                 }

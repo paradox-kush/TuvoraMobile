@@ -12,10 +12,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -36,6 +38,10 @@ data class RadarUiState(
      *  suppress the time-window inference). */
     val livescoreSports: Set<String> = emptySet(),
     val loadingFixtures: Boolean = false,
+    /** The last full fetch failed (or passed its deadline): with nothing held the screen shows Retry ([RadarLoadPolicy.feed]). */
+    val fixturesFailed: Boolean = false,
+    /** Browsed leagues whose on-demand fetch failed: the league page shows Retry instead of spinning ([RadarLoadPolicy.league]). */
+    val failedLeagueIds: Set<String> = emptySet(),
     /** Followed clubs (always user-added — there is no published team catalog). */
     val teamFollows: List<RadarTeamFollow> = emptyList(),
     /** teamId -> that club's own schedule, from the team lane of radar-fixtures. */
@@ -227,6 +233,9 @@ object RadarRepository {
     private var lastFetchMark: TimeMark? = null
     private val FETCH_TTL = 15.minutes
 
+    /** Whole-call deadline for one radar-fixtures fetch: past it the load is Failed and the screen offers Retry. */
+    private val FIXTURES_DEADLINE = 45.seconds
+
     fun ensureLoaded() {
         // The match sheet reads the EPG mirror; refresh it (12h TTL, no-op when fresh) so
         // the EPG tier is warm by the time a fixture is opened.
@@ -320,11 +329,13 @@ object RadarRepository {
             ).filter { it in RADAR_LIVESCORE_SPORTS }.toSet()
         _uiState.update { it.copy(loadingFixtures = true) }
         scope.launch {
-            val response = RadarFixturesClient.fetch(leagues, sports, teams)
+            // Deadline: the skeleton always ends, even if the call never returns (bounded-load rule).
+            val response = withTimeoutOrNull(FIXTURES_DEADLINE) { RadarFixturesClient.fetch(leagues, sports, teams) }
             if (profileAtStart != currentProfileId) return@launch
             if (response == null) {
-                _uiState.update { it.copy(loadingFixtures = false) }
-                // Failed fetch: keep whatever we had (offline shows the cache), retry next TTL.
+                // Failed fetch: keep whatever we had (offline shows the cache) and flag it, so a screen with nothing
+                // held shows Retry instead of an empty feed. The next refresh may refetch at once (no TTL wait).
+                _uiState.update { it.copy(loadingFixtures = false, fixturesFailed = true) }
                 lastFetchMark = null
                 return@launch
             }
@@ -340,6 +351,7 @@ object RadarRepository {
                     // can be empty while the fixture endpoint already reports Q1 and a score).
                     livescoreSports = coveredLivescoreSports(response),
                     loadingFixtures = false,
+                    fixturesFailed = false,
                 )
             }
             // Persist the MERGED map — persisting only the raw response would drop leagues
@@ -413,12 +425,20 @@ object RadarRepository {
         val sport = _uiState.value.leagueById(leagueId)?.sport?.lowercase()
         val sports = if (sport != null && sport in RADAR_LIVESCORE_SPORTS) setOf(sport) else emptySet()
         val profileAtStart = currentProfileId
+        // A Retry clears the failure first, so the page shows its spinner again while this attempt runs.
+        _uiState.update { it.copy(failedLeagueIds = it.failedLeagueIds - leagueId) }
         scope.launch {
-            val response = RadarFixturesClient.fetch(listOf(leagueId), sports) ?: return@launch
+            val response = withTimeoutOrNull(FIXTURES_DEADLINE) { RadarFixturesClient.fetch(listOf(leagueId), sports) }
             if (profileAtStart != currentProfileId) return@launch
+            if (response == null) {
+                // Never a forever spinner: the league page shows Retry ([RadarLoadPolicy.league]).
+                _uiState.update { it.copy(failedLeagueIds = it.failedLeagueIds + leagueId) }
+                return@launch
+            }
             _uiState.updateRecorded(clock.nowMs()) {
                 it.copy(
                     fixturesByLeague = it.fixturesByLeague + response.fixtures,
+                    failedLeagueIds = it.failedLeagueIds - leagueId,
                     liveEventIds = it.liveEventIds + liveIds(response),
                     liveScores = it.liveScores + scoresById(response),
                     livescoreSports = it.livescoreSports + coveredLivescoreSports(response),
@@ -631,6 +651,8 @@ object RadarRepository {
     suspend fun tvStations(eventId: String?): List<RadarTvStation> {
         if (eventId.isNullOrBlank()) return emptyList()
         tvCacheLock.withLock { tvCache[eventId] }?.let { return it }
+        // Legit fallback: broadcaster listings are one evidence tier of the channel matcher, never drawn as "nothing
+        // here"; an empty (failed) answer is not cached, so the next lookup asks again.
         val fetched = RadarFixturesClient.fetchTv(eventId)
         if (fetched.isNotEmpty()) tvCacheLock.withLock { tvCache[eventId] = fetched }
         return fetched

@@ -24,13 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +50,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.contracts.CalendarScreenContent
 import com.nuvio.app.features.calendar.api.CalendarGameItem
+import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioPrimaryButton
+import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
@@ -193,16 +194,16 @@ internal fun CalendarScreen(
 
     Column(modifier = modifier.fillMaxSize().background(tokens.colors.background)) {
         NuvioScreenHeader(title = stringResource(Res.string.calendar_title), onBack = onBack) {
-            FilterChip(
+            Chip(
+                label = stringResource(Res.string.calendar_view_list),
                 selected = viewMode == CalendarViewMode.LIST,
                 onClick = { controller.setViewMode(CalendarViewMode.LIST) },
-                label = { Text(stringResource(Res.string.calendar_view_list)) },
             )
             Spacer(Modifier.width(tokens.spacing.controlGap))
-            FilterChip(
+            Chip(
+                label = stringResource(Res.string.calendar_view_month),
                 selected = viewMode == CalendarViewMode.MONTH,
                 onClick = { controller.setViewMode(CalendarViewMode.MONTH) },
-                label = { Text(stringResource(Res.string.calendar_view_month)) },
             )
         }
         val showSportsChip = state.games.isNotEmpty() || CalendarFilter.SPORTS !in state.settings.filters
@@ -211,10 +212,10 @@ internal fun CalendarScreen(
             horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
         ) {
             CalendarFilter.entries.filter { it != CalendarFilter.SPORTS || showSportsChip }.forEach { filter ->
-                FilterChip(
+                Chip(
+                    label = calendarFilterText(filter),
                     selected = filter in state.settings.filters,
                     onClick = { controller.setFilter(filter, filter !in state.settings.filters) },
-                    label = { Text(calendarFilterText(filter)) },
                 )
             }
         }
@@ -297,7 +298,7 @@ private fun CalendarMessage(
     Box(modifier = Modifier.fillMaxSize().padding(tokens.spacing.screenHorizontal), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (showProgress) {
-                LinearProgressIndicator(modifier = Modifier.width(160.dp), color = tokens.colors.accent)
+                NuvioLoadingIndicator()
             } else {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.colors.textPrimary, textAlign = TextAlign.Center)
             }
@@ -389,9 +390,12 @@ private fun CalendarRow(
                 Text(it, style = MaterialTheme.typography.labelSmall, color = tokens.colors.accent, fontWeight = FontWeight.SemiBold)
             }
         }
-        IconButton(onClick = { onHide(item.title) }) {
-            Icon(Icons.Rounded.VisibilityOff, contentDescription = stringResource(Res.string.calendar_hide_title), tint = tokens.colors.textMuted)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Rounded.VisibilityOff,
+            contentDescription = stringResource(Res.string.calendar_hide_title),
+            tint = tokens.colors.textMuted,
+            onClick = { onHide(item.title) },
+        )
     }
 }
 
@@ -435,9 +439,11 @@ private fun GameRow(item: CalendarItem, game: CalendarGameItem, showDate: Boolea
             }
         }
         if (game.canWatchNow(nowMs)) {
-            TextButton(onClick = { onWatchGame(game.id) }) {
-                Text(stringResource(Res.string.calendar_game_watch_now), color = tokens.colors.accent, fontWeight = FontWeight.SemiBold)
-            }
+            NuvioActionLabel(
+                text = stringResource(Res.string.calendar_game_watch_now),
+                onClick = { onWatchGame(game.id) },
+                modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s8),
+            )
         }
     }
 }
@@ -475,19 +481,23 @@ private fun CalendarSettingsCard(
             Text(stringResource(Res.string.calendar_setting_window), style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap)) {
                 CALENDAR_WINDOW_OPTIONS.forEach { days ->
-                    FilterChip(selected = settings.windowDays == days, onClick = { controller.setWindowDays(days) }, label = { Text("$days") })
+                    Chip(label = "$days", selected = settings.windowDays == days, onClick = { controller.setWindowDays(days) })
                 }
             }
         }
     }
 }
 
+/** Upstream's toggle row (catalog C3): accent track, never Material's default colours (DR-9). Inset by the card's own padding. */
 @Composable
 private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textPrimary)
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    SettingsSwitchRow(
+        title = label,
+        checked = checked,
+        isTablet = false,
+        horizontalPadding = NuvioTokens.Space.none,
+        onCheckedChange = onChange,
+    )
 }
 
 @Composable
@@ -507,9 +517,12 @@ private fun CalendarMonthView(
     ) {
         item(key = "month-header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onShift(-1) }) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = stringResource(Res.string.calendar_previous_month), tint = tokens.colors.textPrimary)
-                }
+                NuvioIconActionButton(
+                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = stringResource(Res.string.calendar_previous_month),
+                    tint = tokens.colors.textPrimary,
+                    onClick = { onShift(-1) },
+                )
                 Text(
                     text = "${stringResource(monthResource(month.month))} ${month.year}",
                     modifier = Modifier.weight(1f),
@@ -518,9 +531,12 @@ private fun CalendarMonthView(
                     fontWeight = FontWeight.Bold,
                     color = tokens.colors.textPrimary,
                 )
-                IconButton(onClick = { onShift(1) }) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = stringResource(Res.string.calendar_next_month), tint = tokens.colors.textPrimary)
-                }
+                NuvioIconActionButton(
+                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(Res.string.calendar_next_month),
+                    tint = tokens.colors.textPrimary,
+                    onClick = { onShift(1) },
+                )
             }
         }
         item(key = "weekdays") {

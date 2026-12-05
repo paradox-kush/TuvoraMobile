@@ -194,10 +194,103 @@ enum NuvioTokens {
     }
 }
 
+/// DR-30 (Apple TV only, beyond the NuvioTV baseline): Apple's TV safe area. Text and controls stay
+/// 60 pt from the top and bottom and 80 pt from the sides (HIG › Layout), so they survive overscan and the
+/// TV's compatibility settings. NuvioTV has no such rule (its vertical margin is 24 dp).
+///
+/// The shell and the full-screen covers keep the **system** safe area (never `.ignoresSafeArea()` on
+/// content; only backdrops, artwork and dims bleed). Screens were drawn from the screen edge, so a margin
+/// they set is folded into the safe area, never stacked on it: the edge ends up at max(own, safe).
+enum NuvioSafeArea {
+    /// Kit tokens `safeV` 30 and `safeH` 40 (half scale) = 60 pt and 80 pt.
+    static let vertical = dp(30)
+    static let horizontal = dp(40)
+    static let floor = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
+
+    /// What content must clear: the system's insets, never less than Apple's numbers. Under a view that
+    /// ignores the safe area the system reports zero, and the floor still holds.
+    static func resolved(system: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(top: max(system.top, floor.top), leading: max(system.leading, floor.leading),
+                   bottom: max(system.bottom, floor.bottom), trailing: max(system.trailing, floor.trailing))
+    }
+
+    /// Padding to add **inside** the system safe area for a margin a screen designed from the screen edge:
+    /// the edge lands at max(own, safe), never own + safe. A margin already wider than the safe area keeps
+    /// its exact position.
+    static func inset(_ own: CGFloat, safe: CGFloat) -> CGFloat { max(0, own - safe) }
+    static func top(_ own: CGFloat) -> CGFloat { inset(own, safe: vertical) }
+    static func bottom(_ own: CGFloat) -> CGFloat { inset(own, safe: vertical) }
+    static func leading(_ own: CGFloat) -> CGFloat { inset(own, safe: horizontal) }
+    static func trailing(_ own: CGFloat) -> CGFloat { inset(own, safe: horizontal) }
+
+    /// One edge of a full-bleed composition laid out from the screen edge: max(own, safe).
+    static func margin(_ own: CGFloat, _ edge: Edge) -> CGFloat {
+        switch edge {
+        case .top, .bottom: return max(own, vertical)
+        case .leading, .trailing: return max(own, horizontal)
+        }
+    }
+
+    /// Margins for content inside a full-bleed composition laid out from the screen edge (a view that must
+    /// ignore the safe area because its backdrop is part of it): each edge at max(own, safe).
+    static func margins(_ own: EdgeInsets = EdgeInsets()) -> EdgeInsets {
+        EdgeInsets(top: max(own.top, floor.top), leading: max(own.leading, floor.leading),
+                   bottom: max(own.bottom, floor.bottom), trailing: max(own.trailing, floor.trailing))
+    }
+}
+
+extension View {
+    /// Keeps the text and controls of a full-bleed (safe-area-ignoring) composition inside Apple's safe
+    /// area; [own] is the composition's own screen-edge margin, kept wherever it is already wider.
+    func nuvioSafeMargins(_ own: EdgeInsets = EdgeInsets()) -> some View {
+        padding(NuvioSafeArea.margins(own))
+    }
+}
+
+/// One type role: Inter at a size and weight. It becomes a `Font` only where it is drawn, through
+/// `.font(_:)` below, because that is where the environment's Bold Text setting can be read.
+struct NuvioTextStyle: Hashable {
+    let size: CGFloat
+    let weight: Font.Weight
+
+    /// A role drawn heavier at one call site (`NuvioType.titleLarge.weight(.bold)`); Bold Text still applies.
+    func weight(_ weight: Font.Weight) -> NuvioTextStyle { NuvioTextStyle(size: size, weight: weight) }
+
+    /// DR-30: with Bold Text on, every role moves up one weight (HIG › Typography: a custom font must
+    /// respond to Bold Text as the system font does). Off, the NuvioTV weight is unchanged.
+    func resolvedWeight(_ legibility: LegibilityWeight?) -> Font.Weight {
+        legibility == .bold ? NuvioType.heavier(weight) : weight
+    }
+
+    func font(_ legibility: LegibilityWeight?) -> Font {
+        .custom("Inter", size: size).weight(resolvedWeight(legibility))
+    }
+}
+
+private struct NuvioTextStyleModifier: ViewModifier {
+    let style: NuvioTextStyle
+    @Environment(\.legibilityWeight) private var legibility
+
+    func body(content: Content) -> some View { content.font(style.font(legibility)) }
+}
+
+extension View {
+    /// Draws a `NuvioType` role, honouring Bold Text. Every `.font(NuvioType.…)` in the app resolves here.
+    func font(_ style: NuvioTextStyle) -> some View { modifier(NuvioTextStyleModifier(style: style)) }
+}
+
 /// Type.kt — Inter (res/font/inter_variable.ttf), sizes ×2.
 enum NuvioType {
     /// HIG › Typography: tvOS text is never below 23 pt (NuvioTV's 10sp labels would be 20 pt).
-    static func inter(_ sp: CGFloat, _ weight: Font.Weight) -> Font { .custom("Inter", size: max(23, dp(sp))).weight(weight) }
+    static func inter(_ sp: CGFloat, _ weight: Font.Weight) -> NuvioTextStyle { NuvioTextStyle(size: max(23, dp(sp)), weight: weight) }
+
+    /// The weight ladder Bold Text climbs, one step; black stays black.
+    private static let ladder: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+    static func heavier(_ weight: Font.Weight) -> Font.Weight {
+        guard let i = ladder.firstIndex(of: weight) else { return weight }
+        return ladder[min(i + 1, ladder.count - 1)]
+    }
+
     static let displayMedium = inter(36, .bold)
     static let headlineLarge = inter(28, .semibold)
     static let headlineMedium = inter(24, .semibold)

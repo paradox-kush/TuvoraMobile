@@ -28,7 +28,7 @@ struct IptvHubScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if let hub, hub.accountsLoaded, !hub.accounts.isEmpty {
                 header(hub)
-                    .padding(.top, 60).padding(.horizontal, NuvioTokens.Layout.gutter)
+                    .padding(.top, NuvioSafeArea.top(60)).padding(.horizontal, NuvioTokens.Layout.gutter)
                     .padding(.bottom, dp(16))
                     .scrollClipDisabled()
             .focusSection()

@@ -1,7 +1,8 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.Box
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,12 +13,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.nuvio
@@ -123,53 +119,31 @@ private fun HomeSectionRow(
 ) {
     val tokens = MaterialTheme.nuvio
     val hapticFeedback = LocalHapticFeedback.current
+    // DS fork fix (DR-29): upstream's settings switch row plus upstream's icon button for the drag handle.
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 12.dp else 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(end = if (isTablet) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stringResource(homeSectionTitle(entry.id)),
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(homeSectionSubtitle(entry.id)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.colors.textMuted,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(
+        Box(modifier = Modifier.weight(1f)) {
+            SettingsSwitchRow(
+                title = stringResource(homeSectionTitle(entry.id)),
+                description = stringResource(homeSectionSubtitle(entry.id)),
                 checked = entry.enabled,
+                isTablet = isTablet,
                 onCheckedChange = onEnabledChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = tokens.colors.onAccent,
-                    checkedTrackColor = tokens.colors.accent,
-                    uncheckedThumbColor = tokens.colors.textMuted,
-                    uncheckedTrackColor = tokens.colors.borderDefault,
-                ),
             )
-            IconButton(
-                modifier = with(dragHandleScope) {
-                    Modifier.draggableHandle(
-                        onDragStarted = { hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress) },
-                        onDragStopped = { hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                    )
-                },
-                onClick = {},
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = stringResource(Res.string.settings_homescreen_reorder),
-                    tint = tokens.colors.textMuted,
-                )
-            }
         }
+        NuvioIconActionButton(
+            icon = Icons.Rounded.Menu,
+            contentDescription = stringResource(Res.string.settings_homescreen_reorder),
+            tint = tokens.colors.textMuted,
+            modifier = with(dragHandleScope) {
+                Modifier.draggableHandle(
+                    onDragStarted = { hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onDragStopped = { hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                )
+            },
+        )
     }
 }
 

@@ -150,6 +150,10 @@ struct HomeScreen: View {
                 }
             }
         }
+        // A full-bleed composition (NuvioTV ModernHomeRoute): the hero is artwork measured on the whole screen
+        // height (HomeHero's text inset reads UIScreen); the rows start at 48% of it and end dp(48) above the
+        // bottom edge, so text and cards already clear the 60 pt bands. The leading safe edge still applies.
+        .ignoresSafeArea(edges: .vertical)
     }
 
     private var rowsList: some View {

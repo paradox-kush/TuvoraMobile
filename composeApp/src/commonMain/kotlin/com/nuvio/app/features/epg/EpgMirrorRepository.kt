@@ -296,6 +296,7 @@ internal object EpgMirrorRepository {
         for (acc in due) {
             val matchStartedMs = TraktPlatformClock.nowEpochMs()
             EpgMirrorDb.setMeta(attemptAtKey(acc.id), nowMs.toString())
+            // Legit fallback: background mapping, no screen draws this; an unreadable lineup skips the account.
             val channels = runCatching { XtreamSearchIndex.liveChannelsFor(acc) }.getOrDefault(emptyList())
             // Empty local index (account not ingested yet): attempt stamped, mappedAt not —
             // the cooldown owns the retry.

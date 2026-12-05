@@ -225,7 +225,8 @@ struct ProgrammeReminderOverlay: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("reminder.card")
                 .id(card.id)
-                .padding(.top, 60).padding(.trailing, 80)
+                // Measured from the screen edge (ignoresSafeArea below, on both hosts): Apple's safe area, DR-30.
+                .padding(.top, NuvioSafeArea.vertical).padding(.trailing, NuvioSafeArea.horizontal)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
