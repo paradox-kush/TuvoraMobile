@@ -86,6 +86,7 @@ import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.flow.emptyFlow
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.iptv_group_hidden_toast
+import nuvio.composeapp.generated.resources.compose_iptv_hub_guide
 import nuvio.composeapp.generated.resources.compose_iptv_hub_search_open
 import nuvio.composeapp.generated.resources.iptv_toast_undo
 import nuvio.composeapp.generated.resources.action_retry
@@ -353,6 +354,14 @@ fun XtreamHubScreen(
                 onSelectSection = { XtreamHubRepository.selectSection(it) },
                 onAddProvider = onAddProvider,
                 onSearch = if (searchApplies && !searchOpen) ({ searchOpen = true }) else null,
+                onOpenGuide = if (XtreamHubGuideChip.visible(state.accounts.size) && account != null) {
+                    {
+                        // DR-39: the Live TV screen carries the guide and opens on a channel of this playlist.
+                        val liveIds = if (isLive) state.categories.flatMap { c -> c.items.map { it.id } } else emptyList()
+                        val channel = XtreamHubGuideChip.channelToOpen(account.id, liveRecents.map { it.contentId }, liveIds)
+                        if (channel != null) onPlayLiveChannel(channel) else XtreamHubRepository.selectSection(XtreamHubSection.LIVE)
+                    }
+                } else null,
             )
 
             // F48: while searching, the playlist's own results replace the category rows.
@@ -584,6 +593,7 @@ private fun XtreamHubHeader(
     onSelectSection: (XtreamHubSection) -> Unit,
     onAddProvider: () -> Unit,
     onSearch: (() -> Unit)? = null,
+    onOpenGuide: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Row(
@@ -598,6 +608,13 @@ private fun XtreamHubHeader(
                 label = stringResource(s.labelRes),
                 selected = section == s,
                 onClick = { onSelectSection(s) },
+            )
+        }
+        if (onOpenGuide != null) {
+            XtreamHubSectionChip(
+                label = stringResource(Res.string.compose_iptv_hub_guide),
+                selected = false,
+                onClick = onOpenGuide,
             )
         }
         Spacer(Modifier.weight(1f))
