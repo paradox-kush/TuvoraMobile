@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import com.nuvio.app.features.auth.AuthScreen
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileEditGate
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
@@ -157,6 +159,15 @@ internal fun AppGate(
 
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    // Profile-management PIN gate. Lives here (not in the picker) so an unlock survives the trip
+    // picker -> editor -> picker, and is dropped when the user leaves management for the app.
+    val profileEditGateScope = rememberCoroutineScope()
+    val profileEditGate = remember(profileEditGateScope) {
+        ProfileEditGate(
+            scope = profileEditGateScope,
+            check = { profileIndex, pin -> ProfileRepository.checkPinForProfileManagement(profileIndex, pin) },
+        )
+    }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
 
@@ -231,6 +242,12 @@ internal fun AppGate(
     LaunchedEffect(nativeProfileSwitcherController, listensForNativeSwitcher) {
         if (!listensForNativeSwitcher) return@LaunchedEffect
         nativeProfileSwitcherController?.requestedManageProfiles?.collect { showProfileSelection() }
+    }
+
+    LaunchedEffect(gateScreen) {
+        if (gateScreen != AppGateScreen.ProfileSelection.name && gateScreen != AppGateScreen.ProfileEdit.name) {
+            profileEditGate.lock()
+        }
     }
 
     LaunchedEffect(externalMainContentReady, renderMainContent) {
@@ -507,6 +524,11 @@ internal fun AppGate(
                     }
                     ProfileEditScreen(
                         profile = editingProfile,
+                        // Only reachable from the "Who's watching?" picker (edit mode or the add
+                        // tile; in-app "add profile" / "manage profiles" route here too). Nobody is
+                        // inside a profile there, so the kids lock does not apply; the management
+                        // PIN gate (ProfileEditGate) is what keeps a kid out.
+                        editorActiveProfile = null,
                         onBack = { gateScreen = AppGateScreen.ProfileSelection.name },
                         onSaved = { gateScreen = AppGateScreen.ProfileSelection.name },
                         modifier = Modifier.fillMaxSize(),
@@ -588,6 +610,7 @@ internal fun AppGate(
                     onBack?.invoke()
                 }
                 ProfileSelectionScreen(
+                    editGate = profileEditGate,
                     onProfileSelected = { profile ->
                         if (
                             !profileSelectionLoading &&

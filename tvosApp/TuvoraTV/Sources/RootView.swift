@@ -178,7 +178,7 @@ struct RootView: View {
         Task {
             while ProfileRepository.shared.state.value.profiles.count < wanted {
                 let number = ProfileRepository.shared.state.value.profiles.count + 1
-                let made = (try? await ProfileRepository.shared.createProfile(name: "Profile \(number)", avatarColorHex: "#1E88E5", avatarId: nil, avatarUrl: nil, usesPrimaryAddons: false, isKids: false))?.boolValue ?? false
+                let made = (try? await ProfileRepository.shared.createProfile(name: "Profile \(number)", avatarColorHex: "#1E88E5", avatarId: nil, avatarUrl: nil, usesPrimaryAddons: false, isKids: false, editorActiveProfile: nil))?.boolValue ?? false
                 smokeLog("SMOKE seed profile %d ok=%d", number, made ? 1 : 0)
                 if !made { break }
             }

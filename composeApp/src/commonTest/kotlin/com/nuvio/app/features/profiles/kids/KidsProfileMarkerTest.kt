@@ -1,4 +1,8 @@
-package com.nuvio.app.features.profiles
+package com.nuvio.app.features.profiles.kids
+
+// Own folder so tvosCore can run these (kids marker + management PIN gate) without the rest of the
+// profiles tests: see tvosCore/build.gradle.kts commonTest.
+import com.nuvio.app.features.profiles.*
 
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.decodeFromString
@@ -74,21 +78,15 @@ class KidsProfileMarkerTest {
 
     // --- (b) push payload --------------------------------------------------------------------
 
+    private fun editOf(profile: NuvioProfile, isKids: Boolean) = profile.toPushPayload().copy(isKids = isKids)
+
     @Test
     fun `update sends is_kids true when the editor turns it on`() {
         val rows = encode(
-            ProfilePushPayloads.forUpdate(
-                profiles = listOf(adult, NuvioProfile(profileIndex = 2, name = "Mia")),
-                active = adult,
-                profileIndex = 2,
-                name = "Mia",
-                avatarColorHex = "#1E88E5",
-                avatarId = null,
-                avatarUrl = null,
-                profileBackgroundId = null,
-                profileBackgroundUrl = null,
-                usesPrimaryAddons = false,
-                isKids = true,
+            ProfileSavePayloads.forUpdate(
+                existing = listOf(adult, NuvioProfile(profileIndex = 2, name = "Mia")),
+                edited = editOf(NuvioProfile(profileIndex = 2, name = "Mia"), isKids = true),
+                editorActiveProfile = adult,
             ),
         )
         assertEquals(true, rows.kidsFlagOf(2), "edited row")
@@ -98,18 +96,10 @@ class KidsProfileMarkerTest {
     @Test
     fun `update sends is_kids false when the editor turns it off`() {
         val rows = encode(
-            ProfilePushPayloads.forUpdate(
-                profiles = listOf(adult, kid),
-                active = adult,
-                profileIndex = 2,
-                name = "Mia",
-                avatarColorHex = "#1E88E5",
-                avatarId = null,
-                avatarUrl = null,
-                profileBackgroundId = null,
-                profileBackgroundUrl = null,
-                usesPrimaryAddons = false,
-                isKids = false,
+            ProfileSavePayloads.forUpdate(
+                existing = listOf(adult, kid),
+                edited = editOf(kid, isKids = false),
+                editorActiveProfile = adult,
             ),
         )
         assertEquals(false, rows.kidsFlagOf(2), "edited row")
@@ -118,18 +108,10 @@ class KidsProfileMarkerTest {
     @Test
     fun `editing another profile carries an existing kids marker through unchanged`() {
         val rows = encode(
-            ProfilePushPayloads.forUpdate(
-                profiles = listOf(adult, kid),
-                active = adult,
-                profileIndex = 1,
-                name = "Sam renamed",
-                avatarColorHex = "#1E88E5",
-                avatarId = null,
-                avatarUrl = null,
-                profileBackgroundId = null,
-                profileBackgroundUrl = null,
-                usesPrimaryAddons = false,
-                isKids = false,
+            ProfileSavePayloads.forUpdate(
+                existing = listOf(adult, kid),
+                edited = editOf(adult, isKids = false).copy(name = "Sam renamed"),
+                editorActiveProfile = null,
             ),
         )
         assertEquals(true, rows.kidsFlagOf(2), "the kid row must not be reset by an edit to row 1")
@@ -138,16 +120,10 @@ class KidsProfileMarkerTest {
     @Test
     fun `create sends is_kids for the new row and every existing row`() {
         val rows = encode(
-            ProfilePushPayloads.forCreate(
+            ProfileSavePayloads.forCreate(
                 existing = listOf(adult, kid),
-                active = adult,
-                nextIndex = 3,
-                name = "Leo",
-                avatarColorHex = "#1E88E5",
-                avatarId = null,
-                avatarUrl = null,
-                usesPrimaryAddons = false,
-                isKids = true,
+                newProfile = NuvioProfile(profileIndex = 3, name = "Leo").toPushPayload().copy(isKids = true),
+                editorActiveProfile = null,
             ),
         )
         assertEquals(true, rows.kidsFlagOf(3), "new row")
@@ -155,68 +131,66 @@ class KidsProfileMarkerTest {
         assertEquals(false, rows.kidsFlagOf(1), "existing adult row")
     }
 
+    // Picker context: the editor is opened from "Who's watching?", so editorActiveProfile is null even
+    // though the repository's last-active profile was a kid. Red against the first commit, which
+    // gated the save on ProfileRepository's last-active profile.
+
     @Test
-    fun `from inside a kids profile a save keeps the stored flag whatever the editor asked`() {
-        val off = ProfilePushPayloads.forUpdate(
-            profiles = listOf(adult, kid),
-            active = kid,
-            profileIndex = 2,
-            name = "Mia",
-            avatarColorHex = "#1E88E5",
-            avatarId = null,
-            avatarUrl = null,
-            profileBackgroundId = null,
-            profileBackgroundUrl = null,
-            usesPrimaryAddons = false,
-            isKids = false,
+    fun `save from the picker after a kids profile was last active applies the requested flag`() {
+        val rows = encode(
+            ProfileSavePayloads.forUpdate(
+                existing = listOf(adult, kid),
+                edited = editOf(kid, isKids = false),
+                editorActiveProfile = null,
+            ),
+        )
+        assertEquals(false, rows.kidsFlagOf(2), "a parent at the picker must be able to clear the kids flag")
+    }
+
+    @Test
+    fun `create from the picker after a kids profile was last active applies the requested flag`() {
+        val rows = encode(
+            ProfileSavePayloads.forCreate(
+                existing = listOf(adult, kid),
+                newProfile = NuvioProfile(profileIndex = 3, name = "New").toPushPayload().copy(isKids = true),
+                editorActiveProfile = null,
+            ),
+        )
+        assertEquals(true, rows.kidsFlagOf(3), "a parent at the picker must be able to create a kids profile")
+    }
+
+    @Test
+    fun `inside a kids session a save keeps the stored flag whatever the editor asked`() {
+        val off = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, kid),
+            edited = editOf(kid, isKids = false),
+            editorActiveProfile = kid,
         )
         assertEquals(true, encode(off).kidsFlagOf(2), "a kid cannot switch their own marker off")
 
-        val on = ProfilePushPayloads.forUpdate(
-            profiles = listOf(adult, kid),
-            active = kid,
-            profileIndex = 1,
-            name = "Sam",
-            avatarColorHex = "#1E88E5",
-            avatarId = null,
-            avatarUrl = null,
-            profileBackgroundId = null,
-            profileBackgroundUrl = null,
-            usesPrimaryAddons = false,
-            isKids = true,
+        val on = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, kid),
+            edited = editOf(adult, isKids = true),
+            editorActiveProfile = kid,
         )
         assertEquals(false, encode(on).kidsFlagOf(1), "a kid cannot mark another profile")
 
-        val created = ProfilePushPayloads.forCreate(
+        val created = ProfileSavePayloads.forCreate(
             existing = listOf(adult, kid),
-            active = kid,
-            nextIndex = 3,
-            name = "Leo",
-            avatarColorHex = "#1E88E5",
-            avatarId = null,
-            avatarUrl = null,
-            usesPrimaryAddons = false,
-            isKids = true,
+            newProfile = NuvioProfile(profileIndex = 3, name = "Leo").toPushPayload().copy(isKids = true),
+            editorActiveProfile = kid,
         )
-        assertEquals(false, encode(created).kidsFlagOf(3), "a profile created from a kids profile starts unmarked")
+        assertEquals(false, encode(created).kidsFlagOf(3), "a profile created inside a kids session starts unmarked")
     }
 
     @Test
     fun `local-only saves keep the marker on the profile list`() {
-        val payloads = ProfilePushPayloads.forUpdate(
-            profiles = listOf(adult, NuvioProfile(profileIndex = 2, name = "Mia")),
-            active = adult,
-            profileIndex = 2,
-            name = "Mia",
-            avatarColorHex = "#1E88E5",
-            avatarId = null,
-            avatarUrl = null,
-            profileBackgroundId = null,
-            profileBackgroundUrl = null,
-            usesPrimaryAddons = false,
-            isKids = true,
+        val payloads = ProfileSavePayloads.forUpdate(
+            existing = listOf(adult, NuvioProfile(profileIndex = 2, name = "Mia")),
+            edited = editOf(NuvioProfile(profileIndex = 2, name = "Mia"), isKids = true),
+            editorActiveProfile = null,
         )
-        val local = ProfilePushPayloads.toLocalProfiles(payloads, userId = "")
+        val local = payloads.map { it.toLocalProfile(userId = "") }
         assertEquals(listOf(false, true), local.map { it.isKids })
     }
 

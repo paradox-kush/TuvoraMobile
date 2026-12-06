@@ -58,6 +58,8 @@ struct ProfilePickerView: View {
     @State private var focusedIndex: Int32?
     @State private var manage = ProfilePickerLaunch.consumeManage()
     @State private var overlay: ProfileOverlay?
+    /// The shared management PIN gate's prompt (choose an adult, their PIN, or "Couldn't check the PIN.").
+    @State private var gatePrompt: TvEditGatePrompt?
     @State private var toast: String?
     @FocusState private var focus: Int32?
 
@@ -72,15 +74,24 @@ struct ProfilePickerView: View {
                                   onConfirmDelete: { overlay = .deleteConfirm(index) })
                     .id("\(index)-\(mode)")
                     .transition(.opacity.combined(with: .offset(x: dp(40))))
+            } else if let guardian = gatePrompt?.pinFor, gatePrompt?.failed == false {
+                // Management gate: the existing PIN overlay, checked by the shared gate (fail closed).
+                ProfilePinOverlay(profile: guardian, mode: .verifyForManage, onClose: { gate.cancel() })
+                    .id("manage-\(guardian.profileIndex)")
+                    .transition(.opacity.combined(with: .offset(x: dp(40))))
             } else {
                 main
-                    .disabled(overlay != nil)
+                    .disabled(overlay != nil || gatePrompt != nil)
                     .transition(.opacity.combined(with: .offset(x: -dp(40))))
             }
             manageLayer
+            gateLayer
             if let toast { ProfileToast(text: toast).frame(maxHeight: .infinity, alignment: .bottom).transition(.opacity) }
         }
         .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.32), value: isPinOverlay)
+        .task { for await state in gate.state { gatePrompt = gate.prompt(state: state) } }
+        // Unlock lasts until profile management is left: the picker closing (pick, Done, Menu) re-locks.
+        .onDisappear { gate.lock() }
         .animation(NuvioTokens.Motion.fast, value: toast)
         // DR-30: only the background and the dialog scrims bleed (each ignores the safe area itself); the
         // picker's own margins are folded into the system safe area, so it draws where it did.
@@ -103,7 +114,31 @@ struct ProfilePickerView: View {
         }
     }
 
-    private var isPinOverlay: Bool { if case .pin = overlay { return true } else { return false } }
+    private var isPinOverlay: Bool {
+        if case .pin = overlay { return true }
+        return gatePrompt?.pinFor != nil && gatePrompt?.failed == false
+    }
+
+    private var gate: TvProfileEditGateHost { TvProfileEditGate.shared.host }
+
+    /// Every way into profile management (an option from the context menu / options dialog, the Add
+    /// Profile card) runs through the shared gate first.
+    private func manageGated(_ action: @escaping () -> Void) {
+        gate.request(profiles: profiles, action: action)
+    }
+
+    @ViewBuilder
+    private var gateLayer: some View {
+        if let prompt = gatePrompt {
+            if prompt.failed {
+                ProfileGateFailedDialog(retrying: prompt.retrying, onRetry: { gate.retry() }, onCancel: { gate.cancel() })
+            } else if prompt.pinFor == nil, !prompt.guardians.isEmpty {
+                ProfileGuardianChooserDialog(guardians: prompt.guardians,
+                                             onChoose: { gate.chooseGuardian(guardian: $0) },
+                                             onCancel: { gate.cancel() })
+            }
+        }
+    }
 
     private var backgroundProfile: NuvioProfile? {
         if case .pin(let index, _) = overlay { return profile(index) }
@@ -179,7 +214,7 @@ struct ProfilePickerView: View {
                             .contextMenu { contextMenu(profile) }
                     }
                     if canAdd {
-                        AddProfileCard(compact: layout.compact, focused: focus == Self.addCard) { overlay = .editor(nil) }
+                        AddProfileCard(compact: layout.compact, focused: focus == Self.addCard) { manageGated { overlay = .editor(nil) } }
                             .focused($focus, equals: Self.addCard)
                     }
                 }
@@ -221,7 +256,8 @@ struct ProfilePickerView: View {
                 ProfileOptionsDialog(profile: profile, profileCount: profiles.count, onChoose: { choose($0, for: profile) }, onDismiss: closeOverlay)
             }
         case .editor(let index):
-            ProfileEditorOverlay(profile: index.flatMap(profile), avatars: avatars,
+            // Opened only from this picker, outside any profile session: editorActiveProfile is nil.
+            ProfileEditorOverlay(profile: index.flatMap(profile), editorActiveProfile: nil, avatars: avatars,
                                  onDismiss: closeOverlay,
                                  onSaved: { closeOverlay() })
         case .deleteConfirm(let index):
@@ -242,6 +278,10 @@ struct ProfilePickerView: View {
     }
 
     private func choose(_ option: TvProfileOption, for profile: NuvioProfile) {
+        manageGated { openOption(option, for: profile) }
+    }
+
+    private func openOption(_ option: TvProfileOption, for profile: NuvioProfile) {
         let policy = TvProfileManagePolicy.shared
         if let mode = policy.pinModeFor(option: option, pinEnabled: profile.pinEnabled) {
             overlay = .pin(profile.profileIndex, mode)
@@ -418,9 +458,17 @@ private struct ProfileCard: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer().frame(height: PickerMetrics.nameToMeta)
                 Group {
-                    if isPrimary {
-                        Text("PRIMARY").font(NuvioType.inter(11, .semibold)).tracking(dp(0.8))
-                            .foregroundStyle(PickerMetrics.primaryGold)
+                    if isPrimary || profile.isKids {
+                        HStack(spacing: dp(6)) {
+                            if isPrimary {
+                                Text("PRIMARY").font(NuvioType.inter(11, .semibold)).tracking(dp(0.8))
+                                    .foregroundStyle(PickerMetrics.primaryGold)
+                            }
+                            if profile.isKids {
+                                Text("Kids").font(NuvioType.inter(11, .semibold))
+                                    .foregroundStyle(colors.textSecondary)
+                            }
+                        }
                     } else {
                         Color.clear
                     }
@@ -435,6 +483,7 @@ private struct ProfileCard: View {
         }
         .buttonStyle(PlainNoChromeButtonStyle())
         .reportsFocus(focused)
+        .accessibilityLabel(profile.isKids ? "\(profile.name), Kids profile" : profile.name)
     }
 }
 
@@ -614,6 +663,10 @@ struct ProfilePinOverlay: View {
     }
 
     private func verify(_ submitted: String) async {
+        if flow.mode == .verifyForManage {
+            await verifyForManage(submitted)
+            return
+        }
         let result = try? await ProfileRepository.shared.verifyPin(profileIndex: profile.profileIndex, pin: submitted)
         let outcome = TvProfilePinPolicy.shared.outcome(result: result)
         switch outcome.kind {
@@ -633,6 +686,26 @@ struct ProfilePinOverlay: View {
         default: error = "Could not verify PIN. Try again."
         }
         smokeLog("SMOKE pin rejected profile=%d", profile.profileIndex)
+        await playErrorShake()
+    }
+
+    /// Management gate: the shared ProfileEditGate checks the PIN (verify_profile_pin, no offline fallback,
+    /// 15 s deadline). Unlocked runs the pending management action; an error moves the gate to Failed, which
+    /// replaces this overlay with "Couldn't check the PIN."; wrong PIN and lockout stay here.
+    private func verifyForManage(_ submitted: String) async {
+        let gate = TvProfileEditGate.shared.host
+        guard let result = try? await gate.submitPin(pin: submitted) else { return }
+        if result.unlocked {
+            smokeLog("SMOKE manage unlocked guardian=%d", profile.profileIndex)
+            return
+        }
+        guard gate.prompt(state: gate.state.value)?.failed == false else { return }
+        let outcome = TvProfilePinPolicy.shared.outcome(result: result)
+        switch outcome.kind {
+        case .locked: error = "Profile is locked. Try again in \(outcome.retryAfterSeconds)s."
+        default: error = "PIN is incorrect."
+        }
+        smokeLog("SMOKE manage pin rejected guardian=%d", profile.profileIndex)
         await playErrorShake()
     }
 

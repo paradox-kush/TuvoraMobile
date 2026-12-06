@@ -57,6 +57,36 @@ data class ProfilePushPayload(
     @SerialName("is_kids") val isKids: Boolean,
 )
 
+/** An unchanged row for the whole-account sync_push_profiles list, carried as stored. */
+fun NuvioProfile.toPushPayload(): ProfilePushPayload = ProfilePushPayload(
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    isKids = isKids,
+)
+
+/** Local-only (signed-out) equivalent of what the server would return after a push. */
+fun ProfilePushPayload.toLocalProfile(userId: String): NuvioProfile = NuvioProfile(
+    id = "",
+    userId = userId,
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    isKids = isKids,
+)
+
 @Serializable
 data class PinVerifyResult(
     val unlocked: Boolean = false,

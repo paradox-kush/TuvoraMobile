@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +46,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,7 +60,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioBackButton
+import com.nuvio.app.core.ui.NuvioPrimaryButton
+import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastHost
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.features.membership.CosmeticEntitlement
@@ -69,6 +77,8 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ProfileSelectionScreen(
+    /** Guards every way into profile management (edit mode, add). Locked again on leaving it. */
+    editGate: ProfileEditGate,
     onProfileSelected: (NuvioProfile) -> Unit,
     onEditProfile: (NuvioProfile) -> Unit,
     onAddProfile: () -> Unit,
@@ -80,7 +90,20 @@ fun ProfileSelectionScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
-    var isEditMode by remember { mutableStateOf(false) }
+    val editGateState by editGate.state.collectAsStateWithLifecycle()
+    // Coming back from the editor with management still unlocked resumes manage mode.
+    var isEditMode by remember { mutableStateOf(editGate.state.value == ProfileEditGateState.Unlocked) }
+    val authState by AuthRepository.state.collectAsStateWithLifecycle()
+    // At the picker nobody is inside a profile, so the session profile is null (see ProfileEditGatePolicy).
+    // Signed out there is no gate: verify_profile_pin can't run, and kept profiles may still carry a
+    // stale pinEnabled that would otherwise lock management shut for good.
+    fun openManagement(action: () -> Unit) {
+        if (authState !is AuthState.Authenticated) {
+            action()
+        } else {
+            editGate.request(profileState.profiles, sessionProfile = null, action = action)
+        }
+    }
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }
@@ -190,7 +213,7 @@ fun ProfileSelectionScreen(
                                 AddProfileCard(
                                     animDelay = currentIndex * 80,
                                     enabled = interactionEnabled,
-                                    onClick = onAddProfile,
+                                    onClick = { openManagement(onAddProfile) },
                                 )
                             }
                         }
@@ -226,7 +249,7 @@ fun ProfileSelectionScreen(
                                         AddProfileCard(
                                             animDelay = currentIndex * 80,
                                             enabled = interactionEnabled,
-                                            onClick = onAddProfile,
+                                            onClick = { openManagement(onAddProfile) },
                                         )
                                     }
                                     index++
@@ -257,7 +280,14 @@ fun ProfileSelectionScreen(
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                         shape = RoundedCornerShape(24.dp),
                     )
-                    .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
+                    .clickable(enabled = interactionEnabled) {
+                        if (isEditMode) {
+                            isEditMode = false
+                            editGate.lock()
+                        } else {
+                            openManagement { isEditMode = true }
+                        }
+                    }
                     .padding(horizontal = 24.dp, vertical = 10.dp),
             ) {
                 Text(
@@ -278,7 +308,10 @@ fun ProfileSelectionScreen(
 
         if (onBack != null && interactionEnabled) {
             NuvioBackButton(
-                onClick = onBack,
+                onClick = {
+                    editGate.lock()
+                    onBack()
+                },
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(LocalVerticalBarPadding.current)
@@ -287,6 +320,42 @@ fun ProfileSelectionScreen(
         }
 
         NuvioToastHost(modifier = Modifier.align(Alignment.TopCenter))
+    }
+
+    when (val gate = editGateState) {
+        is ProfileEditGateState.ChoosingGuardian -> DialogSurface(
+            onDismissRequest = editGate::cancel,
+            title = stringResource(Res.string.profile_manage_choose_guardian_title),
+            message = stringResource(Res.string.profile_manage_choose_guardian_message),
+        ) {
+            gate.guardians.forEach { guardian ->
+                NuvioPrimaryButton(
+                    text = guardian.name.ifBlank {
+                        stringResource(Res.string.profile_label_number, guardian.profileIndex)
+                    },
+                    onClick = { editGate.chooseGuardian(guardian) },
+                )
+            }
+            TextButton(onClick = editGate::cancel) {
+                Text(stringResource(Res.string.action_cancel))
+            }
+        }
+        is ProfileEditGateState.EnteringPin -> PinEntryDialog(
+            profileName = gate.guardian.name,
+            onVerify = editGate::submitPin,
+            onDismiss = editGate::cancel,
+        )
+        is ProfileEditGateState.Failed -> NuvioStatusModal(
+            title = stringResource(Res.string.profile_manage_pin_check_failed),
+            message = stringResource(Res.string.profile_manage_pin_check_failed_message),
+            isVisible = true,
+            isBusy = gate.isRetrying,
+            confirmText = stringResource(Res.string.action_retry),
+            dismissText = stringResource(Res.string.action_cancel),
+            onConfirm = editGate::retry,
+            onDismiss = editGate::cancel,
+        )
+        else -> Unit
     }
 
     pinDialogProfile?.let { profile ->
@@ -340,11 +409,22 @@ private fun ProfileAvatarCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale = if (isPressed) 0.95f else 1f
+    val tileName = profile.name.ifBlank {
+        stringResource(Res.string.profile_label_number, profile.profileIndex)
+    }
+    val kidsProfileLabel = stringResource(Res.string.profile_kids)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(150.dp)
+            .then(
+                if (profile.isKids) {
+                    Modifier.semantics { contentDescription = "$tileName, $kidsProfileLabel" }
+                } else {
+                    Modifier
+                },
+            )
             .graphicsLayer {
                 alpha = animAlpha.value
                 scaleX = animScale.value * pressScale
@@ -460,9 +540,7 @@ private fun ProfileAvatarCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = profile.name.ifBlank {
-                stringResource(Res.string.profile_label_number, profile.profileIndex)
-            },
+            text = tileName,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
@@ -470,6 +548,15 @@ private fun ProfileAvatarCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (profile.isKids) {
+            Text(
+                text = stringResource(Res.string.profile_kids_tag),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 

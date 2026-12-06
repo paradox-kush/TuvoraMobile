@@ -286,21 +286,25 @@ object ProfileRepository {
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
         isKids: Boolean = false,
+        /** The profile whose session the editor was opened from; null from the profile picker. */
+        editorActiveProfile: NuvioProfile?,
     ): Boolean {
         val existing = _state.value.profiles
         val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull()
             ?: return false
 
-        val allPayloads = ProfilePushPayloads.forCreate(
+        val allPayloads = ProfileSavePayloads.forCreate(
             existing = existing,
-            active = _state.value.activeProfile,
-            nextIndex = nextIndex,
-            name = name,
-            avatarColorHex = avatarColorHex,
-            avatarId = avatarId,
-            avatarUrl = avatarUrl,
-            usesPrimaryAddons = usesPrimaryAddons,
-            isKids = isKids,
+            newProfile = ProfilePushPayload(
+                profileIndex = nextIndex,
+                name = name,
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                avatarId = avatarId,
+                avatarUrl = avatarUrl,
+                isKids = isKids,
+            ),
+            editorActiveProfile = editorActiveProfile,
         )
 
         return pushProfiles(allPayloads)
@@ -330,6 +334,8 @@ object ProfileRepository {
                 // profile_label_number convention) rather than inventing a new default string.
                 name = getString(Res.string.profile_label_number, 1),
                 avatarColorHex = PROFILE_COLORS.first(),
+                // Seeded at launch, outside any profile session.
+                editorActiveProfile = null,
             )
         } finally {
             seedingDefaultProfile = false
@@ -345,20 +351,26 @@ object ProfileRepository {
         profileBackgroundId: String? = null,
         profileBackgroundUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
-        isKids: Boolean = false,
+        /** Null keeps the profile's current flag. */
+        isKids: Boolean? = null,
+        /** The profile whose session the editor was opened from; null from the profile picker. */
+        editorActiveProfile: NuvioProfile?,
     ): Boolean {
-        val allPayloads = ProfilePushPayloads.forUpdate(
-            profiles = _state.value.profiles,
-            active = _state.value.activeProfile,
-            profileIndex = profileIndex,
-            name = name,
-            avatarColorHex = avatarColorHex,
-            avatarId = avatarId,
-            avatarUrl = avatarUrl,
-            profileBackgroundId = profileBackgroundId,
-            profileBackgroundUrl = profileBackgroundUrl,
-            usesPrimaryAddons = usesPrimaryAddons,
-            isKids = isKids,
+        val existing = _state.value.profiles
+        val allPayloads = ProfileSavePayloads.forUpdate(
+            existing = existing,
+            edited = ProfilePushPayload(
+                profileIndex = profileIndex,
+                name = name,
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                avatarId = avatarId,
+                avatarUrl = avatarUrl,
+                profileBackgroundId = profileBackgroundId,
+                profileBackgroundUrl = profileBackgroundUrl,
+                isKids = isKids ?: existing.find { it.profileIndex == profileIndex }?.isKids ?: false,
+            ),
+            editorActiveProfile = editorActiveProfile,
         )
 
         return pushProfiles(allPayloads)
@@ -499,6 +511,31 @@ object ProfileRepository {
         }
     }
 
+    /**
+     * Guardian-PIN check for the profile-management gate ([ProfileEditGate]). Unlike [verifyPin] it
+     * never falls back to the offline cache and never turns an error into an answer: any failure is
+     * [PinCheckOutcome.Error], which keeps management shut. Wrong PIN and server lockout come back as
+     * the RPC's own `{unlocked, retry_after_seconds}`.
+     */
+    suspend fun checkPinForProfileManagement(profileIndex: Int, pin: String): PinCheckOutcome {
+        if (AuthRepository.state.value !is AuthState.Authenticated) return PinCheckOutcome.Error
+        return try {
+            val params = buildJsonObject {
+                put("p_profile_id", profileIndex)
+                put("p_pin", pin)
+            }
+            val result = SupabaseProvider.client.postgrest.rpc("verify_profile_pin", params)
+                .decodeAs<PinVerifyResult>()
+            if (result.unlocked) rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
+            PinCheckOutcome.Answered(result)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log.e(e) { "Failed to check pin for profile management" }
+            PinCheckOutcome.Error
+        }
+    }
+
     suspend fun setPin(profileIndex: Int, pin: String, currentPin: String? = null): PinVerifyResult {
         if (AuthRepository.state.value !is AuthState.Authenticated) {
             return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_requires_internet))
@@ -600,7 +637,7 @@ object ProfileRepository {
         // reinstate the very data loss isLocalOnly was added to stop, so fall back to a blank id -
         // it is only local bookkeeping, and pullProfiles overwrites it once an account signs in.
         val localUserId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty()
-        val profiles = ProfilePushPayloads.toLocalProfiles(payloads, localUserId)
+        val profiles = payloads.map { it.toLocalProfile(localUserId) }.sortedBy { it.profileIndex }
         _state.value = _state.value.copy(
             profiles = profiles,
             isLoaded = true,
