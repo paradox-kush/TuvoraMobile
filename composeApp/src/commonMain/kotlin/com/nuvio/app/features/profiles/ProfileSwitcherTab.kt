@@ -48,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -619,10 +621,21 @@ private fun PopupProfileBubble(
         ),
         label = "pressScale",
     )
+    val bubbleName = profile.name.ifBlank {
+        stringResource(Res.string.profile_label_number, profile.profileIndex)
+    }
+    val kidsProfileLabel = stringResource(Res.string.profile_kids)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .then(
+                if (profile.isKids) {
+                    Modifier.semantics { contentDescription = "$bubbleName, $kidsProfileLabel" }
+                } else {
+                    Modifier
+                },
+            )
             .onGloballyPositioned { coordinates ->
                 onBoundsChanged(coordinates.boundsOnScreen())
             }
@@ -727,9 +740,7 @@ private fun PopupProfileBubble(
         Spacer(modifier = Modifier.height(NuvioTokens.Space.s4))
 
         Text(
-            text = profile.name.ifBlank {
-                stringResource(Res.string.profile_label_number, profile.profileIndex)
-            },
+            text = bubbleName,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = NuvioTokens.Type.labelXs),
             color = if (isSelected) tokens.colors.accent else tokens.colors.textMuted,
             fontWeight = if (isActive || isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -738,6 +749,15 @@ private fun PopupProfileBubble(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(56.dp),
         )
+        if (profile.isKids) {
+            Text(
+                text = stringResource(Res.string.profile_kids_tag),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = NuvioTokens.Type.labelXs),
+                color = tokens.colors.textMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 

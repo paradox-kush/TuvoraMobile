@@ -494,6 +494,10 @@ private fun MobileStreamsLayout(
                     onFilterSelected = { addonId -> StreamsRepository.selectFilter(addonId) },
                     onRefresh = onRefresh,
                 )
+                IptvFirstSwitchRow(
+                    uiState = uiState,
+                    onCheckedChange = { enabled -> StreamsRepository.setIptvFirst(enabled) },
+                )
                 StreamList(
                     uiState = uiState,
                     debridEnabled = debridEnabled,

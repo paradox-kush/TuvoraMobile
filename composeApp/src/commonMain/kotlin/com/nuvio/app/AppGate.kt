@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,6 +43,9 @@ import com.nuvio.app.features.auth.AuthScreen
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileEditGate
+import com.nuvio.app.features.profiles.ProfileEditGatePolicy
+import com.nuvio.app.features.profiles.ProfileEditGateState
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
@@ -157,7 +161,22 @@ internal fun AppGate(
 
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    // Profile-management PIN gate. Lives here (not in the picker) so an unlock survives the trip
+    // picker -> editor -> picker, and is dropped when the user leaves management for the app.
+    val profileEditGateScope = rememberCoroutineScope()
+    val profileEditGate = remember(profileEditGateScope) {
+        ProfileEditGate(
+            scope = profileEditGateScope,
+            check = { profileIndex, pin -> ProfileRepository.checkPinForProfileManagement(profileIndex, pin) },
+            canCheckPins = { ProfileRepository.canCheckPinsOnServer() },
+            onVerified = { profileIndex, pin -> ProfileRepository.rememberVerifiedPin(profileIndex, pin) },
+        )
+    }
+    val profileEditGateState by profileEditGate.state.collectAsStateWithLifecycle()
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
+    // The profile whose session is open while the picker shows: none at launch, the active one
+    // when the picker was opened from inside the app (switch / manage profiles).
+    val pickerSessionProfile = if (autoSkipProfileSelection) null else profileState.activeProfile
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
 
     // Fork: Settings "Sign In" button (signed-out users stay in the app via cached profiles, so
@@ -231,6 +250,12 @@ internal fun AppGate(
     LaunchedEffect(nativeProfileSwitcherController, listensForNativeSwitcher) {
         if (!listensForNativeSwitcher) return@LaunchedEffect
         nativeProfileSwitcherController?.requestedManageProfiles?.collect { showProfileSelection() }
+    }
+
+    LaunchedEffect(gateScreen) {
+        if (gateScreen != AppGateScreen.ProfileSelection.name && gateScreen != AppGateScreen.ProfileEdit.name) {
+            profileEditGate.lock()
+        }
     }
 
     LaunchedEffect(externalMainContentReady, renderMainContent) {
@@ -507,6 +532,14 @@ internal fun AppGate(
                     }
                     ProfileEditScreen(
                         profile = editingProfile,
+                        // Reached from the picker. At launch (autoSkipProfileSelection) nobody is
+                        // inside a profile; from "switch / manage profiles" in the app the active
+                        // profile's session is still open, so the kids lock applies to it, unless a
+                        // guardian unlocked management with their PIN.
+                        editorActiveProfile = ProfileEditGatePolicy.editorActiveProfile(
+                            sessionProfile = pickerSessionProfile,
+                            gateUnlocked = profileEditGateState == ProfileEditGateState.Unlocked,
+                        ),
                         onBack = { gateScreen = AppGateScreen.ProfileSelection.name },
                         onSaved = { gateScreen = AppGateScreen.ProfileSelection.name },
                         modifier = Modifier.fillMaxSize(),
@@ -588,6 +621,8 @@ internal fun AppGate(
                     onBack?.invoke()
                 }
                 ProfileSelectionScreen(
+                    editGate = profileEditGate,
+                    sessionProfile = pickerSessionProfile,
                     onProfileSelected = { profile ->
                         if (
                             !profileSelectionLoading &&

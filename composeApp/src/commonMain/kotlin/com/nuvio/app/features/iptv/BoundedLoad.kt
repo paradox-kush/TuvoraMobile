@@ -36,11 +36,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *     returns (a blocking call that ignores cancellation) — see [effectiveAt].
  *  4. Every page-level outcome is reported (`iptv_load`), so a regression shows up in PostHog within a day.
  */
-enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutcome: Boolean) {
+enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutcome: Boolean, val reportsEmpty: Boolean = false) {
     /** The IPTV page's category list (for M3U/Stalker this is the playlist import itself). */
     HUB_CATEGORIES("hub_categories", 25_000L, reportsEveryOutcome = true),
     /** One category row on the IPTV page. Only failures are reported (a visit loads dozens). */
-    HUB_ROW("hub_row", 20_000L, reportsEveryOutcome = false),
+    HUB_ROW("hub_row", 20_000L, reportsEveryOutcome = false, reportsEmpty = true),
     /** The docked Live TV screen resolving a channel's stream URL (Stalker create_link etc.). Every zap
      *  resolves, so only failures are reported; a started channel is already `playback_started`. */
     LIVE_RESOLVE("live_resolve", 20_000L, reportsEveryOutcome = false),
@@ -71,6 +71,18 @@ enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutco
     SERIES_INFO("series_info", 20_000L, reportsEveryOutcome = false),
     /** F5 "Shows in the guide": a programme search of the stored guide (local reads only). Failures only. */
     GUIDE_SEARCH("guide_search", 15_000L, reportsEveryOutcome = false),
+    /**
+     * One Tuvora Assistant turn (features/assistant, PATTERN §2.2): the model's stream and its tool calls. A STALL
+     * deadline (25 s with no stream event or tool reply → Failed(stalled), E6) restarted by every event; the 120 s
+     * whole-turn cap sits on top of it in the assistant's own policy. Not IPTV content, so it never counts as the
+     * first-run "first content loaded"; failures only (the assistant reports its own outcomes, PATTERN §9).
+     */
+    ASSISTANT_TURN("assistant_turn", 25_000L, reportsEveryOutcome = false),
+    /**
+     * One Tuvora Assistant DEVICE tool call (titles, watch data, stored guide; PATTERN §3.1 "Budgets"): 15 s, then the
+     * tool returns what it has. Not IPTV content; failures only.
+     */
+    ASSISTANT_DEVICE_TOOL("assistant_device_tool", 15_000L, reportsEveryOutcome = false),
 }
 
 sealed interface LoadStatus {
@@ -217,11 +229,15 @@ object BoundedLoad {
         val failed = outcome is LoadOutcome.Failed
         // First-run funnel: BEFORE the per-surface report filter, so a quiet surface's success still counts. Settings and
         // Calendar loads are not IPTV content (a setup-code preview must not use up the one-time step).
-        if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR) {
+        if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR &&
+            surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL
+        ) {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }
         if (!surface.reportsEveryOutcome) {
-            if (!failed) return
+            // B294: an EMPTY row is worth a count too (a Series row that came back with nothing reads like one that
+            // never loaded); a full one is not. Empties share the failure cap.
+            if (!failed && !(surface.reportsEmpty && outcome is LoadOutcome.Empty)) return
             val sent = reportedFailures[surface] ?: 0
             if (sent >= MAX_FAILURE_REPORTS_PER_SURFACE) return
             reportedFailures[surface] = sent + 1

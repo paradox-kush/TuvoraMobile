@@ -62,6 +62,7 @@ struct SettingsScreen: View {
     @StateObject private var party = PartyModel()
     /// Simulator smoke hook: `-smokeSettings <category>` opens a category, `-smokeSettingsDialog <addPlaylist|signOut|engine|playlistDetails|setupCode>` a dialog.
     @State private var selected: Category = {
+        if let resumed = ShellResume.takeSettingsCategory(), let c = Category(rawValue: resumed), Category.visible.contains(c) { return c }
         let args = AppArguments.list
         if let i = args.firstIndex(of: "-smokeSettings"), i + 1 < args.count, let c = Category(rawValue: args[i + 1]),
            Category.visible.contains(c) { return c }
@@ -193,8 +194,12 @@ struct SettingsScreen: View {
         // Was 60/60/80 measured from the screen edge; the shell now gives the system safe area (DR-30).
         .padding(.top, NuvioSafeArea.top(60)).padding(.bottom, NuvioSafeArea.bottom(60))
         .padding(.leading, dp(16)).padding(.trailing, NuvioSafeArea.trailing(80))
-        .onChange(of: railFocus) { _, focused in
+        .onChange(of: railFocus) { old, focused in
             guard let focused else { return }
+            // Focus ENTERING the rail (LEFT from a detail row, RIGHT from the sidebar) lands on whichever rail
+            // row is level with where it came from: send it to the selected category, or the detail switches
+            // under the viewer (navigation audit 2026-10-28, finding 1).
+            if SettingsRailEntry.redirect(previous: old, landed: focused, selected: selected) { railFocus = selected; return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
                 if railFocus == focused { select(focused) }
             }
@@ -642,6 +647,7 @@ private struct ProfilesSettingsDetail: View {
             SettingsDetailHeader(title: "Profiles", subtitle: "Manage user profiles for this account")
             SettingsGroupCard {
                 SettingsActionRow(title: "Manage Profiles") {
+                    ShellResume.set(destination: .settings, settingsCategory: SettingsScreen.Category.profiles.rawValue)
                     ProfilePickerLaunch.manageRequested = true
                     TvAppLifecycle.shared.openProfilePicker()
                 }
@@ -1207,6 +1213,9 @@ final class PlaylistFormModel: ObservableObject {
     @Published var hwVersion = ""
     // F76: "auto" | "blank" | "omit" — what the portal is sent as device_id / device_id2.
     @Published var deviceIdMode = "auto"
+    /// UX146: the Stalker "Advanced" identity section. Closed on a fresh form, open when editing a
+    /// playlist that already holds an identity value. Hiding never clears a value.
+    @Published var showIdentityOptions = false
     @Published var epgUrl = ""
     @Published var autoRefreshHours: Int32 = TvPlaylistFormPolicy.shared.DEFAULT_AUTO_REFRESH_HOURS
     /// Step 0.3: backup server rows as typed, priority order (validated by the shared rules on save).
@@ -1223,6 +1232,7 @@ final class PlaylistFormModel: ObservableObject {
         deviceId2 = f.deviceId2; signature = f.signature; stbModel = f.stbModel; hwVersion = f.hwVersion
         deviceIdMode = f.deviceIdMode
         epgUrl = f.epgUrl; autoRefreshHours = f.autoRefreshHours; backupUrls = f.backupUrls
+        showIdentityOptions = TvPlaylistFormPolicy.shared.identityStartsOpen(form: f)
     }
 
     var kotlin: TvPlaylistForm {
@@ -1329,7 +1339,7 @@ private struct PlaylistFormDialog: View {
         ForEach(Array(form.backupUrls.enumerated()), id: \.offset) { index, value in
             SettingsActionRow(title: BackupServerCopy.row(index + 1),
                               // P4: a read-only row — the login is masked; the editor it opens keeps the raw value.
-                              subtitle: value.isEmpty ? L("Not set — press OK to enter an address")
+                              subtitle: value.isEmpty ? L("Not set — select to enter an address")
                                   : TvIptvSettingsPolicy.shared.maskedAddress(url: value),
                               value: problems[index].map(L), valueColor: colors.error) {
                 openEditor(index: index)
@@ -1369,31 +1379,38 @@ private struct PlaylistFormDialog: View {
             SettingsActionRow(title: "Randomize MAC", subtitle: "Generate a virtual STB MAC (Infomir range)") {
                 form.macAddress = TvPlaylistFormPolicy.shared.randomStbMac()
             }
-            SettingsTextField(label: "Username (optional)", text: $form.stalkerUsername, onSubmit: submit)
-            SettingsTextField(label: "Password (optional)", text: $form.stalkerPassword, secure: true, onSubmit: submit)
-            SettingsTextField(label: "Serial Number (optional)", text: $form.serialNumber, onSubmit: submit)
-            // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
-            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
-            HStack(spacing: dp(8)) {
-                ForEach(TvPlaylistFormPolicy.shared.deviceIdModes, id: \.self) { mode in
-                    SettingsChoiceChip(label: TvPlaylistFormPolicy.shared.deviceIdModeLabel(wire: mode),
-                                       selected: form.deviceIdMode == mode) { form.deviceIdMode = mode }
-                        .accessibilityIdentifier("stalker.deviceIdMode.\(mode)")
+            SettingsActionRow(title: "Advanced", subtitle: "Identity details supplied by your provider",
+                              value: form.showIdentityOptions ? "Expanded" : "Collapsed") {
+                form.showIdentityOptions.toggle()
+            }
+            .accessibilityIdentifier("stalker.advanced")
+            if form.showIdentityOptions {
+                SettingsTextField(label: "Username (optional)", text: $form.stalkerUsername, onSubmit: submit)
+                SettingsTextField(label: "Password (optional)", text: $form.stalkerPassword, secure: true, onSubmit: submit)
+                SettingsTextField(label: "Serial Number (optional)", text: $form.serialNumber, onSubmit: submit)
+                // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
+                SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
+                HStack(spacing: dp(8)) {
+                    ForEach(TvPlaylistFormPolicy.shared.deviceIdModes, id: \.self) { mode in
+                        SettingsChoiceChip(label: TvPlaylistFormPolicy.shared.deviceIdModeLabel(wire: mode),
+                                           selected: form.deviceIdMode == mode) { form.deviceIdMode = mode }
+                            .accessibilityIdentifier("stalker.deviceIdMode.\(mode)")
+                    }
                 }
+                .focusSection()
+                SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
+                if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
+                    SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
+                    SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
+                }
+                SettingsTextField(label: "Signature (optional)", text: $form.signature, onSubmit: submit)
+                SettingsTextField(label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel, onSubmit: submit)
+                SettingsTextField(label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion, onSubmit: submit)
+                // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
+                // choice above now says what happens to the ids, so the old name would contradict it.
+                SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
+                                  value: form.sendDeviceId ? "On" : "Off") { form.sendDeviceId.toggle() }
             }
-            .focusSection()
-            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
-            if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
-                SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
-                SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
-            }
-            SettingsTextField(label: "Signature (optional)", text: $form.signature, onSubmit: submit)
-            SettingsTextField(label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel, onSubmit: submit)
-            SettingsTextField(label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion, onSubmit: submit)
-            // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
-            // choice above now says what happens to the ids, so the old name would contradict it.
-            SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
-                              value: form.sendDeviceId ? "On" : "Off") { form.sendDeviceId.toggle() }
             SettingsHelperText(text: "Enter your portal URL and the MAC registered with the provider. The serial, device IDs and signature are derived from the MAC and Tuvora presents itself as a MAG250 — only fill in the optional fields if your provider (or your old box) gave you specific values. Long values are easier to enter from your phone: use \"Add from phone\".")
         default:
             HStack(spacing: dp(8)) {

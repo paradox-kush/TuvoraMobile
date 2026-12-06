@@ -1775,6 +1775,16 @@
     <string name="profile_unnamed">Unnamed profile</string>
     <string name="profile_use_primary_addons">Use Primary Addons</string>
     <string name="profile_use_primary_addons_description">Share the main profile's addon setup instead of managing a separate list.</string>
+    <string name="profile_kids">Kids profile</string>
+    <string name="profile_kids_description">No assistant on this profile. It doesn&apos;t filter what can be watched.</string>
+    <string name="profile_kids_locked">Switch to an adult profile to change this.</string>
+    <string name="profile_kids_tag">Kids</string>
+    <string name="profile_kids_no_pin_hint">Set a PIN on an adult profile so kids can&apos;t change this.</string>
+    <string name="profile_manage_choose_guardian_title">Unlock profile management</string>
+    <string name="profile_manage_choose_guardian_message">Choose an adult profile and enter its PIN.</string>
+    <string name="profile_manage_pin_check_failed">Couldn&apos;t check the PIN.</string>
+    <string name="profile_manage_pin_check_failed_message">Profile editing stays locked until the PIN can be checked.</string>
+    <string name="profile_manage_requires_sign_in">Sign in to manage profiles.</string>
     <string name="profile_who_is_watching">Who&apos;s watching?</string>
     <string name="profile_already_active">You&apos;re already on &quot;%1$s&quot;</string>
     <string name="provider_downloaded">Downloaded</string>
@@ -1825,6 +1835,7 @@
     <string name="streams_no_direct_link">No direct stream link available</string>
     <string name="streams_no_metadata">No metadata available</string>
     <string name="streams_refresh">Refresh streams</string>
+    <string name="streams_iptv_first">IPTV first</string>
     <string name="streams_resume_from_percent">Resume from %1$d%</string>
     <string name="streams_resume_from_time">Resume from %1$s</string>
     <string name="streams_size">SIZE %1$s</string>

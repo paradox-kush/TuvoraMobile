@@ -31,6 +31,7 @@ fun PlayerSourcesPanel(
     currentEpisodeTitle: String?,
     currentStream: PlayerCurrentStream?,
     onFilterSelected: (String?) -> Unit,
+    onIptvFirstChange: ((Boolean) -> Unit)? = null,
     onStreamSelected: (StreamItem) -> Unit,
     onReload: () -> Unit,
     onDismiss: () -> Unit,
@@ -84,6 +85,7 @@ fun PlayerSourcesPanel(
                 streamsUiState = streamsUiState,
                 onFilterSelected = onFilterSelected,
                 onRefresh = onReload,
+                onIptvFirstChange = onIptvFirstChange,
             )
 
             Spacer(Modifier.height(16.dp))

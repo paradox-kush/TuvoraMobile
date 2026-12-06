@@ -1,8 +1,7 @@
 import SwiftUI
 import TuvoraCore
 
-/// Follows TvAppLifecycle's gate screen. The screens are placeholders until the Phase 3 UI; the
-/// sign-in screen already runs the real device sign-in against the backend.
+/// Follows TvAppLifecycle's gate screen and hosts the real sign-in, profile picker and main shell.
 struct RootView: View {
     @State private var screen: TvGateScreen = .loading
     /// Simulator smoke hook: `-smokePlay <url> [-smokeLive]` opens the player straight away. With
@@ -178,7 +177,7 @@ struct RootView: View {
         Task {
             while ProfileRepository.shared.state.value.profiles.count < wanted {
                 let number = ProfileRepository.shared.state.value.profiles.count + 1
-                let made = (try? await ProfileRepository.shared.createProfile(name: "Profile \(number)", avatarColorHex: "#1E88E5", avatarId: nil, avatarUrl: nil, usesPrimaryAddons: false))?.boolValue ?? false
+                let made = (try? await ProfileRepository.shared.createProfile(name: "Profile \(number)", avatarColorHex: "#1E88E5", avatarId: nil, avatarUrl: nil, usesPrimaryAddons: false, isKids: false, editorActiveProfile: nil))?.boolValue ?? false
                 smokeLog("SMOKE seed profile %d ok=%d", number, made ? 1 : 0)
                 if !made { break }
             }

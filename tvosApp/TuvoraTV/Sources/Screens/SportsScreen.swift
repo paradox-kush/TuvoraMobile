@@ -666,6 +666,8 @@ private struct LeaguePageView: View {
     let onMatch: (RadarFixture) -> Void
     @Environment(\.nuvio) private var colors
     @FocusState private var followFocused: Bool
+    /// A second Select inside this window would un-follow what the first just followed.
+    @State private var followPending = false
 
     var body: some View {
         let page = TvSports.shared.leaguePage(state: radar, league: league, nowMs: now)
@@ -678,7 +680,12 @@ private struct LeaguePageView: View {
                         Text(ui: page.subtitle).font(NuvioType.bodyMedium).foregroundStyle(colors.textSecondary)
                     }
                     Spacer()
-                    Button { TvSports.shared.toggleFollow(league: league) } label: {
+                    Button {
+                        guard !followPending else { return }
+                        followPending = true
+                        TvSports.shared.toggleFollow(league: league)
+                        Task { try? await Task.sleep(nanoseconds: 800_000_000); followPending = false }
+                    } label: {
                         Text(page.followed ? "★ Following" : "Follow").font(NuvioType.labelLarge)
                             .foregroundStyle(page.followed ? (followFocused ? colors.textPrimary : colors.secondary) : colors.textPrimary)
                             .padding(.horizontal, dp(12)).padding(.vertical, dp(8))
@@ -687,6 +694,7 @@ private struct LeaguePageView: View {
                     .buttonStyle(PlainNoChromeButtonStyle())
                     .focused($followFocused)
                     .reportsFocus(followFocused)
+                    .accessibilityIdentifier("sports.follow")
                 }
                 .focusSection()
                 if !page.upcoming.isEmpty { section("Live & Upcoming", page.upcoming, first: true) }
@@ -798,18 +806,21 @@ struct MatchChannelsSheet: View {
     @State private var failed = false
     @State private var groups: [TvMatchGroup] = []
     @State private var opening = false
+    @State private var attempt = 0
 
     var body: some View {
         NuvioDialog(title: fixture.displayTitle + (live ? "   🔴 LIVE" : ""), subtitle: TvSports.shared.sheetSubtitle(fixture: fixture, whenText: fixture.startEpochMs == nil ? nil : SportsWhen.label(fixture, now: TvSports.shared.nowMs())), width: dp(620)) {
-            if !hasPlaylists {
+            switch MatchSheetPhase.resolve(hasPlaylists: hasPlaylists, matching: matching, failed: failed, hasGroups: !groups.isEmpty) {
+            case .noPlaylists:
                 message("Add an IPTV playlist to find and watch this match on your channels.")
-            } else if groups.isEmpty && matching {
+            case .finding:
                 message("Finding channels…")
-            } else if groups.isEmpty && failed {
+            case .failed:
                 message(PlaylistCopy.sportsLoadFailed)
-            } else if groups.isEmpty {
+                NuvioTextButton(title: "Retry") { load() }.accessibilityIdentifier("sports.match.retry")
+            case .none:
                 message("None of your channels list this match. Matching depends on your playlist's EPG and channel names.")
-            } else {
+            case .results:
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                     if let label = group.label {
                         Text(ui: label).font(NuvioType.labelMedium).foregroundStyle(colors.textSecondary)
@@ -842,19 +853,39 @@ struct MatchChannelsSheet: View {
         }
         .frame(maxHeight: dp(480))
         .onExitCommand { dismiss() }
-        .task {
-            hasPlaylists = TvSports.shared.hasPlaylists()
-            guard hasPlaylists else { matching = false; return }
+        .task { load() }
+        .onDisappear { attempt = -1 }
+    }
+
+    /// Runs the match. The sheet stops waiting after `MatchSheetPhase.deadlineSeconds` even if the matching
+    /// call never returns (it ignores cancellation), and offers Retry; a late result from a stale attempt is dropped.
+    private func load() {
+        hasPlaylists = TvSports.shared.hasPlaylists()
+        guard hasPlaylists else { matching = false; return }
+        attempt += 1
+        let id = attempt
+        matching = true
+        failed = false
+        Task {
             do {
                 let matches = try await TvSports.shared.matchChannels(fixture: fixture, onPartial: { partial in
+                    guard attempt == id else { return }
                     groups = TvSports.shared.groupMatches(fixture: fixture, matches: partial)
                 })
+                guard attempt == id else { return }
                 groups = TvSports.shared.groupMatches(fixture: fixture, matches: matches)
                 smokeLog("SMOKE sports match channels=%d", matches.count)
             } catch {
+                guard attempt == id else { return }
                 failed = true
             }
             matching = false
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: MatchSheetPhase.deadlineSeconds * 1_000_000_000)
+            guard attempt == id, matching else { return }
+            matching = false
+            failed = MatchSheetPhase.failsAtDeadline(hasGroups: !groups.isEmpty)
         }
     }
 

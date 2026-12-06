@@ -29,6 +29,11 @@ data class NuvioProfile(
     @SerialName("uses_primary_plugins") val usesPrimaryPlugins: Boolean = false,
     @SerialName("pin_enabled") val pinEnabled: Boolean = false,
     @SerialName("pin_locked_until") val pinLockedUntil: String? = null,
+    /**
+     * A marker only: the Tuvora Assistant is unavailable on a kids profile (D52). It does NOT filter
+     * what can be watched. Absent on rows from an older backend, so it defaults to false.
+     */
+    @SerialName("is_kids") val isKids: Boolean = false,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
 )
@@ -44,6 +49,42 @@ data class ProfilePushPayload(
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("profile_background_id") val profileBackgroundId: String? = null,
     @SerialName("profile_background_url") val profileBackgroundUrl: String? = null,
+    /**
+     * Deliberately no default: sync_push_profiles leaves the stored flag alone only when the key is
+     * absent, so every builder must say what it means — a forgotten field is a compile error, not a
+     * silently kept (or lost) kids marker.
+     */
+    @SerialName("is_kids") val isKids: Boolean,
+)
+
+/** An unchanged row for the whole-account sync_push_profiles list, carried as stored. */
+fun NuvioProfile.toPushPayload(): ProfilePushPayload = ProfilePushPayload(
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    isKids = isKids,
+)
+
+/** Local-only (signed-out) equivalent of what the server would return after a push. */
+fun ProfilePushPayload.toLocalProfile(userId: String): NuvioProfile = NuvioProfile(
+    id = "",
+    userId = userId,
+    profileIndex = profileIndex,
+    name = name,
+    avatarColorHex = avatarColorHex,
+    avatarId = avatarId,
+    avatarUrl = avatarUrl,
+    profileBackgroundId = profileBackgroundId,
+    profileBackgroundUrl = profileBackgroundUrl,
+    usesPrimaryAddons = usesPrimaryAddons,
+    usesPrimaryPlugins = usesPrimaryPlugins,
+    isKids = isKids,
 )
 
 @Serializable
