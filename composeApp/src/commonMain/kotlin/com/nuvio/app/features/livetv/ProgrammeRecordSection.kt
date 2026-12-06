@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,9 @@ import com.nuvio.app.features.recordings.api.RecordingsPort
 import com.nuvio.app.features.recordings.api.ScheduleConfirmation
 import com.nuvio.app.features.recordings.api.SeriesOffer
 import nuvio.composeapp.generated.resources.Res
+import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.compose_livetv_search_remind
+import nuvio.composeapp.generated.resources.compose_livetv_search_reminder_set
 import nuvio.composeapp.generated.resources.recordings_rule_saved
 import nuvio.composeapp.generated.resources.recordings_action_more_rules
 import nuvio.composeapp.generated.resources.recordings_action_series_new_only
@@ -96,6 +100,8 @@ internal fun ProgrammeRecordSection(
     port: RecordingsPort,
     controller: ProgrammeRecordingController,
     onViewRecordings: () -> Unit,
+    /** DR-42: the Remind me toggle drawn beside Record (null = the sheet shows none). */
+    remind: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.nuvio.colors
     val state by port.state.collectAsStateWithLifecycle()
@@ -136,6 +142,7 @@ internal fun ProgrammeRecordSection(
                                 onClick = { controller.record(p.channel, programme, description) },
                                 modifier = Modifier.weight(1f),
                             )
+                            remind?.invoke(Modifier.weight(1f))
                             if (ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state) == SeriesOffer.Record) {
                                 NuvioSheetActionButton(
                                     icon = Icons.Filled.Schedule,
@@ -181,6 +188,44 @@ internal fun ProgrammeRecordSection(
             }
         }
     }
+}
+
+/**
+ * DR-42: "Remind me" / "Reminder set" for a programme, the same toggle the guide search uses
+ * ([com.nuvio.app.features.notifications.ProgrammeReminders.toggle]). Draws nothing once the programme has started.
+ */
+@Composable
+internal fun ProgrammeRemindButton(
+    channel: LiveGuideChannel,
+    programme: XtreamProgram,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    if (ProgrammeSheetActions.actions(programme.startMs, nowMs, canRecord = false).isEmpty()) return
+    val colors = MaterialTheme.nuvio.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val reminders by com.nuvio.app.features.notifications.ProgrammeReminders.reminders.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { com.nuvio.app.features.notifications.ProgrammeReminders.ensureLoaded() }
+    val id = com.nuvio.app.features.notifications.ProgrammeReminderPolicy.idOf(channel.contentId, programme.startMs)
+    val isSet = reminders.any { it.id == id }
+    NuvioSheetActionButton(
+        icon = Icons.Filled.Notifications,
+        label = stringResource(if (isSet) Res.string.compose_livetv_search_reminder_set else Res.string.compose_livetv_search_remind),
+        background = if (isSet) colors.overlaySelected else Color.Transparent,
+        contentColor = colors.textPrimary,
+        border = colors.borderSubtle,
+        onClick = {
+            scope.launch {
+                com.nuvio.app.features.notifications.ProgrammeReminders.toggle(
+                    com.nuvio.app.features.notifications.ProgrammeReminder(
+                        channelContentId = channel.contentId, channelName = channel.name,
+                        title = programme.title, startMs = programme.startMs, endMs = programme.endMs,
+                    ),
+                )
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
