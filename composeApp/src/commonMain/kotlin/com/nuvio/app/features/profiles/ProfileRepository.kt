@@ -285,30 +285,22 @@ object ProfileRepository {
         avatarId: String? = null,
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
+        isKids: Boolean = false,
     ): Boolean {
         val existing = _state.value.profiles
         val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull()
             ?: return false
 
-        val allPayloads = existing.map { profile ->
-            ProfilePushPayload(
-                profileIndex = profile.profileIndex,
-                name = profile.name,
-                avatarColorHex = profile.avatarColorHex,
-                usesPrimaryAddons = profile.usesPrimaryAddons,
-                usesPrimaryPlugins = profile.usesPrimaryPlugins,
-                avatarId = profile.avatarId,
-                avatarUrl = profile.avatarUrl,
-                profileBackgroundId = profile.profileBackgroundId,
-                profileBackgroundUrl = profile.profileBackgroundUrl,
-            )
-        } + ProfilePushPayload(
-            profileIndex = nextIndex,
+        val allPayloads = ProfilePushPayloads.forCreate(
+            existing = existing,
+            active = _state.value.activeProfile,
+            nextIndex = nextIndex,
             name = name,
             avatarColorHex = avatarColorHex,
-            usesPrimaryAddons = usesPrimaryAddons,
             avatarId = avatarId,
             avatarUrl = avatarUrl,
+            usesPrimaryAddons = usesPrimaryAddons,
+            isKids = isKids,
         )
 
         return pushProfiles(allPayloads)
@@ -353,33 +345,21 @@ object ProfileRepository {
         profileBackgroundId: String? = null,
         profileBackgroundUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
+        isKids: Boolean = false,
     ): Boolean {
-        val allPayloads = _state.value.profiles.map { profile ->
-            if (profile.profileIndex == profileIndex) {
-                ProfilePushPayload(
-                    profileIndex = profileIndex,
-                    name = name,
-                    avatarColorHex = avatarColorHex,
-                    usesPrimaryAddons = usesPrimaryAddons,
-                    avatarId = avatarId,
-                    avatarUrl = avatarUrl,
-                    profileBackgroundId = profileBackgroundId,
-                    profileBackgroundUrl = profileBackgroundUrl,
-                )
-            } else {
-                ProfilePushPayload(
-                    profileIndex = profile.profileIndex,
-                    name = profile.name,
-                    avatarColorHex = profile.avatarColorHex,
-                    usesPrimaryAddons = profile.usesPrimaryAddons,
-                    usesPrimaryPlugins = profile.usesPrimaryPlugins,
-                    avatarId = profile.avatarId,
-                    avatarUrl = profile.avatarUrl,
-                    profileBackgroundId = profile.profileBackgroundId,
-                    profileBackgroundUrl = profile.profileBackgroundUrl,
-                )
-            }
-        }
+        val allPayloads = ProfilePushPayloads.forUpdate(
+            profiles = _state.value.profiles,
+            active = _state.value.activeProfile,
+            profileIndex = profileIndex,
+            name = name,
+            avatarColorHex = avatarColorHex,
+            avatarId = avatarId,
+            avatarUrl = avatarUrl,
+            profileBackgroundId = profileBackgroundId,
+            profileBackgroundUrl = profileBackgroundUrl,
+            usesPrimaryAddons = usesPrimaryAddons,
+            isKids = isKids,
+        )
 
         return pushProfiles(allPayloads)
     }
@@ -620,21 +600,7 @@ object ProfileRepository {
         // reinstate the very data loss isLocalOnly was added to stop, so fall back to a blank id -
         // it is only local bookkeeping, and pullProfiles overwrites it once an account signs in.
         val localUserId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty()
-        val profiles = payloads.map { p ->
-            NuvioProfile(
-                id = "",
-                userId = localUserId,
-                profileIndex = p.profileIndex,
-                name = p.name,
-                avatarColorHex = p.avatarColorHex,
-                avatarId = p.avatarId,
-                avatarUrl = p.avatarUrl,
-                profileBackgroundId = p.profileBackgroundId,
-                profileBackgroundUrl = p.profileBackgroundUrl,
-                usesPrimaryAddons = p.usesPrimaryAddons,
-                usesPrimaryPlugins = p.usesPrimaryPlugins,
-            )
-        }.sortedBy { it.profileIndex }
+        val profiles = ProfilePushPayloads.toLocalProfiles(payloads, localUserId)
         _state.value = _state.value.copy(
             profiles = profiles,
             isLoaded = true,

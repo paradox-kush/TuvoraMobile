@@ -202,6 +202,7 @@ struct ProfileEditorOverlay: View {
     @State private var name: String
     @State private var colorHex: String
     @State private var avatarId: String?
+    @State private var isKids: Bool
     @State private var saving = false
     @State private var failure: String?
     @State private var focusedAvatarName: String?
@@ -218,10 +219,15 @@ struct ProfileEditorOverlay: View {
         _name = State(initialValue: profile?.name ?? "")
         _colorHex = State(initialValue: profile?.avatarColorHex ?? TvProfileManagePolicy.shared.DEFAULT_COLOR_HEX)
         _avatarId = State(initialValue: profile?.avatarId)
+        _isKids = State(initialValue: profile?.isKids ?? false)
     }
 
     private var isNew: Bool { profile == nil }
     private var avatarChanged: Bool { avatarId != profile?.avatarId }
+    /// Shared KidsProfilePolicy (D52): from inside a kids profile nobody changes the marker.
+    private var canChangeKids: Bool {
+        KidsProfilePolicy.shared.canChangeKidsFlag(active: ProfileRepository.shared.state.value.activeProfile)
+    }
 
     /// NuvioTV previewAvatarImageUrl: the picked avatar, else (unchanged) the profile's own image.
     private var previewURL: String? {
@@ -291,6 +297,15 @@ struct ProfileEditorOverlay: View {
                     let clamped = policy.clampName(name: new)
                     if clamped != new { name = clamped }
                 }
+            // Kids profile marker: the phone's switch row, as this editor's own toggle button.
+            VStack(spacing: dp(6)) {
+                OverlayButton(title: isKids ? "Kids profile: On" : "Kids profile: Off", primary: isKids,
+                              enabled: canChangeKids && !saving) { isKids.toggle() }
+                Text(canChangeKids ? "No assistant on this profile. It doesn't filter what can be watched."
+                                   : "Switch to an adult profile to change this.")
+                    .font(NuvioType.inter(12, .medium)).foregroundStyle(colors.textTertiary)
+                    .multilineTextAlignment(.center)
+            }
         }
         .padding(.top, dp(12))
         .focusSection()
@@ -361,10 +376,10 @@ struct ProfileEditorOverlay: View {
                     avatarUrl: avatarChanged ? nil : profile.avatarUrl,
                     // Carry what this editor doesn't show, so saving never clears it.
                     profileBackgroundId: profile.profileBackgroundId, profileBackgroundUrl: profile.profileBackgroundUrl,
-                    usesPrimaryAddons: profile.usesPrimaryAddons))?.boolValue ?? false
+                    usesPrimaryAddons: profile.usesPrimaryAddons, isKids: isKids))?.boolValue ?? false
             } else {
                 saved = (try? await ProfileRepository.shared.createProfile(
-                    name: name, avatarColorHex: colorHex, avatarId: avatarId, avatarUrl: nil, usesPrimaryAddons: false))?.boolValue ?? false
+                    name: name, avatarColorHex: colorHex, avatarId: avatarId, avatarUrl: nil, usesPrimaryAddons: false, isKids: isKids))?.boolValue ?? false
             }
             saving = false
             smokeLog("SMOKE profile save new=%d ok=%d", isNew, saved)

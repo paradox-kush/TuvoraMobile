@@ -1775,6 +1775,9 @@
     <string name="profile_unnamed">Unnamed profile</string>
     <string name="profile_use_primary_addons">Use Primary Addons</string>
     <string name="profile_use_primary_addons_description">Share the main profile's addon setup instead of managing a separate list.</string>
+    <string name="profile_kids">Kids profile</string>
+    <string name="profile_kids_description">No assistant on this profile. It doesn&apos;t filter what can be watched.</string>
+    <string name="profile_kids_locked">Switch to an adult profile to change this.</string>
     <string name="profile_who_is_watching">Who&apos;s watching?</string>
     <string name="profile_already_active">You&apos;re already on &quot;%1$s&quot;</string>
     <string name="provider_downloaded">Downloaded</string>
