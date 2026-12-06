@@ -1034,6 +1034,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             filename = activeSourceFilename,
         ),
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
+        onIptvFirstChange = PlayerStreamsRepository::setIptvFirst,
         onSourceStreamSelected = { stream -> switchToSource(stream) },
         onReloadSources = {
             val vid = activeVideoId

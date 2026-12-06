@@ -54,6 +54,7 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.shimmer
+import com.nuvio.app.features.streams.IptvFirstSwitchRow
 import com.nuvio.app.features.streams.ProviderFilterRow
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.rememberRefreshRotation
@@ -204,15 +205,16 @@ internal fun PlayerProviderFilterRow(
     streamsUiState: StreamsUiState,
     onFilterSelected: (String?) -> Unit,
     onRefresh: (() -> Unit)? = null,
+    onIptvFirstChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    Column(modifier = modifier) {
     ProviderFilterRow(
         groups = streamsUiState.groups,
         selectedFilter = streamsUiState.selectedFilter,
         onFilterSelected = onFilterSelected,
         onRefresh = onRefresh,
         isRefreshing = streamsUiState.isAnyLoading || streamsUiState.groups.any { it.isLoading },
-        modifier = modifier,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         spacing = 16.dp,
         refreshChip = { isLoading, onClick ->
@@ -233,6 +235,8 @@ internal fun PlayerProviderFilterRow(
             hasError = group?.error != null,
             onClick = onClick,
         )
+    }
+    IptvFirstSwitchRow(uiState = streamsUiState, onCheckedChange = onIptvFirstChange)
     }
 }
 
