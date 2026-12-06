@@ -13,7 +13,7 @@ internal data class SportsNavState(
 
 /**
  * Navigation decisions of the phone Sports tab (UX ledger 5): re-selecting the tab always lands on the Sports root,
- * and Back never reaches the Exit-app dialog while a sub-page is open.
+ * and Back goes one level and never reaches the Exit-app dialog while a sub-page is open.
  */
 internal object SportsNavPolicy {
     val root = SportsNavState()
@@ -23,13 +23,14 @@ internal object SportsNavPolicy {
 
     /**
      * Back inside the tab. Null = already at the root, so Back is not ours (the shell decides).
-     * A league or fixtures page goes straight to the root (not to whichever list opened it); the browse
-     * drill-down steps back one level at a time.
+     * One level at a time (DR-38): a fixtures or league page closes and reveals whatever opened it (the
+     * browse list, the category, or the overview); the browse drill-down then steps back the same way.
      */
     fun onBack(state: SportsNavState): SportsNavState? = when {
         state.atRoot -> null
         state.gameOpen -> state.copy(gameOpen = false)
-        state.leaguePageOpen || state.fixturesPageOpen -> root
+        state.fixturesPageOpen -> state.copy(fixturesPageOpen = false)
+        state.leaguePageOpen -> state.copy(leaguePageOpen = false)
         state.browseCategoryOpen -> state.copy(browseCategoryOpen = false)
         else -> root
     }
