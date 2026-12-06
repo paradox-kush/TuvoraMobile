@@ -606,6 +606,8 @@ fun LiveTvScreen(
         }.valueOrNull()
         if (resolved == null) resolveError = true else {
             stalkerFallback.onOpened(resolved.profileFallback)
+            // B275: the failure report names this source's Stalker identity / link / host categories (empty clears).
+            com.nuvio.app.core.telemetry.api.PlaybackFailureContext.setLive(resolved.failureFacts)
             source = resolved
             sourceContentId = currentContentId
             connectionEndedAtMs = null

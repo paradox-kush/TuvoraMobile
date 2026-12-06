@@ -134,4 +134,38 @@ class PlaybackFailureTrailTest {
         assertEquals(1, f["attempt_n"])
         assertTrue(f.values.none { "portal" in it.toString() || "token" in it.toString() })
     }
+
+    @Test
+    fun `a live stalker failure carries its identity link and host categories`() {
+        val out = ArrayList<DiagEntry>()
+        val facts = mapOf("stalker_identity" to "mag_fallback", "stalker_link" to "remint", "stream_host" to "other")
+        val r = PlaybackFailureTrailRecorder(
+            PlaybackFailureTrail.Surface.LIVE, nowMs = { 1L }, sink = { out += it }, liveFacts = { facts },
+        )
+        r.onError("HTTP error 404", engine = "libmpv")
+        val f = out.single().fields
+        assertEquals("mag_fallback", f["stalker_identity"])
+        assertEquals("remint", f["stalker_link"])
+        assertEquals("other", f["stream_host"])
+        assertEquals("404", f["http_class"])
+    }
+
+    @Test
+    fun `stalker categories never ride on a vod or catch-up failure`() {
+        val facts = mapOf("stalker_identity" to "neutral", "stalker_link" to "static", "stream_host" to "portal")
+        for (surface in listOf(PlaybackFailureTrail.Surface.VOD, PlaybackFailureTrail.Surface.CATCHUP)) {
+            val out = ArrayList<DiagEntry>()
+            PlaybackFailureTrailRecorder(surface, nowMs = { 1L }, sink = { out += it }, liveFacts = { facts })
+                .onError("HTTP error 404", engine = "libmpv")
+            assertTrue(out.single().fields.keys.none { it.startsWith("stalker_") || it == "stream_host" }, "$surface")
+        }
+    }
+
+    @Test
+    fun `a live failure with no stalker source adds no stalker fields`() {
+        val out = ArrayList<DiagEntry>()
+        PlaybackFailureTrailRecorder(PlaybackFailureTrail.Surface.LIVE, nowMs = { 1L }, sink = { out += it }, liveFacts = { emptyMap() })
+            .onError("HTTP error 404", engine = "libmpv")
+        assertTrue(out.single().fields.keys.none { it.startsWith("stalker_") || it == "stream_host" })
+    }
 }

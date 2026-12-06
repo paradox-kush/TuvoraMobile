@@ -27,6 +27,8 @@ internal object DiagTrailPolicy {
         "avail_mb", "threads", "fds",
         // Playback failure context (closed classes, see PlaybackFailureProps).
         "ext_class", "content_type_class", "source_type", "res_class", "http_class", "attempt_n",
+        // B275: Stalker live source categories (closed, see PlaybackFailureProps).
+        "stalker_identity", "stalker_link", "stream_host",
     )
 
     private val codeValue = Regex("""^[a-z0-9][a-z0-9_.:\-]{0,47}$""")
