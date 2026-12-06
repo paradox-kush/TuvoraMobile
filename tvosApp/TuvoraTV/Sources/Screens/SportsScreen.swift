@@ -52,7 +52,9 @@ struct SportsScreen: View {
                     hub(radar, TvSports.shared.hub(state: radar, nowMs: now))
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Never an endless spinner: past LoadDeadline it becomes a message with Retry (the viewer's press re-asks).
+                DeadlineLoading(retry: { TvSports.shared.ensureLoaded() }) { ProgressView() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task {
@@ -176,6 +178,14 @@ struct SportsScreen: View {
         else { game = MatchSheetTarget(fixture: fixture) }
     }
 
+    private func feedPhase(_ radar: RadarUiState, _ hub: TvSportsHub) -> SportsFeedPhase {
+        SportsFeedPhase.resolve(
+            hasTargets: !radar.follows.isEmpty || !radar.teamFollows.isEmpty || !hub.featured.isEmpty,
+            hasContent: !radar.fixturesByLeague.isEmpty || !radar.fixturesByTeam.isEmpty,
+            loading: radar.loadingFixtures,
+            failed: radar.fixturesFailed)
+    }
+
     private func hub(_ radar: RadarUiState, _ hub: TvSportsHub) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: dp(24)) {
@@ -199,6 +209,13 @@ struct SportsScreen: View {
                 .focusSection()
                 .padding(.horizontal, SportsMetrics.gutter)
                 .padding(.bottom, dp(12) - dp(24))
+
+                if feedPhase(radar, hub) == .failed {
+                    NuvioStateMessage(title: "Couldn't load Sports",
+                                      message: "Check your connection, then try again.",
+                                      retry: { TvSports.shared.retryFixtures() })
+                        .frame(height: dp(260))
+                }
 
                 if !hub.featured.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
