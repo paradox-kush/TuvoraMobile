@@ -5,6 +5,8 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamProxyHeaders
+import com.nuvio.app.core.memory.AppMemory
+import com.nuvio.app.core.memory.BoundedLruCache
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
@@ -29,8 +31,21 @@ object XtreamItemRegistry {
      * StateFlow bought nothing. Same idiom as [XtreamHubRepository]'s category cache, and the TV
      * twin's ConcurrentHashMap.
      */
+    //
+    // B319 follow-up: bounded LRU. This was an uncapped process-lifetime map that grew per browsed or
+    // searched item. An evicted id is NOT lost: [get] misses and the cold-start path [getOrLoad] rebuilds it
+    // from the local stores. The cap (10k) fits a whole 10k-item category plus its neighbours; reads
+    // refresh recency, so whatever the user is looking at is the last thing evicted. The trim hook
+    // (memory pressure / backgrounding) drops it, and that is safe for the same reason.
     private val itemsLock = SynchronizedObject()
-    private val items = mutableMapOf<String, XtreamResolvedItem>()
+    private val items = BoundedLruCache<String, XtreamResolvedItem>(MAX_ITEMS)
+
+    internal const val MAX_ITEMS = 10_000
+    private const val APPROX_ITEM_BYTES = 512L
+
+    init {
+        AppMemory.registry.register("xtream_item_registry", MAX_ITEMS * APPROX_ITEM_BYTES, priority = 1) { items.clear() }
+    }
 
     fun isXtreamId(id: String?): Boolean = id != null && id.startsWith("$PREFIX:")
 
@@ -65,14 +80,14 @@ object XtreamItemRegistry {
 
     fun register(item: XtreamResolvedItem) {
         IptvPanelHosts.note(item.streamUrl)
-        synchronized(itemsLock) { items[item.contentId] = item }
+        synchronized(itemsLock) { items.put(item.contentId, item) }
     }
 
     /** Registers a whole category in one lock acquisition — the browse path's hot loop. */
     fun registerAll(batch: List<XtreamResolvedItem>) {
         if (batch.isEmpty()) return
         for (item in batch) IptvPanelHosts.note(item.streamUrl)
-        synchronized(itemsLock) { for (item in batch) items[item.contentId] = item }
+        synchronized(itemsLock) { for (item in batch) items.put(item.contentId, item) }
     }
 
     // Pure builders, so a caller filling a whole category can map first and [registerAll] once
@@ -266,6 +281,12 @@ object XtreamItemRegistry {
                 ?.let { M3uStreamHeaders.merge(emptyMap(), playlistUa, it) },
         )
     }
+
+    /** Test seam (B319): how many items are currently held. */
+    internal fun sizeForTest(): Int = synchronized(itemsLock) { items.size }
+
+    /** Test seam (B319): whether [contentId] is held, without the account-availability filter of [get]. */
+    internal fun holdsForTest(contentId: String): Boolean = synchronized(itemsLock) { items.containsKey(contentId) }
 
     /** Clears everything — call on profile switch so accounts don't leak across profiles. */
     fun resetForProfile() {
