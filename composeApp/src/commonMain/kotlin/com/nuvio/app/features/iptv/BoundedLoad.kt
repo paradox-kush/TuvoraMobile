@@ -207,9 +207,7 @@ object BoundedLoad {
         } finally {
             // Caller gone (switched playlist, left the screen): nothing will read the work, so stop it.
             // Deadline passed: stop it too, unless it is an import the caller will pick up when it lands.
-            // B319: a throwing cancellation handler surfaces here as CompletionHandlerException; the load already
-            // ended, so it must never turn the Failed(timeout) outcome into a crash.
-            if (!pending.isCompleted && (cancelOnTimeout || !timedOut)) runCatching { pending.cancel() }
+            if (!pending.isCompleted && (cancelOnTimeout || !timedOut)) pending.cancel()
         }
         reportOutcome(surface, outcome, clock() - startedAt, report)
         return outcome

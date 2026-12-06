@@ -592,7 +592,7 @@ internal class UsenetSidecar(
         if (delete) request.delete() else request.post(payload.toString().toRequestBody("application/json".toMediaType()))
         val call = http.newCall(request.build())
         return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { com.nuvio.app.core.network.SafeCallCancel.cancel(call) }
+            continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isActive) continuation.resumeWithException(

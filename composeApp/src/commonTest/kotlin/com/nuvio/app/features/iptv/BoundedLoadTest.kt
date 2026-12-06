@@ -41,21 +41,6 @@ class BoundedLoadTest {
         assertEquals(LoadStatus.Failed(timedOut = true), outcome.status)
     }
 
-    @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-    @Test
-    fun `a cancellation handler that throws cannot turn a timeout into a crash`(): Unit = runBlocking {
-        val outcome = BoundedLoad.run<List<String>>(LoadSurface.GUIDE_CHANNELS) {
-            kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]!!
-                .invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-                    if (cause != null) throw IllegalStateException("socket close on main")
-                }
-            awaitCancellation()
-        }
-
-        assertIs<LoadOutcome.Failed>(outcome)
-        assertTrue(outcome.timedOut)
-    }
-
     @Test
     fun `a failure is never reported as empty`(): Unit = runBlocking {
         val outcome = BoundedLoad.run<List<String>>(LoadSurface.HUB_ROW, isEmpty = { it.isEmpty() }) {

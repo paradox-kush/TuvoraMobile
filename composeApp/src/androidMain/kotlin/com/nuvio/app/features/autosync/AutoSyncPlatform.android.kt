@@ -55,7 +55,7 @@ internal actual suspend fun <T> autoSyncHttpGet(
     // OkHttp's async API lets coroutine cancellation interrupt DNS/connect/headers immediately
     // instead of waiting for a blocking execute() to return.
     val response = suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { com.nuvio.app.core.network.SafeCallCancel.cancel(call) }
+        continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(
             object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -77,7 +77,7 @@ internal actual suspend fun <T> autoSyncHttpGet(
 
     // Cancelling the caller while the body is read cancels the call, which aborts the read.
     val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
-        if (cause != null) com.nuvio.app.core.network.SafeCallCancel.cancel(call)
+        if (cause != null) call.cancel()
     }
     return try {
         response.use { current ->
