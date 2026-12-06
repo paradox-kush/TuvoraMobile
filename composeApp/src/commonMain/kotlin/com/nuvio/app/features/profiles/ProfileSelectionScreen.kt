@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioStatusModal
@@ -330,8 +331,11 @@ fun ProfileSelectionScreen(
                     onClick = { editGate.chooseGuardian(guardian) },
                 )
             }
-            TextButton(onClick = editGate::cancel) {
-                Text(stringResource(Res.string.action_cancel))
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_cancel),
+                    onClick = editGate::cancel,
+                )
             }
         }
         is ProfileEditGateState.EnteringPin -> PinEntryDialog(
