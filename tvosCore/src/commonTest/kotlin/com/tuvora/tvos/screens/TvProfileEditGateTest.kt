@@ -20,22 +20,60 @@ class TvProfileEditGateTest {
     private val adultNoPin = NuvioProfile(profileIndex = 1, name = "Parent")
 
     private fun TestScope.host(signedIn: Boolean, check: suspend (Int, String) -> PinCheckOutcome = { _, _ -> PinCheckOutcome.Error }) =
-        TvProfileEditGateHost(scope = backgroundScope, check = check, isSignedIn = { signedIn })
+        TvProfileEditGateHost(scope = backgroundScope, check = check, canCheckPins = { signedIn })
 
     @Test
-    fun `signed out opens management without a gate`() = runTest {
+    fun `signed out with a cached guardian asks to sign in and stays closed`() = runTest {
+        var opened = false
+        var checked = false
+        val host = host(signedIn = false) { _, _ -> checked = true; PinCheckOutcome.Answered(PinVerifyResult(unlocked = true)) }
+        host.request(listOf(guardian, kid), sessionProfile = null) { opened = true }
+        assertFalse(opened, "a cached guardian PIN keeps management shut while signed out")
+        assertFalse(checked, "no network call")
+        assertEquals(TvEditGatePrompt(signInRequired = true), host.prompt(host.state.value), "Sign in to manage profiles - OK only")
+        host.cancel()
+        assertNull(host.prompt(host.state.value), "OK closes it")
+    }
+
+    @Test
+    fun `signed out with no guardian opens management`() = runTest {
         var opened = false
         val host = host(signedIn = false) { _, _ -> error("must not check") }
-        host.request(listOf(guardian, kid)) { opened = true }
-        assertTrue(opened, "no PIN can be checked while signed out")
-        assertNull(host.prompt(host.state.value), "nothing prompted")
+        host.request(listOf(adultNoPin, kid), sessionProfile = null) { opened = true }
+        assertTrue(opened, "no guardian means no gate")
+    }
+
+    @Test
+    fun `kid session without a guardian keeps the kids lock in the editor`() = runTest {
+        var opened = false
+        val host = host(signedIn = true)
+        host.request(listOf(adultNoPin, kid), sessionProfile = kid) { opened = true }
+        assertTrue(opened, "no guardian to ask")
+        assertEquals(kid, host.editorActiveProfile(kid), "the kid session locks the flag")
+    }
+
+    @Test
+    fun `kid session unlocked by a guardian lifts the kids lock`() = runTest {
+        val host = host(signedIn = true) { _, _ -> PinCheckOutcome.Answered(PinVerifyResult(unlocked = true)) }
+        host.request(listOf(guardian, kid), sessionProfile = kid) {}
+        host.submitPin("1234")
+        assertNull(host.editorActiveProfile(kid), "an adult is present")
+    }
+
+    @Test
+    fun `adult guardian session is not asked for a pin`() = runTest {
+        var opened = false
+        val host = host(signedIn = true) { _, _ -> error("must not check") }
+        host.request(listOf(guardian, kid), sessionProfile = guardian) { opened = true }
+        assertTrue(opened, "already inside their own PIN profile")
+        assertEquals(guardian, host.editorActiveProfile(guardian), "adult context")
     }
 
     @Test
     fun `signed in with one guardian prompts for its pin`() = runTest {
         var opened = false
         val host = host(signedIn = true)
-        host.request(listOf(guardian, kid)) { opened = true }
+        host.request(listOf(guardian, kid), sessionProfile = null) { opened = true }
         assertFalse(opened, "management waits for the PIN")
         assertEquals(TvEditGatePrompt(pinFor = guardian), host.prompt(host.state.value), "PIN overlay for the guardian")
     }
@@ -43,7 +81,7 @@ class TvProfileEditGateTest {
     @Test
     fun `several guardians prompt a chooser`() = runTest {
         val host = host(signedIn = true)
-        host.request(listOf(guardian, kid, other)) {}
+        host.request(listOf(guardian, kid, other), sessionProfile = null) {}
         assertEquals(TvEditGatePrompt(guardians = listOf(guardian, other)), host.prompt(host.state.value), "choose the adult")
     }
 
@@ -51,7 +89,7 @@ class TvProfileEditGateTest {
     fun `a check error shows the failed prompt and stays locked`() = runTest {
         var opened = false
         val host = host(signedIn = true) { _, _ -> PinCheckOutcome.Error }
-        host.request(listOf(guardian)) { opened = true }
+        host.request(listOf(guardian), sessionProfile = null) { opened = true }
         host.submitPin("1234")
         assertEquals(TvEditGatePrompt(pinFor = guardian, failed = true), host.prompt(host.state.value), "Couldn't check the PIN")
         assertFalse(opened, "never unlocks on an error")
@@ -61,7 +99,7 @@ class TvProfileEditGateTest {
     fun `a correct pin runs the action and clears the prompt`() = runTest {
         var opened = false
         val host = host(signedIn = true) { _, _ -> PinCheckOutcome.Answered(PinVerifyResult(unlocked = true)) }
-        host.request(listOf(guardian)) { opened = true }
+        host.request(listOf(guardian), sessionProfile = null) { opened = true }
         host.submitPin("1234")
         assertTrue(opened, "pending action ran")
         assertEquals(ProfileEditGateState.Unlocked, host.state.value, "unlocked")

@@ -124,13 +124,21 @@ struct ProfilePickerView: View {
     /// Every way into profile management (an option from the context menu / options dialog, the Add
     /// Profile card) runs through the shared gate first.
     private func manageGated(_ action: @escaping () -> Void) {
-        gate.request(profiles: profiles, action: action)
+        gate.request(profiles: profiles, sessionProfile: managementSession, action: action)
+    }
+
+    /// Whose session management is opened from: the active profile when the viewer opened the picker
+    /// from inside the app (Settings → Manage Profiles / Switch profile), nil at the launch picker.
+    private var managementSession: NuvioProfile? {
+        TvAppLifecycle.shared.canCloseProfilePicker ? ProfileRepository.shared.state.value.activeProfile : nil
     }
 
     @ViewBuilder
     private var gateLayer: some View {
         if let prompt = gatePrompt {
-            if prompt.failed {
+            if prompt.signInRequired {
+                ProfileGateSignInDialog(onOK: { gate.cancel() })
+            } else if prompt.failed {
                 ProfileGateFailedDialog(retrying: prompt.retrying, onRetry: { gate.retry() }, onCancel: { gate.cancel() })
             } else if prompt.pinFor == nil, !prompt.guardians.isEmpty {
                 ProfileGuardianChooserDialog(guardians: prompt.guardians,
@@ -256,8 +264,10 @@ struct ProfilePickerView: View {
                 ProfileOptionsDialog(profile: profile, profileCount: profiles.count, onChoose: { choose($0, for: profile) }, onDismiss: closeOverlay)
             }
         case .editor(let index):
-            // Opened only from this picker, outside any profile session: editorActiveProfile is nil.
-            ProfileEditorOverlay(profile: index.flatMap(profile), editorActiveProfile: nil, avatars: avatars,
+            // A guardian's PIN lifts the kids lock (nil); otherwise the session the picker was opened from.
+            ProfileEditorOverlay(profile: index.flatMap(profile),
+                                 editorActiveProfile: gate.editorActiveProfile(sessionProfile: managementSession),
+                                 avatars: avatars,
                                  onDismiss: closeOverlay,
                                  onSaved: { closeOverlay() })
         case .deleteConfirm(let index):
@@ -699,7 +709,8 @@ struct ProfilePinOverlay: View {
             smokeLog("SMOKE manage unlocked guardian=%d", profile.profileIndex)
             return
         }
-        guard gate.prompt(state: gate.state.value)?.failed == false else { return }
+        // Still on this PIN prompt (not Failed, SignInRequired, cancelled): show the server's answer.
+        guard let prompt = gate.prompt(state: gate.state.value), prompt.pinFor != nil, !prompt.failed else { return }
         let outcome = TvProfilePinPolicy.shared.outcome(result: result)
         switch outcome.kind {
         case .locked: error = "Profile is locked. Try again in \(outcome.retryAfterSeconds)s."

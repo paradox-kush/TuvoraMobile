@@ -1,7 +1,5 @@
 package com.tuvora.tvos.screens
 
-import com.nuvio.app.core.auth.AuthRepository
-import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.PinCheckOutcome
 import com.nuvio.app.features.profiles.PinVerifyResult
@@ -16,14 +14,16 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * What the Apple TV picker draws for the management PIN gate, flattened from [ProfileEditGateState]
- * so SwiftUI needs no sealed-type switch: choose a guardian, enter one's PIN, or "Couldn't check the
- * PIN." with Retry / Cancel. Null when nothing is prompted (locked and idle, or unlocked).
+ * so SwiftUI needs no sealed-type switch: choose a guardian, enter one's PIN, "Couldn't check the
+ * PIN." with Retry / Cancel, or "Sign in to manage profiles." with OK only. Null when nothing is
+ * prompted (locked and idle, or unlocked).
  */
 data class TvEditGatePrompt(
     val guardians: List<NuvioProfile> = emptyList(),
     val pinFor: NuvioProfile? = null,
     val failed: Boolean = false,
     val retrying: Boolean = false,
+    val signInRequired: Boolean = false,
 )
 
 /**
@@ -34,28 +34,31 @@ data class TvEditGatePrompt(
 class TvProfileEditGateHost(
     scope: CoroutineScope,
     check: suspend (Int, String) -> PinCheckOutcome,
-    private val isSignedIn: () -> Boolean,
+    canCheckPins: () -> Boolean = { true },
+    onVerified: (Int, String) -> Unit = { _, _ -> },
 ) {
-    val gate = ProfileEditGate(scope = scope, check = check)
+    val gate = ProfileEditGate(scope = scope, check = check, canCheckPins = canCheckPins, onVerified = onVerified)
     val state: StateFlow<ProfileEditGateState> get() = gate.state
 
     /**
-     * Runs [action] once management may open. The picker is outside any profile session, so the
-     * session profile is null. Signed out there is no gate: the PIN can't be checked, and kept
-     * profiles may carry a stale pinEnabled that would otherwise lock management shut for good.
+     * Runs [action] once management may open. [sessionProfile] is the active profile when the picker
+     * was opened from inside the app (Settings → Manage Profiles / Switch profile), null at the launch
+     * picker. Signed out the gate still applies when a cached guardian PIN exists: it answers
+     * SignInRequired without a check (no network call) and management stays shut.
      */
-    fun request(profiles: List<NuvioProfile>, action: () -> Unit) {
-        if (!isSignedIn()) {
-            action()
-            return
-        }
-        gate.request(profiles, sessionProfile = null, action = action)
+    fun request(profiles: List<NuvioProfile>, sessionProfile: NuvioProfile?, action: () -> Unit) {
+        gate.request(profiles, sessionProfile = sessionProfile, action = action)
     }
+
+    /** The editor's context: null once a guardian unlocked, else the session (shared policy). */
+    fun editorActiveProfile(sessionProfile: NuvioProfile?): NuvioProfile? =
+        ProfileEditGatePolicy.editorActiveProfile(sessionProfile, gateUnlocked = gate.isUnlocked)
 
     fun prompt(state: ProfileEditGateState): TvEditGatePrompt? = when (state) {
         is ProfileEditGateState.ChoosingGuardian -> TvEditGatePrompt(guardians = state.guardians)
         is ProfileEditGateState.EnteringPin -> TvEditGatePrompt(pinFor = state.guardian)
         is ProfileEditGateState.Failed -> TvEditGatePrompt(pinFor = state.guardian, failed = true, retrying = state.isRetrying)
+        ProfileEditGateState.SignInRequired -> TvEditGatePrompt(signInRequired = true)
         ProfileEditGateState.Locked, ProfileEditGateState.Unlocked -> null
     }
 
@@ -70,6 +73,9 @@ class TvProfileEditGateHost(
         const val FAILED_MESSAGE = "Profile editing stays locked until the PIN can be checked."
         const val CHOOSE_TITLE = "Unlock profile management"
         const val CHOOSE_MESSAGE = "Choose an adult profile and enter its PIN."
+        const val SIGN_IN_TITLE = "Manage Profiles"
+        const val SIGN_IN_MESSAGE = "Sign in to manage profiles."
+        const val OK = "OK"
         const val RETRY = "Retry"
         const val CANCEL = "Cancel"
 
@@ -91,6 +97,7 @@ object TvProfileEditGate {
     val host: TvProfileEditGateHost = TvProfileEditGateHost(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
         check = { index, pin -> ProfileRepository.checkPinForProfileManagement(index, pin) },
-        isSignedIn = { AuthRepository.state.value is AuthState.Authenticated },
+        canCheckPins = { ProfileRepository.canCheckPinsOnServer() },
+        onVerified = { index, pin -> ProfileRepository.rememberVerifiedPin(index, pin) },
     )
 }

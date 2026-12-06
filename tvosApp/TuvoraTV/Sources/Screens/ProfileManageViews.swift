@@ -112,6 +112,23 @@ struct ProfileGuardianChooserDialog: View {
     }
 }
 
+/// Signed out while a guardian PIN exists: the PIN can't be checked, so management stays locked. OK only —
+/// Retry cannot help until the viewer signs in. Menu / Back closes it too.
+struct ProfileGateSignInDialog: View {
+    let onOK: () -> Void
+
+    var body: some View {
+        OverlayScrim(opacity: 0.6, onDismiss: onOK) {
+            NuvioDialog(title: TvProfileEditGateHost.companion.SIGN_IN_TITLE,
+                        subtitle: TvProfileEditGateHost.companion.SIGN_IN_MESSAGE, width: dp(420)) {
+                SettingsDialogButton(title: TvProfileEditGateHost.companion.OK, primary: true, fullWidth: true,
+                                     initialFocus: true, action: onOK)
+            }
+            .focusSection()
+        }
+    }
+}
+
 /// The gate's check errored or passed its 15 s deadline: management stays locked. Retry re-runs the same
 /// check; Cancel (or Menu / Back) closes it. Never unlocks on its own.
 struct ProfileGateFailedDialog: View {

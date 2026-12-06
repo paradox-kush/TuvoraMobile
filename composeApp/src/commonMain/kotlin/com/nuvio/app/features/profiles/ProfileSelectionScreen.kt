@@ -60,8 +60,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
-import com.nuvio.app.core.auth.AuthRepository
-import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -79,6 +77,8 @@ import org.jetbrains.compose.resources.stringResource
 fun ProfileSelectionScreen(
     /** Guards every way into profile management (edit mode, add). Locked again on leaving it. */
     editGate: ProfileEditGate,
+    /** The profile whose session is still open (picker opened from inside the app), else null. */
+    sessionProfile: NuvioProfile?,
     onProfileSelected: (NuvioProfile) -> Unit,
     onEditProfile: (NuvioProfile) -> Unit,
     onAddProfile: () -> Unit,
@@ -93,16 +93,10 @@ fun ProfileSelectionScreen(
     val editGateState by editGate.state.collectAsStateWithLifecycle()
     // Coming back from the editor with management still unlocked resumes manage mode.
     var isEditMode by remember { mutableStateOf(editGate.state.value == ProfileEditGateState.Unlocked) }
-    val authState by AuthRepository.state.collectAsStateWithLifecycle()
-    // At the picker nobody is inside a profile, so the session profile is null (see ProfileEditGatePolicy).
-    // Signed out there is no gate: verify_profile_pin can't run, and kept profiles may still carry a
-    // stale pinEnabled that would otherwise lock management shut for good.
+    // Signed out the gate still applies when a cached guardian PIN exists; it ends in "Sign in to
+    // manage profiles." rather than opening (see ProfileEditGatePolicy).
     fun openManagement(action: () -> Unit) {
-        if (authState !is AuthState.Authenticated) {
-            action()
-        } else {
-            editGate.request(profileState.profiles, sessionProfile = null, action = action)
-        }
+        editGate.request(profileState.profiles, sessionProfile = sessionProfile, action = action)
     }
 
     val titleAlpha = remember { Animatable(0f) }
@@ -353,6 +347,13 @@ fun ProfileSelectionScreen(
             confirmText = stringResource(Res.string.action_retry),
             dismissText = stringResource(Res.string.action_cancel),
             onConfirm = editGate::retry,
+            onDismiss = editGate::cancel,
+        )
+        ProfileEditGateState.SignInRequired -> NuvioStatusModal(
+            title = stringResource(Res.string.profile_manage_profiles),
+            message = stringResource(Res.string.profile_manage_requires_sign_in),
+            isVisible = true,
+            onConfirm = editGate::cancel,
             onDismiss = editGate::cancel,
         )
         else -> Unit

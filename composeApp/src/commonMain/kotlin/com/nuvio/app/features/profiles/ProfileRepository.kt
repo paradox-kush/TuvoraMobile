@@ -514,11 +514,13 @@ object ProfileRepository {
     /**
      * Guardian-PIN check for the profile-management gate ([ProfileEditGate]). Unlike [verifyPin] it
      * never falls back to the offline cache and never turns an error into an answer: any failure is
-     * [PinCheckOutcome.Error], which keeps management shut. Wrong PIN and server lockout come back as
-     * the RPC's own `{unlocked, retry_after_seconds}`.
+     * [PinCheckOutcome.Error], and signed out is [PinCheckOutcome.RequiresSignIn] with no network
+     * call — both keep management shut. Wrong PIN and server lockout come back as the RPC's own
+     * `{unlocked, retry_after_seconds}`. It does not cache the PIN: the gate does that via
+     * [rememberVerifiedPin] only for a check whose prompt is still current.
      */
     suspend fun checkPinForProfileManagement(profileIndex: Int, pin: String): PinCheckOutcome {
-        if (AuthRepository.state.value !is AuthState.Authenticated) return PinCheckOutcome.Error
+        if (!canCheckPinsOnServer()) return PinCheckOutcome.RequiresSignIn
         return try {
             val params = buildJsonObject {
                 put("p_profile_id", profileIndex)
@@ -526,7 +528,6 @@ object ProfileRepository {
             }
             val result = SupabaseProvider.client.postgrest.rpc("verify_profile_pin", params)
                 .decodeAs<PinVerifyResult>()
-            if (result.unlocked) rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
             PinCheckOutcome.Answered(result)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -673,7 +674,10 @@ object ProfileRepository {
         syncPinCache(profiles)
     }
 
-    private fun rememberVerifiedPin(profileIndex: Int, pin: String) {
+    /** Whether a guardian PIN can be checked with the server (a signed-in session exists). */
+    fun canCheckPinsOnServer(): Boolean = AuthRepository.state.value is AuthState.Authenticated
+
+    fun rememberVerifiedPin(profileIndex: Int, pin: String) {
         val profile = _state.value.profiles.find { it.profileIndex == profileIndex }
         val salt = generateProfilePinSalt()
         val payload = CachedProfilePinPayload(
