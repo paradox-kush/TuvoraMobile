@@ -126,11 +126,17 @@ class AskPhonePoliciesTest {
     }
 
     @Test
-    fun `a failed apply keeps Apply and shows the failure with Retry`() {
+    fun `a failed apply shows the failure with Retry and no Apply on the old card`() {
         val m = AskCardPolicy.preview(preview(PreviewStatus.APPLY_FAILED, failure = retryable), false, now)
-        assertEquals(AssistantCopy.APPLY, m.primary?.label)
+        assertNull(m.primary, "the reducer applies only a live card: Retry asks again for a fresh preview")
         assertEquals(listOf(FailureAction.RETRY), m.failure?.actions?.map { it.action })
         assertEquals(AssistantCopy.RETRY, m.failure?.actions?.first()?.label)
+    }
+
+    @Test
+    fun `Apply waits while another turn works`() {
+        val m = AskCardPolicy.preview(preview(PreviewStatus.LIVE), false, now, busy = true)
+        assertEquals(false, m.primary?.enabled)
     }
 
     @Test

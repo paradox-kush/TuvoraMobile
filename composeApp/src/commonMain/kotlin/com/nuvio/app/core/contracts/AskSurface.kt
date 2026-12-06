@@ -1,0 +1,39 @@
+package com.nuvio.app.core.contracts
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * UI slot for Ask, the in-app assistant (research/assistant-ux/PATTERN.md §4.1, DR-47, DR-51), on phone and tablet.
+ * The shared shell draws the sheet and its entry points through this, without importing the assistant feature.
+ * No-op default: with nothing registered there is no "Ask" anywhere (unit tests, previews, a build without it).
+ * Compose-only (Apple TV draws its own in SwiftUI; Desktop has its own panel host).
+ */
+interface AskSurfaceHost {
+    /** "Ask" is offered right now: false on a kids profile, on a self-hosted backend, or before a profile is chosen. */
+    val available: StateFlow<Boolean>
+
+    /** Opens the sheet on the chat (the current one inside 10 minutes, else a new one, PATTERN §2.3). */
+    fun open()
+
+    /** Opens the sheet on its settings page (Settings › Integrations › Assistant). */
+    fun openSettings()
+
+    /** Opens "Connect a TV"; [pairingLink] is a scanned `https://tuvora.co/pair?…` link, or null for the list. */
+    fun openConnectTv(pairingLink: String? = null)
+
+    /**
+     * The sheet (phone) or the 480 dp end panel (tablet, 768 dp and wider), drawn at the root of the app content
+     * above the nav host, filling it. Draws nothing while closed.
+     */
+    @Composable
+    fun Render(modifier: Modifier)
+}
+
+object AskSurfaceAccess {
+    private var host: AskSurfaceHost? = null
+    fun register(h: AskSurfaceHost) { host = h }
+    fun current(): AskSurfaceHost? = host
+    fun resetForTest() { host = null }
+}

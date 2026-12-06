@@ -51,7 +51,12 @@ data class FailureModel(val title: String, val body: String, val actions: List<F
 data class FailureButton(val action: FailureAction, val label: String, val primary: Boolean)
 
 internal object AskCardPolicy {
-    fun preview(reply: Reply.Preview, undoOffered: Boolean, nowMs: Long): PreviewCardModel {
+    /**
+     * [busy]: another turn is working or another write is in flight; Apply waits (the reducer refuses it then).
+     * A failed apply is not applied again from the same card: its Retry asks again for a fresh preview (the
+     * reducer applies only a LIVE card), so an APPLY_FAILED card shows the failure and no Apply.
+     */
+    fun preview(reply: Reply.Preview, undoOffered: Boolean, nowMs: Long, busy: Boolean = false): PreviewCardModel {
         val card = reply.card
         val stale = if (reply.notice == PreviewNotice.REFRESHED_AFTER_STALE) AssistantCopy.STALE_TITLE to AssistantCopy.STALE_BODY else null
         val applyLabel = if (card.destructive) AssistantCopy.DELETE else AssistantCopy.APPLY
@@ -61,8 +66,9 @@ internal object AskCardPolicy {
                 badge = null,
                 staleNotice = stale,
                 statusLine = null,
-                footnote = footnote,
-                primary = card.apply?.let { PrimaryAction(applyLabel, card.destructive, enabled = true, busy = false) },
+                footnote = footnote.takeIf { reply.status == PreviewStatus.LIVE },
+                primary = card.apply?.takeIf { reply.status == PreviewStatus.LIVE }
+                    ?.let { PrimaryAction(applyLabel, card.destructive, enabled = !busy, busy = false) },
                 cancelFirst = card.destructive && reply.status == PreviewStatus.LIVE && card.apply != null,
                 done = null,
                 failure = reply.failure?.let { failure(it) },
