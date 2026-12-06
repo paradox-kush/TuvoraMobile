@@ -6,6 +6,13 @@ import androidx.compose.ui.semantics.semantics
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
+import nuvio.composeapp.generated.resources.action_collapse
+import nuvio.composeapp.generated.resources.action_expand
+import nuvio.composeapp.generated.resources.compose_settings_page_advanced
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
+import com.nuvio.app.features.iptv.stalker.StalkerIdentityDisclosure
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -604,67 +611,89 @@ private fun StalkerFieldsSection(
                 onValueChange = onNameChange,
                 label = "Name (optional)",
             )
-            Text(
-                text = "Stalker portals sign in with the MAC address — no username or password. The " +
-                    "device serial and IDs are derived from the MAC and Tuvora presents itself as a " +
-                    "MAG250; only fill in the fields below if your provider (or your old box) gave you " +
-                    "specific values. Leave them empty otherwise.",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.colors.textMuted,
-            )
-            FormOutlinedField(
-                value = serial,
-                onValueChange = onSerialChange,
-                label = "Serial number (optional)",
-            )
-            StalkerDeviceIdModeChoice(selected = deviceIdMode, onSelected = onDeviceIdModeChange)
-            if (StalkerDeviceIdPolicy.showsDeviceIdFields(deviceIdMode)) {
-                FormOutlinedField(
-                    value = deviceId,
-                    onValueChange = onDeviceIdChange,
-                    label = "Device ID (optional)",
-                )
-                FormOutlinedField(
-                    value = deviceId2,
-                    onValueChange = onDeviceId2Change,
-                    label = "Device ID 2 (optional)",
+            // UX146: the optional identity fields stay behind Advanced (closed unless something is saved).
+            // Hidden is not cleared: every value lives in the parent form state and is saved as typed.
+            var showIdentityOptions by rememberSaveable {
+                mutableStateOf(
+                    StalkerIdentityDisclosure.startsOpen(
+                        serial, deviceId, deviceId2, deviceIdMode, sendDeviceId,
+                        signature, stbModel, hwVersion, stalkerUser, stalkerPass,
+                    ),
                 )
             }
-            SettingsSwitchRow(
-                title = "Send device signature",
-                description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs follow the Device ID choice above.",
-                checked = sendDeviceId,
-                isTablet = isTablet,
-                onCheckedChange = onSendDeviceIdChange,
-            )
-            FormOutlinedField(
-                value = signature,
-                onValueChange = onSignatureChange,
-                label = "Signature (optional)",
-            )
-            FormOutlinedField(
-                value = stbModel,
-                onValueChange = onStbModelChange,
-                label = "STB model (optional)",
-                placeholder = "MAG250",
-            )
-            FormOutlinedField(
-                value = hwVersion,
-                onValueChange = onHwVersionChange,
-                label = "Hardware version (optional)",
-                placeholder = "1.7-BD-00",
-            )
-            FormOutlinedField(
-                value = stalkerUser,
-                onValueChange = onStalkerUserChange,
-                label = "Portal username (optional)",
-            )
-            SettingsSecretTextField(
-                value = stalkerPass,
-                onValueChange = onStalkerPassChange,
-                label = "Portal password (optional)",
-                modifier = Modifier.fillMaxWidth(),
-            )
+            TextButton(
+                onClick = { showIdentityOptions = !showIdentityOptions },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(Res.string.compose_settings_page_advanced))
+                Icon(
+                    imageVector = if (showIdentityOptions) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(if (showIdentityOptions) Res.string.action_collapse else Res.string.action_expand),
+                )
+            }
+            if (showIdentityOptions) {
+                Text(
+                    text = "Stalker portals sign in with the MAC address — no username or password. The " +
+                        "device serial and IDs are derived from the MAC and Tuvora presents itself as a " +
+                        "MAG250; only fill in the fields below if your provider (or your old box) gave you " +
+                        "specific values. Leave them empty otherwise.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textMuted,
+                )
+                FormOutlinedField(
+                    value = serial,
+                    onValueChange = onSerialChange,
+                    label = "Serial number (optional)",
+                )
+                StalkerDeviceIdModeChoice(selected = deviceIdMode, onSelected = onDeviceIdModeChange)
+                if (StalkerDeviceIdPolicy.showsDeviceIdFields(deviceIdMode)) {
+                    FormOutlinedField(
+                        value = deviceId,
+                        onValueChange = onDeviceIdChange,
+                        label = "Device ID (optional)",
+                    )
+                    FormOutlinedField(
+                        value = deviceId2,
+                        onValueChange = onDeviceId2Change,
+                        label = "Device ID 2 (optional)",
+                    )
+                }
+                SettingsSwitchRow(
+                    title = "Send device signature",
+                    description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs follow the Device ID choice above.",
+                    checked = sendDeviceId,
+                    isTablet = isTablet,
+                    onCheckedChange = onSendDeviceIdChange,
+                )
+                FormOutlinedField(
+                    value = signature,
+                    onValueChange = onSignatureChange,
+                    label = "Signature (optional)",
+                )
+                FormOutlinedField(
+                    value = stbModel,
+                    onValueChange = onStbModelChange,
+                    label = "STB model (optional)",
+                    placeholder = "MAG250",
+                )
+                FormOutlinedField(
+                    value = hwVersion,
+                    onValueChange = onHwVersionChange,
+                    label = "Hardware version (optional)",
+                    placeholder = "1.7-BD-00",
+                )
+                FormOutlinedField(
+                    value = stalkerUser,
+                    onValueChange = onStalkerUserChange,
+                    label = "Portal username (optional)",
+                )
+                SettingsSecretTextField(
+                    value = stalkerPass,
+                    onValueChange = onStalkerPassChange,
+                    label = "Portal password (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
