@@ -351,6 +351,8 @@ final class SettingsModel: ObservableObject {
 enum SettingsDialogKind {
     case signOut
     case deviceSources
+    /// DR-44: the existing QR sign-in, full screen, opened from Account for a local profile.
+    case signIn
     case picker(PickerSpec)
     /// Step 2: the full-screen two-pane page for a playlist (replaces the old actions dialog). [banner] is a
     /// persistent line such as "Starshare added your playlist".
@@ -391,7 +393,7 @@ extension SettingsDialogKind {
     /// Full-screen pages fill the content area (they are not centred cards) and stay visible behind a dialog opened over them.
     var isFullScreen: Bool {
         switch self {
-        case .playlistDetails, .setupCode, .mediaServerDetails: return true
+        case .playlistDetails, .setupCode, .mediaServerDetails, .signIn: return true
         default: return false
         }
     }
@@ -442,6 +444,8 @@ private struct SettingsDialogView: View {
             PlaylistDetailsPage(accountId: accountId, banner: banner, model: model, dialogs: dialogs)
         case .setupCode:
             SetupCodeScreen(dialogs: dialogs)
+        case .signIn:
+            SettingsSignInPage(model: model, dialogs: dialogs)
         case .mediaServerAdd(let existingKey):
             MediaServerAddDialog(existingKey: existingKey, dialogs: dialogs)
         case .mediaServerDetails(let key):
@@ -496,6 +500,21 @@ private struct SettingsDialogView: View {
 
 // MARK: - Account
 
+/// DR-44: the existing QR sign-in as a Settings page. Back returns to Account; a finished sign-in closes it.
+private struct SettingsSignInPage: View {
+    @ObservedObject var model: SettingsModel
+    let dialogs: SettingsDialogs
+    var body: some View {
+        SignInView()
+            .onExitCommand { dialogs.pop() }
+            .onChange(of: isSignedIn) { _, signedIn in if signedIn { dialogs.pop() } }
+    }
+    private var isSignedIn: Bool {
+        if case .authenticated(let a)? = model.auth.map({ onEnum(of: $0) }), !a.isAnonymous { return true }
+        return false
+    }
+}
+
 /// AccountSettingsInline + account/AccountSettingsContent.kt.
 private struct AccountSettingsDetail: View {
     @ObservedObject var model: SettingsModel
@@ -506,6 +525,11 @@ private struct AccountSettingsDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
             SettingsDetailHeader(title: "Account", subtitle: "Account and sync status")
+            if AccountRows.rows(signInStatus).contains(.signIn) {
+                SettingsActionRow(title: "Sign in", subtitle: "Sync your playlists and progress across your devices") {
+                    dialogs.push(.signIn)
+                }.accessibilityIdentifier("settings.signIn")
+            }
             SettingsActionRow(title: "Sources on this device", subtitle: "Choose which sources this Apple TV uses") {
                 dialogs.push(.deviceSources)
             }.accessibilityIdentifier("settings.deviceSources")
@@ -527,6 +551,14 @@ private struct AccountSettingsDetail: View {
                     }
                 }
             }
+        }
+    }
+
+    private var signInStatus: AccountSignInStatus {
+        switch model.auth.map({ onEnum(of: $0) }) {
+        case .authenticated(let signedIn) where !signedIn.isAnonymous: return .signedIn
+        case .authenticated, .unauthenticated: return .localOrAnonymous
+        case .loading, .none: return .loading
         }
     }
 
@@ -936,9 +968,9 @@ struct IptvSettingsDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
-            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: "Paste your IPTV portal or M3U URL to add a provider.")
+            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: PlaylistCopy.settingsSubtitle)
             SettingsGroupCard {
-                SettingsActionRow(title: "Add IPTV account", subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
+                SettingsActionRow(title: PlaylistCopy.addRowTitle, subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
                     TvPlaylists.shared.clearError()
                     dialogs.push(.playlistForm(PlaylistFormModel(editing: nil)))
                 }
@@ -1234,10 +1266,10 @@ private struct PlaylistFormDialog: View {
     var body: some View {
         let validating = xtream?.isValidating ?? false
         NuvioDialog(title: form.editing != nil ? "Edit Playlist" : "Add Playlist",
-                    subtitle: form.editing != nil ? "Update this playlist's source and options" : "Add an IPTV source and choose its options",
+                    subtitle: form.editing != nil ? PlaylistCopy.formSubtitleEdit : PlaylistCopy.formSubtitleAdd,
                     width: dp(760)) {
             VStack(alignment: .leading, spacing: dp(16)) {
-                label("Source Type")
+                label(PlaylistCopy.typeLabel)
                 HStack(spacing: dp(8)) {
                     ForEach(sources, id: \.0) { id, title in
                         SettingsChoiceChip(label: title, selected: form.sourceType == id) { form.sourceType = id }
@@ -1407,8 +1439,16 @@ private struct PlaylistFormDialog: View {
         let kotlinForm = form.kotlin
         guard TvPlaylistFormPolicy.shared.canSubmit(form: kotlinForm), !(xtream?.isValidating ?? false) else { return }
         smokeLog("SMOKE playlist submit source=%@ backups=%ld", form.sourceType, form.backupUrls.count)
+        let isEdit = form.editing != nil
+        let idsBefore = TvPlaylists.shared.state.value.accounts.map(\.id)
         let done: (KotlinBoolean) -> Void = { ok in
-            if ok.boolValue { DispatchQueue.main.async { dialogs.pop() } }
+            guard ok.boolValue else { return }
+            DispatchQueue.main.async {
+                let idsAfter = TvPlaylists.shared.state.value.accounts.map(\.id)
+                let destination = TvAfterSaveDestination.forSave(editing: isEdit, idsBefore: idsBefore, idsAfter: idsAfter)
+                dialogs.pop()
+                destination.openLiveTvIfNeeded()
+            }
         }
         if let editing = form.editing {
             TvPlaylists.shared.edit(accountId: editing.id, form: kotlinForm, onResult: done)
@@ -1633,7 +1673,7 @@ private struct PlaybackSettingsDetail: View {
                                   isOn: player?.streamAutoPlayNextEpisodeEnabled ?? true) {
                     PlayerSettingsRepository.shared.setStreamAutoPlayNextEpisodeEnabled(enabled: !(player?.streamAutoPlayNextEpisodeEnabled ?? true))
                 }
-                SettingsToggleRow(title: "Show IPTV sources first",
+                SettingsToggleRow(title: PlaylistCopy.showIptvFirst,
                                   subtitle: "IPTV movies and episodes appear above add-on sources, and autoplay tries them first.",
                                   isOn: player?.showIptvSourcesFirst ?? false) {
                     PlayerSettingsRepository.shared.setShowIptvSourcesFirst(enabled: !(player?.showIptvSourcesFirst ?? false))

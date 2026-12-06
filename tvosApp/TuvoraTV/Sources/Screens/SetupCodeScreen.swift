@@ -310,7 +310,8 @@ struct SetupCodeScreen: View {
     private func open(key: String, banner: String?) {
         TvProviderSetup.shared.finish()
         dialogs.pop()
-        dialogs.push(.playlistDetails(key, banner: banner))
+        // DR-40: a finished setup lands on the new playlist's Live TV, not its details page.
+        TvAfterSaveDestination.forSetupCode(openKey: key).openLiveTvIfNeeded()
     }
 
     private var waitKey: String { "\(scenePhase == .active)-\(typedHere)-\(state.phase == .entry)-\(state.onDevice)" }

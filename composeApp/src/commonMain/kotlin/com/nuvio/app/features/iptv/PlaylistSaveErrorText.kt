@@ -49,7 +49,7 @@ internal fun savedUnverifiedFallback(failure: PlaylistSaveMessage, reason: Strin
     if (failure is PlaylistSaveMessage.Known && failure.error == PlaylistSaveError.WRONG_CREDENTIALS) {
         "Saved — the provider says: $reason"
     } else {
-        "Saved, but the provider couldn't be checked: $reason"
+        "Saved, but the playlist couldn't be checked: $reason"
     }
 
 private fun PlaylistSaveError.resource(): StringResource = when (this) {

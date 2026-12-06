@@ -188,7 +188,7 @@ fun SportsHubScreen(
     var leaguePage by remember { mutableStateOf<RadarLeague?>(null) }
     var fixturesPage by remember { mutableStateOf<SportsFixturesPage?>(null) }
 
-    // Tab re-select -> Sports root; Back from a sub-page -> root / one level up, never the Exit dialog (SportsNavPolicy).
+    // Tab re-select -> Sports root; Back from a sub-page -> one level up, never the Exit dialog (SportsNavPolicy).
     fun navState() = SportsNavState(
         browsing = browsing,
         browseCategoryOpen = browseCategory != null,

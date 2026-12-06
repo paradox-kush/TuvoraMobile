@@ -153,12 +153,13 @@ private fun autoRefreshLabel(hours: Int): String =
  * dialog — the form is too tall for an AlertDialog. Built entirely from the settings design system
  * (SettingsSection/SettingsGroup, marigold FilterChips, SettingsSecretTextField, NuvioDropdownChip,
  * NuvioPrimaryButton). Xtream is the only functional source type in P1; the other tiles are disabled.
- * [onDone] pops back to the playlist list on a successful save.
+ * [onDone] leaves the form on a successful save: an add lands on the new playlist's Live TV, an edit returns to
+ * the playlist list (DR-40, [AfterSaveDestination]).
  */
 internal fun LazyListScope.xtreamAddPlaylistContent(
     isTablet: Boolean,
     state: XtreamUiState,
-    onDone: () -> Unit,
+    onDone: (AfterSaveDestination) -> Unit,
     onOpenSetupPreview: () -> Unit = {},
 ) {
     item {
@@ -167,12 +168,12 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
         // must never be mutated off the main thread. Deliver it on the UI thread; if the page already left
         // composition the scope is cancelled and nothing is popped (no stale pop of whatever page is now on top).
         val uiScope = rememberCoroutineScope()
-        val onSaved: () -> Unit = { uiScope.launch { onDone() } }
+        val onSaved: (AfterSaveDestination) -> Unit = { destination -> uiScope.launch { onDone(destination) } }
         val editing = XtreamAddPage.editId?.let { id -> state.accounts.firstOrNull { it.id == id } }
         // Step 2: a managed playlist's Edit is a name-only screen with the rest locked.
         val managedInfo = editing?.let { ManagedInfoRepository.infoFor(com.nuvio.app.features.profiles.ProfileRepository.activeProfileId, it.id) }
         if (editing != null && managedInfo != null) {
-            ManagedEditContent(isTablet = isTablet, state = state, account = editing, info = managedInfo, onDone = onSaved)
+            ManagedEditContent(isTablet = isTablet, state = state, account = editing, info = managedInfo, onDone = { onSaved(AfterSaveDestination.BackToList) })
             return@item
         }
         val startOnCode = remember { XtreamAddPage.consumeStartWithCode() }
@@ -419,9 +420,15 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                     )
                     val editId = XtreamAddPage.editId
                     if (editId != null) {
-                        XtreamRepository.editFromForm(editId, input) { ok -> if (ok) onSaved() }
+                        XtreamRepository.editFromForm(editId, input) { ok -> if (ok) onSaved(AfterSaveDestination.BackToList) }
                     } else {
-                        XtreamRepository.addFromForm(input) { ok -> if (ok) onSaved() }
+                        val idsBefore = XtreamRepository.uiState.value.accounts.map { it.id }.toSet()
+                        XtreamRepository.addFromForm(input) { ok ->
+                            if (ok) {
+                                val added = AfterSaveDestination.addedId(idsBefore, XtreamRepository.uiState.value.accounts.map { it.id })
+                                onSaved(AfterSaveDestination.forSave(editing = false, addedAccountId = added))
+                            }
+                        }
                     }
                 },
             )

@@ -22,10 +22,12 @@ struct SportsScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var radar: RadarUiState?
     @State private var now: Int64 = TvSports.shared.nowMs()
-    @State private var page: FixturesPage?
-    @State private var leaguePage: RadarLeague?
+    /// DR-38: the pages opened over the hub; Back pops one level (`SportsBackStack`).
+    @State private var nav = SportsBackStack<SportsPage>()
+    private var page: FixturesPage? { if case .fixtures(let p)? = nav.top { return p } else { return nil } }
+    private var leaguePage: RadarLeague? { if case .league(let l, _)? = nav.top { return l } else { return nil } }
     /// A league picked in the browse dialog opens once the dialog has gone.
-    @State private var pendingLeague: RadarLeague?
+    @State private var pendingLeague: (league: RadarLeague, from: RadarCategory)?
     @State private var browse: RadarCategory?
     @State private var sheet: MatchSheetTarget?
     @State private var game: MatchSheetTarget?
@@ -44,10 +46,10 @@ struct SportsScreen: View {
             if let radar {
                 if let league = leaguePage {
                     LeaguePageView(league: league, radar: radar, now: now) { open($0) }
-                        .onExitCommand { leaguePage = nil }
+                        .onExitCommand { goBack() }
                 } else if let page {
                     FixturesPageView(page: page, radar: radar, now: now) { open($0) }
-                        .onExitCommand { self.page = nil }
+                        .onExitCommand { goBack() }
                 } else {
                     hub(radar, TvSports.shared.hub(state: radar, nowMs: now))
                 }
@@ -113,10 +115,10 @@ struct SportsScreen: View {
             try? await TvSports.shared.refreshWhileVisible()
         }
         .fullScreenCover(item: $browse, onDismiss: {
-            if let league = pendingLeague { pendingLeague = nil; showLeague(league) }
+            if let pending = pendingLeague { pendingLeague = nil; showLeague(pending.league, from: pending.from) }
         }) { category in
             CategoryDialog(category: category) { league in
-                pendingLeague = league
+                pendingLeague = (league, category)
                 browse = nil
             }
             .environment(\.nuvio, colors)
@@ -163,8 +165,7 @@ struct SportsScreen: View {
         let outcome = gameRequestWaiter.observe(found: fixture != nil, loading: state.loadingFixtures)
         if outcome == .open, let fixture {
             alerts.pendingGameId = nil
-            leaguePage = nil
-            page = nil
+            nav.reset()
             open(fixture)
         } else if outcome == .drop {
             alerts.pendingGameId = nil
@@ -221,7 +222,7 @@ struct SportsScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         SportsRowTitle(text: "Featured Events") {
                             let fixtures = hub.featured.flatMap { radar.upcoming(leagueIds: [$0.event.leagueId], nowMs: now, cap: 40) }
-                            page = FixturesPage(title: "Featured Events", fixtures: Self.distinct(fixtures))
+                            nav.open(.fixtures(FixturesPage(title: "Featured Events", fixtures: Self.distinct(fixtures))))
                         }
                         rail(hub.featured, id: \.event.id) { featured in
                             FeaturedBannerCard(featured: featured) {
@@ -233,7 +234,7 @@ struct SportsScreen: View {
 
                 if !hub.upcoming.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        SportsRowTitle(text: "Live & Upcoming") { page = FixturesPage(title: "Live & Upcoming", fixtures: hub.upcoming) }
+                        SportsRowTitle(text: "Live & Upcoming") { nav.open(.fixtures(FixturesPage(title: "Live & Upcoming", fixtures: hub.upcoming))) }
                         matchRail(hub.upcoming, radar)
                     }
                 } else if hub.upcomingLoading {
@@ -254,7 +255,7 @@ struct SportsScreen: View {
                             if let league = row.league {
                                 showLeague(league)
                             } else {
-                                page = FixturesPage(title: row.title, fixtures: row.fixtures)
+                                nav.open(.fixtures(FixturesPage(title: row.title, fixtures: row.fixtures)))
                             }
                         }
                         matchRail(row.fixtures, radar)
@@ -278,10 +279,15 @@ struct SportsScreen: View {
         .scrollClipDisabled()
     }
 
+    /// DR-38: Back is one level; a league picked from a category's list returns to that list.
+    private func goBack() {
+        if case .league(_, let category?)? = nav.back() { browse = category }
+    }
+
     /// Into a league (NuvioTV LeagueFixturesPage); browsing loads it without following it.
-    private func showLeague(_ league: RadarLeague) {
+    private func showLeague(_ league: RadarLeague, from category: RadarCategory? = nil) {
         TvSports.shared.ensureLeagueLoaded(league: league)
-        leaguePage = league
+        nav.open(.league(league, from: category))
     }
 
     private func matchRail(_ fixtures: [RadarFixture], _ radar: RadarUiState) -> some View {
@@ -346,6 +352,13 @@ private struct ScoreChip: View {
 private struct IdentifiedItem<ID: Hashable, Item>: Identifiable {
     let id: ID
     let item: Item
+}
+
+/// A page opened over the Sports hub.
+enum SportsPage {
+    /// `from`: the browse category whose dialog picked it; Back reopens that list.
+    case league(RadarLeague, from: RadarCategory?)
+    case fixtures(FixturesPage)
 }
 
 struct FixturesPage {
@@ -820,7 +833,7 @@ struct MatchChannelsSheet: View {
             case .finding:
                 message("Finding channels…")
             case .failed:
-                message("Couldn't load channels from your providers. Please try again.")
+                message(PlaylistCopy.sportsLoadFailed)
                 NuvioTextButton(title: "Retry") { load() }.accessibilityIdentifier("sports.match.retry")
             case .none:
                 message("None of your channels list this match. Matching depends on your playlist's EPG and channel names.")

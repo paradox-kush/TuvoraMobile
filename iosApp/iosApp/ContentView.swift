@@ -331,6 +331,26 @@ final class TabNavigationCoordinator: ObservableObject {
 }
 
 @available(iOS 16.0, *)
+/// Where a non-Settings tab activation leaves the tab state. Pure, so it tests without the UI (DR-40).
+struct TabActivationState: Equatable {
+    var selectedTab: NuvioAppTab
+    var tabBeforeSettings: NuvioAppTab
+    var settingsPresented: Bool
+}
+
+enum TabActivationPolicy {
+    static func activate(_ tab: NuvioAppTab, isAppReady: Bool, state: TabActivationState) -> TabActivationState {
+        guard tab == .home || isAppReady else { return state }
+        var next = state
+        next.selectedTab = tab
+        if state.settingsPresented {
+            next.tabBeforeSettings = tab
+            next.settingsPresented = false
+        }
+        return next
+    }
+}
+
 enum NuvioAppTab: String, CaseIterable, Hashable {
     case home = "Home"
     case search = "Search"
@@ -712,9 +732,16 @@ final class AppNavigationCoordinator: ObservableObject {
             presentSettings()
             return
         }
-        if tab == .home || isAppReady {
-            selectedTab = tab
-        }
+        let next = TabActivationPolicy.activate(
+            tab,
+            isAppReady: isAppReady,
+            state: .init(selectedTab: selectedTab, tabBeforeSettings: tabBeforeSettings, settingsPresented: isSettingsPresented)
+        )
+        tabBeforeSettings = next.tabBeforeSettings
+        selectedTab = next.selectedTab
+        // DR-40: landing on a tab from under the Settings cover closes the cover; dismissing it then restores
+        // `tabBeforeSettings`, which is the tab just landed on, not the one Settings was opened from.
+        if !next.settingsPresented { isSettingsPresented = false }
     }
 
     func presentSettings() {

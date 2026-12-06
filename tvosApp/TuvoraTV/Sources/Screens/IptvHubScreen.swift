@@ -133,9 +133,9 @@ struct IptvHubScreen: View {
 
     private func noSectionTitle(_ section: XtreamHubSection) -> String {
         switch section {
-        case .series: return "This provider has no series"
-        case .movies: return "This provider has no movies"
-        default: return "This provider has no live channels"
+        case .series: return PlaylistCopy.noSeries
+        case .movies: return PlaylistCopy.noMovies
+        default: return PlaylistCopy.noLive
         }
     }
 
@@ -1066,7 +1066,7 @@ private struct LiveGuideView: View {
                     NuvioStateMessage(title: guideQuery.isEmpty ? "Search channels" : "No channels match “\(guideQuery)”",
                                       message: "Press OK on Search channels to type a channel name", actionTitle: "Search") { searchOpen = true }
                 } else {
-                    NuvioStateMessage(title: "No channels here", message: category == "recent" ? "Channels you watch show up here." : "This category is empty on your provider.")
+                    NuvioStateMessage(title: "No channels here", message: category == "recent" ? "Channels you watch show up here." : PlaylistCopy.emptyCategory)
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: false) {

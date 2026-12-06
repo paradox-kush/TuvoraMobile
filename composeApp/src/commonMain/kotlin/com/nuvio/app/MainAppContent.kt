@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import com.nuvio.app.navigation.LiveTvRoute
 import com.nuvio.app.navigation.CalendarRoute
+import com.nuvio.app.navigation.IptvHubRequest
 import com.nuvio.app.navigation.SettingsPageRequest
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.player.ImmersivePlaybackGate
@@ -482,6 +483,12 @@ internal fun MainAppContent(
         } else {
             selectedTab = tab
         }
+    }
+
+    // DR-40: a playlist was just added or paired in Settings: show the IPTV tab; the hub selects it on Live TV.
+    val requestedHubRequest by IptvHubRequest.request.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedHubRequest) {
+        if (IptvHubRequest.freshAccountId() != null) activateTab(AppScreenTab.Iptv)
     }
 
     fun handleRootTabClick(tab: AppScreenTab) {
