@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.core.telemetry.api.DiagArea
 import com.nuvio.app.core.telemetry.api.DiagEntry
+import com.nuvio.app.core.telemetry.api.PlaybackFailureContext
 import com.nuvio.app.core.telemetry.api.PlaybackFailureProps
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 
@@ -125,6 +126,8 @@ class PlaybackFailureTrailRecorder(
     private val sourceUrl: String? = null,
     private val nowMs: () -> Long = { com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs() },
     private val sink: (DiagEntry) -> Unit = { runCatching { TelemetryAccess.current().record(it) } },
+    /** B275: the live Stalker source's categories ([PlaybackFailureContext]); read only for the LIVE surface. */
+    private val liveFacts: () -> Map<String, String> = { PlaybackFailureContext.live() },
 ) {
     private var started = false
     private var lastReported: String? = null
@@ -152,6 +155,7 @@ class PlaybackFailureTrailRecorder(
         extras["res_class"] = PlaybackFailureProps.resClass(videoHeight)
         extras["http_class"] = PlaybackFailureProps.httpClass(category)
         extras["attempt_n"] = attempts
+        if (surface == PlaybackFailureTrail.Surface.LIVE) extras.putAll(liveFacts())
         sink(
             PlaybackFailureTrail.entry(
                 nowMs = nowMs(),

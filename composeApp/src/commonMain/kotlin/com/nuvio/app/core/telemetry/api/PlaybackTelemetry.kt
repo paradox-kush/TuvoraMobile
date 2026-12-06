@@ -1,5 +1,7 @@
 package com.nuvio.app.core.telemetry.api
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -173,6 +175,15 @@ object PlaybackFailureProps {
     val RES_CLASS = setOf("sd", "hd720", "fhd", "uhd", "unknown")
     val HTTP_CLASS = setOf("none", "2xx", "3xx", "401_403", "404", "456", "4xx_other", "5xx")
 
+    /** B275, Stalker live only: which request identity the stream opened with (`mag_fallback` = the MAG User-Agent pair). */
+    val STALKER_IDENTITY = setOf("neutral", "mag_fallback")
+
+    /** B275: the stream URL came from the channel's static `cmd` (`static`), a first create_link (`minted`) or a forced re-mint (`remint`). */
+    val STALKER_LINK = setOf("static", "minted", "remint")
+
+    /** B275: the stream host is the portal's own host (`portal`), another host (`other`), or could not be compared (`unknown`). */
+    val STREAM_HOST = setOf("portal", "other", "unknown")
+
     /** The path's extension only; the URL itself is never kept. */
     fun extClass(url: String?): String {
         if (url.isNullOrBlank()) return "none"
@@ -283,4 +294,21 @@ object QaMirror {
         )
         is PlaybackSignal.MemoryWarning -> "memwarn" to linkedMapOf("where" to if (signal.foreground) "foreground" else "background")
     }
+}
+
+/**
+ * B275: the closed categories of the live Stalker source now playing, for the `playback_failed` trail entry
+ * (`stalker_identity`, `stalker_link`, `stream_host`). Written once per live resolve by the Live screens, read by the
+ * failure recorder; a non-Stalker live source writes an empty map, so a stale value never rides on another channel's
+ * failure. Holds category tokens only: never a host, URL, MAC, token or portal name. In memory, per process.
+ */
+object PlaybackFailureContext {
+    private val lock = SynchronizedObject()
+    private var live: Map<String, String> = emptyMap()
+
+    fun setLive(facts: Map<String, String>) {
+        synchronized(lock) { live = facts }
+    }
+
+    fun live(): Map<String, String> = synchronized(lock) { live }
 }

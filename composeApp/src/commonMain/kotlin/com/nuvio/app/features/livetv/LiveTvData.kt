@@ -59,6 +59,11 @@ data class LiveChannelSource(
      * re-mint it once with the other header profile ([com.nuvio.app.features.iptv.stalker.StalkerStreamFallback]).
      */
     val profileFallback: Boolean = false,
+    /**
+     * B275: the closed categories of a Stalker live source (`stalker_identity`, `stalker_link`, `stream_host`) for
+     * the playback-failure report; empty for every other source. Never a host, URL or credential.
+     */
+    val failureFacts: Map<String, String> = emptyMap(),
 )
 
 /** A live stream's request headers, split by where they may go (see [LiveChannelSource.originBoundHeaders]). */
@@ -211,6 +216,21 @@ object LiveTvData {
         return LiveChannelSource(
             url = playback.url, headers = headers.engine, singleUseLink = singleUse,
             originBoundHeaders = headers.originBound, profileFallback = headers.profileFallback,
+            failureFacts = if (singleUse) stalkerFailureFacts(contentId, immediate, headers.engine, forceMint) else emptyMap(),
+        )
+    }
+
+    /** B275: the Stalker failure-report categories of a live resolve ([StalkerFailureFactsPolicy]); hosts compared here, never kept. */
+    private fun stalkerFailureFacts(
+        contentId: String, resolvedUrl: String, requestHeaders: Map<String, String>, forceMint: Boolean,
+    ): Map<String, String> {
+        val account = accountFor(contentId)?.first ?: return emptyMap()
+        return com.nuvio.app.features.iptv.stalker.StalkerFailureFactsPolicy.facts(
+            requestHeaders = requestHeaders,
+            staticUrl = com.nuvio.app.features.iptv.stalker.StalkerClient.lastLiveLinkWasStatic(account),
+            forceMint = forceMint,
+            portalBaseUrl = com.nuvio.app.features.iptv.stalker.StalkerClient.streamPortalBase(account),
+            streamUrl = resolvedUrl,
         )
     }
 
