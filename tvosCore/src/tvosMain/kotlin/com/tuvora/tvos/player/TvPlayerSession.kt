@@ -9,6 +9,7 @@ import com.nuvio.app.features.livetv.pause.LivePauseView
 import com.nuvio.app.features.player.LivePlaybackRejoinPolicy
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.iptv.stalker.StalkerStreamFallback
+import com.nuvio.app.features.player.MpvExternalAudio
 import com.nuvio.app.features.player.MpvStartPosition
 import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.NuvioPlayerBridge
@@ -291,10 +292,13 @@ class TvPlayerSession(
             activeSourceUrl = fresh.url
             activeSourceHeaders = fresh.headers
             val headers = TvPlaybackHeaders.sanitize(fresh.headers)
-            bridge?.loadFileWithAudio(fresh.url, launch.sourceAudioUrl,
+            bridge?.loadFileWithAudio(fresh.url, null,
                 headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                 launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
-                MpvStartPosition.loadOption(position, false),
+                MpvExternalAudio.loadOptions(
+                    MpvStartPosition.loadOption(position, false),
+                    MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+                ),
                 clearKeyLavf)
             // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
             if (paused) bridge?.pause() else bridge?.play()
@@ -708,10 +712,13 @@ class TvPlayerSession(
         val headers = TvPlaybackHeaders.sanitize(activeSourceHeaders)
         b.loadFileWithAudio(
             videoUrl = activeSourceUrl,
-            audioUrl = launch.sourceAudioUrl,
+            audioUrl = null, // rides the load: MpvExternalAudio
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
-            startOption = MpvStartPosition.loadOption(snapshot.positionMs, isLive),
+            startOption = MpvExternalAudio.loadOptions(
+                MpvStartPosition.loadOption(snapshot.positionMs, isLive),
+                MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+            ),
             lavfOptions = clearKeyLavf,
         )
         // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
@@ -1120,11 +1127,16 @@ class TvPlayerSession(
         val headers = TvPlaybackHeaders.sanitize(activeSourceHeaders)
         created.loadFileWithAudio(
             videoUrl = activeSourceUrl,
-            audioUrl = launch.sourceAudioUrl,
+            // The split source's audio rides the load too (MpvExternalAudio): the bridge's post-load
+            // audio-add is refused by mpv while the file is still opening.
+            audioUrl = null,
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             // The resume rides the load (mpv `start=`), as on the phone (B59b).
-            startOption = MpvStartPosition.loadOption(startMs, isLive),
+            startOption = MpvExternalAudio.loadOptions(
+                MpvStartPosition.loadOption(startMs, isLive),
+                MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+            ),
             lavfOptions = clearKeyLavf,
         )
         created.updateNowPlayingMetadata(title = launch.title, subtitle = subtitle, artworkUrl = launch.poster ?: launch.background)

@@ -967,11 +967,8 @@ final class MPVPlayerViewController: UIViewController {
         } else {
             command("loadfile", args: [request.urlString, "replace"])
         }
-        if let audioUrl = request.audioUrl, !audioUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.command("audio-add", args: [audioUrl, "select"], checkForErrors: false)
-            }
-        }
+        // A split source's audio arrives inside the loadfile options (`audio-files-append`, Kotlin MpvExternalAudio).
+        // No post-load `audio-add`: mpv refuses it while this loadfile is pending, which left trailers silent.
 
         for subtitle in request.subtitles {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in

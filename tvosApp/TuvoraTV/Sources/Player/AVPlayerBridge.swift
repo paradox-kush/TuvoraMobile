@@ -76,8 +76,9 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
 
     /// Parses the mpv `start=<seconds>` load option the session passes for resume.
     static func startSeconds(_ option: String?) -> Double? {
-        guard let option, option.hasPrefix("start=") else { return nil }
-        return Double(option.dropFirst("start=".count))
+        // The mpv loadfile options list may carry more after the resume (`start=…,audio-files-append=…`).
+        guard let first = option?.split(separator: ",", maxSplits: 1).first, first.hasPrefix("start=") else { return nil }
+        return Double(first.dropFirst("start=".count))
     }
 
     func play() { player.play() }
