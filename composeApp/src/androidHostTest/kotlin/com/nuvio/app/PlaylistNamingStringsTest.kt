@@ -34,4 +34,12 @@ class PlaylistNamingStringsTest {
         assertTrue("account" !in s.getValue("iptv_details_turn_on_to_check"), "details turn-on")
         assertEquals("Show IPTV playlists first", s["settings_playback_iptv_first"])
     }
+
+    @Test
+    fun `the stream copies of a channel are called copies not sources`() {
+        val s = english()
+        assertEquals("Copies · %1\$d", s["compose_livetv_sources_chip"])
+        assertEquals("Copies of %1\$s", s["compose_livetv_sources_title"])
+        assertTrue("source" !in s.getValue("compose_livetv_sources_hint"), "hint")
+    }
 }

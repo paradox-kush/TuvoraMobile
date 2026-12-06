@@ -2752,10 +2752,10 @@
     <string name="compose_livetv_search_channels">Search channels</string>
     <string name="compose_livetv_search_no_match">No channels match “%1$s”</string>
     <!-- F1/F2: copies of one channel (other qualities, other playlists) and the automatic backup switch. -->
-    <string name="compose_livetv_sources_chip">Sources · %1$d</string>
+    <string name="compose_livetv_sources_chip">Copies · %1$d</string>
     <string name="compose_livetv_backup_chip">Backup · %1$s</string>
-    <string name="compose_livetv_sources_title">Sources for %1$s</string>
-    <string name="compose_livetv_sources_hint">If a source stops working, Tuvora quietly switches to the next one.</string>
+    <string name="compose_livetv_sources_title">Copies of %1$s</string>
+    <string name="compose_livetv_sources_hint">If a copy stops working, Tuvora quietly switches to the next one.</string>
     <string name="compose_livetv_sources_playing">Playing</string>
     <string name="compose_livetv_sources_row">%1$s · %2$s</string>
     <!-- F32 + F3: Live TV sort & filter -->
