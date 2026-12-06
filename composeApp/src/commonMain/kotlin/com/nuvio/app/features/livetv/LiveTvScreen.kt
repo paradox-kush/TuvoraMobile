@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1412,8 +1413,23 @@ fun LiveTvScreen(
             else toggledFullscreen = enabled
         }
 
+        // B184: Back in fullscreen asks the window to rotate out of it. iPad landscape (and any window the OS refuses to
+        // rotate) ignores that, so after a settle window a still-wide window leaves the screen instead of staying dead.
+        var exitRequests by remember { mutableIntStateOf(0) }
+        val stillFullscreen by rememberUpdatedState(fullscreen)
+        val leaveScreen by rememberUpdatedState(onBack)
+        LaunchedEffect(exitRequests) {
+            if (exitRequests == 0) return@LaunchedEffect
+            delay(LiveTvBackPolicy.EXIT_SETTLE_MS)
+            if (LiveTvBackPolicy.afterExitSettled(stillFullscreen) == LiveTvBackPolicy.Action.LeaveScreen) leaveScreen()
+        }
+        fun exitFullscreenOrLeave() {
+            setFullscreen(false)
+            if (LiveTvFullscreenFollowsWindowAspect) exitRequests++
+        }
+
         // Back in fullscreen exits fullscreen instead of leaving the screen.
-        PlatformBackHandler(enabled = fullscreen) { setFullscreen(false) }
+        PlatformBackHandler(enabled = fullscreen) { exitFullscreenOrLeave() }
         // Immersive mode hides the system bars, so on a phone it belongs to fullscreen alone. On
         // desktop it is only a display-sleep inhibitor and docked is the normal way to watch, so
         // it stays on there whenever the screen is up — otherwise the monitor sleeps mid-channel.
@@ -1755,7 +1771,7 @@ fun LiveTvScreen(
                         onNextChannel = { zapBy(+1) },
                         onAspect = { changePicture(LiveFullscreenControlsPolicy.nextAspect(livePicture)); controlsTick++ },
                         onZoomChanged = { changePicture(livePicture.copy(zoom = it)) },
-                        onBack = { setFullscreen(false) },
+                        onBack = { exitFullscreenOrLeave() },
                         onInteraction = { controlsTick++ },
                         pauseState = pauseState,
                         onSeekInWindow = pause::seekInWindow,
