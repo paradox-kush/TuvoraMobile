@@ -54,6 +54,15 @@ object TvAskCopy {
     const val NEW_REPLY_BELOW = AssistantCopy.NEW_REPLY_BELOW
     const val PAIRING_EXPIRED = AssistantCopy.PAIRING_EXPIRED
     const val PAIRING_NEW_CODE = AssistantCopy.PAIRING_NEW_CODE
+    const val WIDEN = AssistantCopy.WIDEN
+    const val NARROW = AssistantCopy.NARROW
+    const val COMPOSER_SEND = AssistantCopy.SEND
+    const val IN_ASSISTANTS_WORDS = AssistantCopy.IN_ASSISTANTS_WORDS
+    const val SOURCES = "Sources"
+    /** The latched notice's dismiss ("OK", the §6 OK action's word). */
+    const val OK = "OK"
+    const val ON = "On"
+    const val OFF = "Off"
 
     // ---------------------------------------------------------------- "this computer" → "this TV"
     /** The third intro point; kit K3 TV intro: "Your ChatGPT sign-in stays on this device." */

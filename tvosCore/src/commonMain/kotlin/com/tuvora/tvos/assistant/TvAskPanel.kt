@@ -103,6 +103,8 @@ sealed interface TvAskRow {
         val buttons: List<TvAskButton> = emptyList(),
         val quiet: Boolean = false,
         val warning: Boolean = false,
+        /** The status word is good news (Applied): drawn in the success colour. */
+        val positive: Boolean = false,
     ) : TvAskRow
     /** Chips, sources, "Save as a collection": a row of buttons. */
     data class Buttons(override val key: String, val title: String?, val buttons: List<TvAskButton>) : TvAskRow
@@ -435,7 +437,7 @@ object TvAskProjection {
         }
         // Sources: each a QR hand-off (no browser on a TV).
         AnswerBlock.Sources -> s.sources[turnId].orEmpty().takeIf { it.isNotEmpty() }?.let { src ->
-            listOf(TvAskRow.Buttons(key, "Sources", src.map { TvAskButton(it.title, TvAskAction(TvAskActionKind.OPEN_SOURCE, text = it.url)) }))
+            listOf(TvAskRow.Buttons(key, TvAskCopy.SOURCES, src.map { TvAskButton(it.title, TvAskAction(TvAskActionKind.OPEN_SOURCE, text = it.url)) }))
         }.orEmpty()
         is AnswerBlock.Chips -> emptyList() // drawn under the newest reply (D43)
         is AnswerBlock.SaveAsCollection -> listOf(
@@ -488,6 +490,7 @@ object TvAskProjection {
                         notes = notes,
                         buttons = buttons,
                         quiet = true,
+                        positive = !undone,
                     ),
                 )
                 if (r.status == PreviewStatus.APPLIED) r.failure?.let { out += failureCard("$id.pf", id, it, newest = false, busy = busy, compact = true) }
