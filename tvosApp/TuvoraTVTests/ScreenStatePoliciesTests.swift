@@ -39,6 +39,28 @@ final class ScreenStatePoliciesTests: XCTestCase {
         XCTAssertFalse(MatchSheetPhase.failsAtDeadline(hasGroups: true))
     }
 
+    private func feed(targets: Bool = true, content: Bool = false, loading: Bool = false, failed: Bool = false) -> SportsFeedPhase {
+        SportsFeedPhase.resolve(hasTargets: targets, hasContent: content, loading: loading, failed: failed)
+    }
+    func testSportsFeedFailedWithNothingHeldOffersRetry() {
+        XCTAssertEqual(feed(failed: true), .failed)
+        XCTAssertTrue(SportsFeedPhase.retryForcesFetch(.failed))
+    }
+    func testSportsFeedWithDataIsLoadedEvenIfARefreshFailed() {
+        XCTAssertEqual(feed(content: true, failed: true), .loaded)
+        XCTAssertEqual(feed(content: true, loading: true), .loaded)
+    }
+    func testSportsFeedLoadingThenIdleWhenNothingFollowed() {
+        XCTAssertEqual(feed(loading: true), .loading)
+        XCTAssertEqual(feed(targets: false, failed: true), .idle)
+        XCTAssertEqual(feed(), .loaded, "a finished fetch with nothing to draw is empty, not a spinner")
+        XCTAssertFalse(SportsFeedPhase.retryForcesFetch(.loading))
+    }
+    func testSportsNilStateEndsAtTheLoadDeadline() {
+        XCTAssertFalse(LoadDeadline.hasTimedOut(elapsed: 19, deadline: LoadDeadline.defaultSeconds))
+        XCTAssertTrue(LoadDeadline.hasTimedOut(elapsed: 20, deadline: LoadDeadline.defaultSeconds))
+    }
+
     func testLoadDeadlineDefaultsToTwentySeconds() {
         XCTAssertEqual(LoadDeadline.seconds(arguments: []), 20)
         XCTAssertEqual(LoadDeadline.seconds(arguments: ["-smokeLoadDeadline"]), 20, "a missing value falls back")

@@ -23,6 +23,9 @@ object TvSports {
 
     fun ensureLoaded() = RadarRepository.ensureLoaded()
 
+    /** The viewer's Retry after a failed feed: refetch now, bypassing the TTL (a press, never a timer). */
+    fun retryFixtures() = RadarRepository.refreshFixtures(force = true)
+
     fun nowMs(): Long = RadarTime.nowMs()
 
     /** The game screen's win-chance card (caption, one extra line, stale label), decided in shared Kotlin. Null when the game has no win-chance block. */

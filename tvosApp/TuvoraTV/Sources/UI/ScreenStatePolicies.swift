@@ -30,6 +30,23 @@ enum MatchSheetPhase: Equatable {
     static func failsAtDeadline(hasGroups: Bool) -> Bool { !hasGroups }
 }
 
+/// What the Sports hub shows for its fixtures feed (mirrors the shared RadarLoadPolicy.feed, which is internal to
+/// composeApp). `failed` is the repository's own flag (its fetch has a 45 s whole-call deadline): with nothing
+/// held the hub offers Retry instead of an empty-looking feed; held fixtures stay (offline shows the cache).
+enum SportsFeedPhase: Equatable {
+    case idle, loading, loaded, failed
+
+    static func resolve(hasTargets: Bool, hasContent: Bool, loading: Bool, failed: Bool) -> SportsFeedPhase {
+        if !hasTargets { return .idle }
+        if hasContent { return .loaded }
+        if loading { return .loading }
+        return failed ? .failed : .loaded
+    }
+
+    /// Retry is the viewer's press: it re-asks the full fixtures fetch (bypassing the TTL), never a timer.
+    static func retryForcesFetch(_ phase: SportsFeedPhase) -> Bool { phase == .failed }
+}
+
 /// How long a screen waits on a load before it stops showing a spinner and offers Retry. A spinner that
 /// nothing ever ends is the "spins forever" bug; the work may keep running, the screen stops waiting.
 enum LoadDeadline {
