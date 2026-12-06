@@ -265,7 +265,7 @@ internal class NewznabClient(
     private suspend fun get(url: HttpUrl): IndexerResponse = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(Request.Builder().url(url).header(USER_AGENT, agent())
             .header("Cache-Control", "no-store").build())
-        continuation.invokeOnCancellation { call.cancel() }
+        continuation.invokeOnCancellation { com.nuvio.app.core.network.SafeCallCancel.cancel(call) }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach indexer"))
