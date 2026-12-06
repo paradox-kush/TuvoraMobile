@@ -10,6 +10,7 @@ import com.nuvio.app.features.assistant.api.HandedOutKind
 import com.nuvio.app.features.assistant.internal.device.DeviceToolOutcome
 import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
 import com.nuvio.app.features.assistant.internal.device.WatchSharing
+import com.nuvio.app.features.assistant.internal.device.WatchSharingPolicy
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
@@ -24,7 +25,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DeviceToolRunnerTest {
-    private class FakeData : AssistantDeviceDataPort {
+    private class FakeData : FakeDataBase()
+
+    private open class FakeDataBase : AssistantDeviceDataPort {
         val bodies = mutableMapOf<String, String>()
         val asked = mutableListOf<Pair<String, Map<String, String>>>()
         var down = false
@@ -38,14 +41,14 @@ class DeviceToolRunnerTest {
             return bodies[path] ?: bodies.entries.firstOrNull { path.startsWith(it.key) }?.value ?: """{"results":[]}"""
         }
         override fun titleLanguage() = "en-US"
-        override suspend fun watchProgress() = progress
-        override suspend fun watched() = watched
+        override suspend fun watchProgress(): List<WatchProgressFact> = progress
+        override suspend fun watched(): List<WatchedFact> = watched
         override suspend fun guide(query: String?, fromMs: Long, toMs: Long, limit: Int) = guide
     }
 
     private val now = 1_796_502_600_000L // 2026-12-05 20:30 UTC
 
-    private fun runner(data: FakeData, region: String? = "GB") = DeviceToolRunner(
+    private fun runner(data: FakeDataBase, region: String? = "GB") = DeviceToolRunner(
         data = data, nowMs = { now }, zone = { TimeZone.UTC }, currentYear = { 2026 }, today = { "2026-12-05" }, region = { region },
     )
 
@@ -60,7 +63,7 @@ class DeviceToolRunnerTest {
         val data = FakeData()
         data.bodies["discover/movie"] = matrix
         data.watched = listOf(WatchedFact("tmdb:604", "movie", "The Matrix Reloaded", null, 2003, null, null, 1))
-        val out = runner(data).run("titles_discover", """{"type":"movie","genres":["science_fiction"]}""", WatchSharing.NOT_ASKED)
+        val out = runner(data).run("titles_discover", """{"type":"movie","genres":["science_fiction"]}""", WatchSharing.SHARED)
         val done = assertIs<DeviceToolOutcome.Done>(out)
         assertEquals(mapOf(HandedOutKind.TITLE to setOf("m603")), done.handedOut)
         val f = facts(out)
@@ -109,13 +112,48 @@ class DeviceToolRunnerTest {
     }
 
     @Test
-    fun `watch history asks first and shares nothing when declined`() = runTest {
+    fun `a connected account with the notice runs history with no consent outcome`() = runTest {
         val data = FakeData()
         data.progress = listOf(WatchProgressFact("tt1", "movie", "Film", null, null, null, 50, false, 10))
-        assertEquals(DeviceToolOutcome.NeedsConsent, runner(data).run("watch_history", "{}", WatchSharing.NOT_ASKED))
-        val declined = assertIs<DeviceToolOutcome.Done>(runner(data).run("watch_history", "{}", WatchSharing.DECLINED))
-        assertFalse("Film" in declined.modelOutput)
-        assertTrue(declined.handedOut.isEmpty())
+        val sharing = WatchSharingPolicy.sharing(noticeVersion = WatchSharingPolicy.NOTICE_VERSION, settingOn = true)
+        val out = assertIs<DeviceToolOutcome.Done>(runner(data).run("watch_history", "{}", sharing))
+        assertTrue("Film" in out.modelOutput)
+    }
+
+    @Test
+    fun `with sharing off history and progress say so and read nothing`() = runTest {
+        val data = object : FakeDataBase() {
+            override suspend fun watchProgress(): List<WatchProgressFact> = error("must not be read")
+            override suspend fun watched(): List<WatchedFact> = error("must not be read")
+        }
+        for (tool in listOf("watch_history", "watch_progress")) {
+            val out = assertIs<DeviceToolOutcome.Done>(runner(data).run(tool, """{"title":"Heat"}""", WatchSharing.OFF))
+            assertEquals(DeviceToolRunner.SHARING_OFF, facts(out)["error"]?.jsonPrimitive?.content, tool)
+            assertTrue("Assistant settings" in out.modelOutput, tool)
+            assertTrue(out.handedOut.isEmpty(), tool)
+        }
+    }
+
+    @Test
+    fun `with sharing off discover keeps watched titles and says why`() = runTest {
+        val data = object : FakeDataBase() {
+            override suspend fun watched(): List<WatchedFact> = error("must not be read")
+        }
+        data.bodies["discover/movie"] = matrix
+        val f = facts(runner(data).run("titles_discover", """{"type":"movie"}""", WatchSharing.OFF))
+        assertEquals(2, (f["titles"] as JsonArray).size)
+        assertTrue(DeviceToolRunner.NOT_WATCHED_OFF in f["not_applied"].toString())
+        assertFalse("Not watched yet" in f["criteria"].toString())
+    }
+
+    @Test
+    fun `sharing is on after the notice unless the setting is off`() {
+        assertEquals(WatchSharing.SHARED, WatchSharingPolicy.sharing(WatchSharingPolicy.NOTICE_VERSION, settingOn = true))
+        assertEquals(WatchSharing.OFF, WatchSharingPolicy.sharing(WatchSharingPolicy.NOTICE_VERSION, settingOn = false))
+        assertEquals(WatchSharing.NO_NOTICE, WatchSharingPolicy.sharing(null, settingOn = true))
+        assertTrue(WatchSharingPolicy.needsBanner(connected = true, noticeVersion = null))
+        assertFalse(WatchSharingPolicy.needsBanner(connected = true, noticeVersion = WatchSharingPolicy.NOTICE_VERSION))
+        assertFalse(WatchSharingPolicy.needsBanner(connected = false, noticeVersion = null))
     }
 
     @Test
@@ -134,7 +172,7 @@ class DeviceToolRunnerTest {
         val data = FakeData()
         data.progress = listOf(WatchProgressFact("tmdb:95396", "series", "Severance", null, 2, 4, 30, false, 5))
         data.bodies["tv/95396/season/2"] = """{"episodes":[{},{},{},{},{},{},{},{},{},{}]}"""
-        val out = assertIs<DeviceToolOutcome.Done>(runner(data).run("watch_progress", """{"title":"severance"}""", WatchSharing.NOT_ASKED))
+        val out = assertIs<DeviceToolOutcome.Done>(runner(data).run("watch_progress", """{"title":"severance"}""", WatchSharing.SHARED))
         val f = facts(out)
         assertEquals("6", f["episodes_left"].toString())
         assertEquals("30", f["episode_percent"].toString())
@@ -152,7 +190,7 @@ class DeviceToolRunnerTest {
     fun `the guide hands out programme ids and names why it is empty`() = runTest {
         val data = FakeData()
         data.guide = GuideRead.Ok(listOf(GuideProgrammeFact("BBC One", "News", now - 600_000, now + 600_000)))
-        val out = assertIs<DeviceToolOutcome.Done>(runner(data).run("guide_lookup", "{}", WatchSharing.NOT_ASKED))
+        val out = assertIs<DeviceToolOutcome.Done>(runner(data).run("guide_lookup", "{}", WatchSharing.SHARED))
         val id = out.programmes.keys.single()
         assertEquals(mapOf(HandedOutKind.PROGRAMME to setOf(id)), out.handedOut)
         assertEquals("true", ((facts(out)["programmes"] as JsonArray)[0] as JsonObject)["now"].toString())

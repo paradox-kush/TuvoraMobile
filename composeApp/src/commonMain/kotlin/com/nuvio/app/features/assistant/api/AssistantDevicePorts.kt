@@ -72,9 +72,21 @@ enum class GuideEmptyCause { NO_GUIDE, NO_FAVOURITE_CHANNELS, NO_MATCH }
 
 data class GuideProgrammeFact(val channel: String, val title: String, val startMs: Long, val endMs: Long)
 
-/** Port: the assistant's own per-profile choices on this device (PATTERN §7). Never synced. */
+/**
+ * Port: the assistant's own choices on this device (PATTERN §4.6, §7), for the ChatGPT connection here — never per
+ * profile, never per question, never synced.
+ */
 interface AssistantPrefsPort {
-    /** "Use what I watched for suggestions" (§4.6): off until the person says yes. */
-    suspend fun watchHistoryShared(profileId: String): Boolean
-    suspend fun setWatchHistoryShared(profileId: String, shared: Boolean)
+    /**
+     * The version of the data-use notice shown with this connection (on the connect screen, or once as a banner for
+     * a connection made before the notice existed); null = never shown. Connecting after seeing it is the consent.
+     */
+    suspend fun dataNoticeVersion(): Int?
+    suspend fun recordDataNotice(version: Int)
+    /** Disconnecting forgets it: the next connect shows the notice again. */
+    suspend fun clearDataNotice()
+
+    /** Assistant settings › "Use this profile's watch history": on unless the person turned it off. */
+    suspend fun watchSharingOn(): Boolean
+    suspend fun setWatchSharingOn(on: Boolean)
 }

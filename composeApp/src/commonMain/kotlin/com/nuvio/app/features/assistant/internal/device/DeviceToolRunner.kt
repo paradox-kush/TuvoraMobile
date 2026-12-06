@@ -22,8 +22,11 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Art for a handed-out title id: device-only, never sent to the model. */
 data class DeviceTitleArt(val name: String, val posterUrl: String?, val year: Int?)
 
-/** Whether this profile said yes to sharing recent titles (PATTERN §4.6). */
-enum class WatchSharing { SHARED, NOT_ASKED, DECLINED }
+/**
+ * Whether the watch-data tools may read this profile's history (decided by [WatchSharingPolicy]). [NO_NOTICE] only
+ * happens before the one-time banner of a connection older than the notice has shown; it is refused like [OFF].
+ */
+enum class WatchSharing { SHARED, OFF, NO_NOTICE }
 
 /** What one device tool call produced. */
 sealed interface DeviceToolOutcome {
@@ -37,9 +40,6 @@ sealed interface DeviceToolOutcome {
         val programmes: Map<String, GuideSlot> = emptyMap(),
         val progress: Map<String, ProgressAnswer> = emptyMap(),
     ) : DeviceToolOutcome
-
-    /** watch_history without the person's yes: ask them first (the turn ends with the choice). */
-    data object NeedsConsent : DeviceToolOutcome
 
     /** The title database could not be reached and nothing was resolved (T8: the turn ends with Try again). */
     data object TitleDatabaseDown : DeviceToolOutcome
@@ -66,18 +66,18 @@ class DeviceToolRunner(
     private val gate = Semaphore(MAX_IN_FLIGHT)
 
     suspend fun run(name: String, argumentsJson: String, sharing: WatchSharing): DeviceToolOutcome = when (name) {
-        DeviceToolCatalog.TITLES_DISCOVER -> discover(argumentsJson)
+        DeviceToolCatalog.TITLES_DISCOVER -> discover(argumentsJson, sharing)
         DeviceToolCatalog.TITLES_LOOKUP -> lookup(argumentsJson)
         DeviceToolCatalog.TITLES_AVAILABILITY -> availability(argumentsJson)
         DeviceToolCatalog.WATCH_HISTORY -> history(argumentsJson, sharing)
-        DeviceToolCatalog.WATCH_PROGRESS -> progress(argumentsJson)
+        DeviceToolCatalog.WATCH_PROGRESS -> if (sharing == WatchSharing.SHARED) progress(argumentsJson) else sharingOff()
         DeviceToolCatalog.GUIDE_LOOKUP -> guide(argumentsJson)
         else -> error("invalid_arguments", "No device tool has that name.")
     }
 
     // ------------------------------------------------------------------ titles_discover
 
-    private suspend fun discover(raw: String): DeviceToolOutcome {
+    private suspend fun discover(raw: String, sharing: WatchSharing): DeviceToolOutcome {
         val parsed = TitlesDiscoverArgs.parse(raw, currentYear())
         val (args, ignored) = when (parsed) {
             is ArgsResult.Invalid -> return error("invalid_arguments", parsed.message)
@@ -92,21 +92,25 @@ class DeviceToolRunner(
                 val pages = requests.mapIndexed { i, d ->
                     async { fetch(d.request)?.let { TmdbParse.results(it, medias[i]) } }
                 }.awaitAll()
-                val seen = if (args.includeWatched) null else watchSeen()
+                // Leaving out what this profile watched reads its history: only while sharing is on.
+                val seen = if (args.includeWatched || sharing != WatchSharing.SHARED) null else watchSeen()
                 pages to seen
             }
         }
         val (pages, seen) = (outcome as? LoadOutcome.Loaded)?.value ?: return DeviceToolOutcome.TitleDatabaseDown
         if (pages.all { it == null }) return DeviceToolOutcome.TitleDatabaseDown
         val unapplied = (plan.notApplied + requests.flatMap { it.notApplied }).toMutableList()
+        val filtersWatched = !args.includeWatched && seen != null
+        if (!args.includeWatched && sharing != WatchSharing.SHARED) unapplied += NOT_WATCHED_OFF
         pages.forEachIndexed { i, p -> if (p == null) unapplied += "${medias[i].label} (could not be checked)" }
         val merged = TitleShaping.merge(pages.filterNotNull(), args.sort)
         val filtered = TitleShaping.filter(
             merged, args.excludeIds, seen?.ids.orEmpty(), seen?.names.orEmpty(), args.includeWatched, args.limit,
         )
+        val shownArgs = if (filtersWatched) args else args.copy(includeWatched = true)
         val facts = obj(
             "titles" to JsonArray(filtered.kept.map(TitleShaping::titleJson)),
-            "criteria" to JsonPrimitive(TitleShaping.criteria(args, unapplied).joinToString(" · ")),
+            "criteria" to JsonPrimitive(TitleShaping.criteria(shownArgs, unapplied).joinToString(" · ")),
             "not_applied" to unapplied.takeIf { it.isNotEmpty() }?.let { strings(it) },
             "left_out_watched" to filtered.leftOutWatched.takeIf { it > 0 }?.let(::JsonPrimitive),
             "ignored" to ignored.takeIf { it.isNotEmpty() }?.let { strings(it) },
@@ -195,17 +199,7 @@ class DeviceToolRunner(
     // ------------------------------------------------------------------ watch_history
 
     private suspend fun history(raw: String, sharing: WatchSharing): DeviceToolOutcome {
-        when (sharing) {
-            WatchSharing.NOT_ASKED -> return DeviceToolOutcome.NeedsConsent
-            WatchSharing.DECLINED -> {
-                val facts = obj(
-                    "shared" to JsonPrimitive(false),
-                    "message" to JsonPrimitive("The person chose not to share what they watched. Suggest without it, or ask for a show they like."),
-                )
-                return DeviceToolOutcome.Done(facts.toString(), null)
-            }
-            WatchSharing.SHARED -> Unit
-        }
+        if (sharing != WatchSharing.SHARED) return sharingOff()
         val limit = (WatchHistoryArgs.parse(raw) as? ArgsResult.Ok)?.args?.limit ?: WatchHistoryArgs.MAX
         val outcome = BoundedLoad.run(LoadSurface.ASSISTANT_DEVICE_TOOL) { data.watchProgress() to data.watched() }
         val (progress, watched) = (outcome as? LoadOutcome.Loaded)?.value
@@ -362,6 +356,15 @@ class DeviceToolRunner(
         titles = hits.associate { it.id to DeviceTitleArt(it.name, it.posterUrl, it.year) },
     )
 
+    /** History sharing is off (Assistant settings): no watch data is read, and the reply says where to turn it on. */
+    private fun sharingOff(): DeviceToolOutcome.Done {
+        val o = obj(
+            "error" to JsonPrimitive(SHARING_OFF),
+            "message" to JsonPrimitive(SHARING_OFF_MESSAGE),
+        )
+        return DeviceToolOutcome.Done(o.toString(), null)
+    }
+
     private fun error(code: String, message: String): DeviceToolOutcome.Done {
         val o = obj("error" to JsonPrimitive(code), "message" to JsonPrimitive(message))
         return DeviceToolOutcome.Done(o.toString(), null)
@@ -376,6 +379,11 @@ class DeviceToolRunner(
     companion object {
         const val MAX_IN_FLIGHT = 6
         const val MAX_SERVICES = 3
+        const val SHARING_OFF = "history_sharing_off"
+        const val SHARING_OFF_MESSAGE =
+            "History sharing is off for the assistant, so this profile's watch history and progress can't be used. " +
+                "Tell the person they can turn it on in Assistant settings (the gear in the assistant panel), and help without it."
+        const val NOT_WATCHED_OFF = "not watched yet (history sharing is off)"
 
         /** A JSON object without the null fields (absent costs no tokens). */
         fun obj(vararg fields: Pair<String, JsonElement?>): JsonObject =
