@@ -800,7 +800,7 @@ struct MatchChannelsSheet: View {
             } else if groups.isEmpty && matching {
                 message("Finding channels…")
             } else if groups.isEmpty && failed {
-                message("Couldn't load channels from your providers. Please try again.")
+                message(PlaylistCopy.sportsLoadFailed)
             } else if groups.isEmpty {
                 message("None of your channels list this match. Matching depends on your playlist's EPG and channel names.")
             } else {

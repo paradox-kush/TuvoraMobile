@@ -930,9 +930,9 @@ struct IptvSettingsDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
-            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: "Paste your IPTV portal or M3U URL to add a provider.")
+            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: PlaylistCopy.settingsSubtitle)
             SettingsGroupCard {
-                SettingsActionRow(title: "Add IPTV account", subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
+                SettingsActionRow(title: PlaylistCopy.addRowTitle, subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
                     TvPlaylists.shared.clearError()
                     dialogs.push(.playlistForm(PlaylistFormModel(editing: nil)))
                 }
@@ -1224,7 +1224,7 @@ private struct PlaylistFormDialog: View {
     var body: some View {
         let validating = xtream?.isValidating ?? false
         NuvioDialog(title: form.editing != nil ? "Edit Playlist" : "Add Playlist",
-                    subtitle: form.editing != nil ? "Update this playlist's source and options" : "Add an IPTV source and choose its options",
+                    subtitle: form.editing != nil ? PlaylistCopy.formSubtitleEdit : PlaylistCopy.formSubtitleAdd,
                     width: dp(760)) {
             VStack(alignment: .leading, spacing: dp(16)) {
                 label("Source Type")
