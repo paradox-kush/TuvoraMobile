@@ -7,6 +7,8 @@ enum PlaylistCopy {
     static let formSubtitleEdit = "Update this playlist and its options"
     static let formSubtitleAdd = "Add a playlist and choose its options"
     static let integrationsSubtitle = "Add a playlist by URL"
+    static let showIptvFirst = "Show IPTV playlists first"
+    static let typeLabel = "Playlist Type"
     static let noSeries = "This playlist has no series"
     static let noMovies = "This playlist has no movies"
     static let noLive = "This playlist has no live channels"
@@ -14,7 +16,7 @@ enum PlaylistCopy {
     static let sportsLoadFailed = "Couldn't load channels from your playlists. Please try again."
 
     static var all: [String] {
-        [settingsSubtitle, addRowTitle, formSubtitleEdit, formSubtitleAdd, integrationsSubtitle,
+        [settingsSubtitle, addRowTitle, formSubtitleEdit, formSubtitleAdd, integrationsSubtitle, showIptvFirst, typeLabel,
          noSeries, noMovies, noLive, emptyCategory, sportsLoadFailed]
     }
 }

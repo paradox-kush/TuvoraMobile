@@ -311,7 +311,7 @@ struct SetupCodeScreen: View {
         TvProviderSetup.shared.finish()
         dialogs.pop()
         // DR-40: a finished setup lands on the new playlist's Live TV, not its details page.
-        AfterSaveDestination.forSetupCode(openKey: key).openLiveTvIfNeeded()
+        TvAfterSaveDestination.forSetupCode(openKey: key).openLiveTvIfNeeded()
     }
 
     private var waitKey: String { "\(scenePhase == .active)-\(typedHere)-\(state.phase == .entry)-\(state.onDevice)" }

@@ -1259,7 +1259,7 @@ private struct PlaylistFormDialog: View {
                     subtitle: form.editing != nil ? PlaylistCopy.formSubtitleEdit : PlaylistCopy.formSubtitleAdd,
                     width: dp(760)) {
             VStack(alignment: .leading, spacing: dp(16)) {
-                label("Source Type")
+                label(PlaylistCopy.typeLabel)
                 HStack(spacing: dp(8)) {
                     ForEach(sources, id: \.0) { id, title in
                         SettingsChoiceChip(label: title, selected: form.sourceType == id) { form.sourceType = id }
@@ -1428,7 +1428,7 @@ private struct PlaylistFormDialog: View {
             guard ok.boolValue else { return }
             DispatchQueue.main.async {
                 let idsAfter = TvPlaylists.shared.state.value.accounts.map(\.id)
-                let destination = AfterSaveDestination.forSave(editing: isEdit, idsBefore: idsBefore, idsAfter: idsAfter)
+                let destination = TvAfterSaveDestination.forSave(editing: isEdit, idsBefore: idsBefore, idsAfter: idsAfter)
                 dialogs.pop()
                 destination.openLiveTvIfNeeded()
             }
@@ -1656,7 +1656,7 @@ private struct PlaybackSettingsDetail: View {
                                   isOn: player?.streamAutoPlayNextEpisodeEnabled ?? true) {
                     PlayerSettingsRepository.shared.setStreamAutoPlayNextEpisodeEnabled(enabled: !(player?.streamAutoPlayNextEpisodeEnabled ?? true))
                 }
-                SettingsToggleRow(title: "Show IPTV sources first",
+                SettingsToggleRow(title: PlaylistCopy.showIptvFirst,
                                   subtitle: "IPTV movies and episodes appear above add-on sources, and autoplay tries them first.",
                                   isOn: player?.showIptvSourcesFirst ?? false) {
                     PlayerSettingsRepository.shared.setShowIptvSourcesFirst(enabled: !(player?.showIptvSourcesFirst ?? false))
