@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,7 +100,9 @@ fun ReorderableCollectionItemScope.NuvioDragHandle(
     modifier: Modifier = Modifier,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    IconButton(
+    NuvioIconActionButton(
+        icon = Icons.Rounded.Menu,
+        contentDescription = contentDescription,
         modifier = modifier.draggableHandle(
             onDragStarted = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -110,14 +111,9 @@ fun ReorderableCollectionItemScope.NuvioDragHandle(
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
         ),
+        tint = tint,
         onClick = {},
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Menu,
-            contentDescription = contentDescription,
-            tint = tint,
-        )
-    }
+    )
 }
 
 @Composable
