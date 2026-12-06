@@ -2,7 +2,7 @@ package com.nuvio.app.features.assistant.pairing
 
 import com.nuvio.app.features.assistant.api.DeliverStatus
 import com.nuvio.app.features.assistant.api.RelayResult
-import com.nuvio.app.features.assistant.internal.pairing.RelayRpc
+import com.nuvio.app.features.assistant.api.RelayRpc
 import com.nuvio.app.features.assistant.internal.pairing.SupabasePairingRelay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json

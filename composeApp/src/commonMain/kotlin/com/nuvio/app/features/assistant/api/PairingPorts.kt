@@ -1,6 +1,9 @@
 package com.nuvio.app.features.assistant.api
 
 import com.nuvio.app.features.assistant.connection.api.ConnectionError
+import com.nuvio.app.features.assistant.internal.pairing.SupabasePairingRelay
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlin.time.Instant
 
 /*
@@ -77,3 +80,16 @@ sealed interface TvConnectOutcome {
 interface SignerAuthorizationPort {
     suspend fun connectTv(pairingId: String, tvPublicKey: String, source: PairingKeySource): TvConnectOutcome
 }
+
+/**
+ * One Supabase RPC call. The composition root wires it to the signed-in client
+ * (`client.postgrest.rpc(name, params).decodeAs<JsonElement>()`), so this feature names no foreign global. Throws on
+ * any transport or server error; the relay classifies it.
+ */
+fun interface RelayRpc {
+    suspend fun call(name: String, params: JsonObject): JsonElement
+}
+
+
+/** The relay over Supabase RPCs; [rpc] is wired at the composition root. */
+fun createPairingRelay(rpc: RelayRpc): PairingRelayPort = SupabasePairingRelay(rpc)

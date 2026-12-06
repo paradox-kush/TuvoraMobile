@@ -3,6 +3,7 @@ package com.nuvio.app.features.assistant.internal.pairing
 import com.nuvio.app.features.assistant.api.DeliverStatus
 import com.nuvio.app.features.assistant.api.OpenPairing
 import com.nuvio.app.features.assistant.api.PairingRelayPort
+import com.nuvio.app.features.assistant.api.RelayRpc
 import com.nuvio.app.features.assistant.api.RelayResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -14,15 +15,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Instant
-
-/**
- * One Supabase RPC call. The composition root wires it to the signed-in client
- * (`client.postgrest.rpc(name, params).decodeAs<JsonElement>()`), so this feature names no foreign global. Throws on
- * any transport or server error; the relay classifies it.
- */
-fun interface RelayRpc {
-    suspend fun call(name: String, params: JsonObject): JsonElement
-}
 
 /**
  * The signer's half of the relay (PAIRING_CONTRACT §2): `assistant_pairing_list_open` and `assistant_pairing_deliver`.
