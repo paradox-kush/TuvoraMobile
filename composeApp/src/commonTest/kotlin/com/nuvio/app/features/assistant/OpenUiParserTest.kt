@@ -61,7 +61,7 @@ class OpenUiParserTest {
     }
 
     @Test
-    fun `constructs outside the Tuvora profile cost one block, not the answer`() {
+    fun `constructs outside the Tuvora profile cost one block and not the answer`() {
         val node = root(
             """
             root = Answer([Text("ok"), Query("x"), Text(${'$'}count), Text(@Now), Text(a + b), Text(x ? "y" : "z"), Text(r1.name), missing])

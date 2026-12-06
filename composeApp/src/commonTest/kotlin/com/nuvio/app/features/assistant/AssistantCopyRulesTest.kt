@@ -15,7 +15,7 @@ class AssistantCopyRulesTest {
 
     private val failureTexts: List<String> = FailureCopy.entries.flatMap { copy ->
         listOf(AssistantCopy.failureTitle(copy), AssistantCopy.failureBody(copy, AssistantFailure(copy, emptyList(), reason = "test")))
-    } + ConnectFailure.entries.flatMap { AssistantCopy.connectFailure(it).toList() } +
+    } + ConnectFailure.entries.flatMap { AssistantCopy.connectFailure(it, waitMinutes = 3).toList() } +
         FailureAction.entries.map(AssistantCopy::action)
 
     @Test
@@ -47,9 +47,27 @@ class AssistantCopyRulesTest {
     }
 
     @Test
-    fun `a failed Undo does not send people to one screen, since it can follow a playlist delete`() {
+    fun `a failed Undo does not send people to one screen since it can follow a playlist delete`() {
         val body = AssistantCopy.failureBody(FailureCopy.U1_UNDO_CHANGED, null)
         assertFalse(body.contains("Collections"), body)
         assertTrue(body.contains("Nothing was changed"), body)
+    }
+
+    @Test
+    fun `on TV an expired Undo is replaced by a line and never vanishes`() {
+        assertEquals("Undo is no longer available", AssistantCopy.UNDO_LAPSED, "DR-50")
+    }
+
+    @Test
+    fun `pairing refusals say nothing was sent or connected`() {
+        assertTrue(AssistantCopy.PAIRING_KEY_MISMATCH.endsWith("Nothing was sent."))
+        assertTrue(AssistantCopy.PAIRING_EXPIRED.endsWith("Nothing was connected."))
+        assertFalse(AssistantCopy.PAIRING_NEW_CODE.contains("try again", ignoreCase = true), "DR-46")
+    }
+
+    @Test
+    fun `a timed-out sign-in states the wait this surface used`() {
+        assertTrue("after 3 minutes" in AssistantCopy.connectFailure(ConnectFailure.TIMED_OUT, waitMinutes = 3).second)
+        assertTrue("after 5 minutes" in AssistantCopy.connectFailure(ConnectFailure.TIMED_OUT, waitMinutes = 5).second)
     }
 }
