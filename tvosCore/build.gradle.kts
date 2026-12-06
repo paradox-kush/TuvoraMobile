@@ -326,6 +326,9 @@ kotlin {
             // Kids marker + profile-management PIN gate (KidsProfilePolicy, ProfileSavePayloads, ProfileEditGate):
             // shared pure code Apple TV's editor and picker run on. Own folder so the other profiles tests stay out.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/profiles/kids"))
+            // Ask (assistant): the shared connection, chat controller, wire, parser and TV-pairing logic Apple TV
+            // runs on, incl. the pairing golden-vector fixture (PairingCryptoConformance, called by a platform test).
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.
