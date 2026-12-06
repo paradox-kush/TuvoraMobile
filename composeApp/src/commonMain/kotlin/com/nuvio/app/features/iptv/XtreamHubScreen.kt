@@ -161,6 +161,16 @@ fun XtreamHubScreen(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { XtreamHubRepository.followAccounts() }
     }
 
+    // DR-40: a playlist just added or paired lands here on its Live TV tab.
+    val requestedAccountId by com.nuvio.app.navigation.IptvHubRequest.accountId.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedAccountId, state.accounts) {
+        val id = requestedAccountId ?: return@LaunchedEffect
+        if (state.accounts.none { it.id == id }) return@LaunchedEffect
+        XtreamHubRepository.selectAccount(id)
+        XtreamHubRepository.selectSection(XtreamHubSection.LIVE)
+        com.nuvio.app.navigation.IptvHubRequest.consume()
+    }
+
     // Only a LOADED empty list means "no playlists": the first composition happens before the
     // LaunchedEffect above runs ensureLoaded, and painting the add-a-playlist state over a
     // populated hub for that beat read as data loss (field-reported flash).

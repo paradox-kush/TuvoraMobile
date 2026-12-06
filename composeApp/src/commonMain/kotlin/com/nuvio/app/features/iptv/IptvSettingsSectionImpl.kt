@@ -30,6 +30,8 @@ internal fun playlistFormTitleOverride(editTitle: String, isEditing: () -> Boole
 internal class IptvSettingsNavigation(
     private val open: (SettingsPage) -> Unit,
     private val back: () -> Unit,
+    /** DR-40: open the IPTV hub on this playlist's Live TV tab (a no-op where there is no hub to open). */
+    private val openLiveTv: (String) -> Unit = {},
 ) {
     fun openPlaylistForm() = open(SettingsPage.IptvAddPlaylist)
     fun openContent() = open(SettingsPage.IptvContent)
@@ -37,20 +39,23 @@ internal class IptvSettingsNavigation(
     fun openSetupPreview() = open(SettingsPage.IptvSetupPreview)
     fun openCategoryChecklist() = open(SettingsPage.IptvCategoryChecklist)
 
-    /** A successful Add/Edit save returns to the playlist list the form was opened from. */
-    fun playlistFormDone() = back()
+    /**
+     * A successful Add/Edit save leaves the form (one pop). An edit returns to the playlist list it was opened
+     * from; an add then lands on the new playlist's Live TV (DR-40, [AfterSaveDestination]).
+     */
+    fun playlistFormDone(destination: AfterSaveDestination = AfterSaveDestination.BackToList) {
+        back()
+        if (destination is AfterSaveDestination.LiveTv) openLiveTv(destination.accountId)
+    }
 
     /**
      * A redeemed setup code ([SetupCompletionNavigation]): leave the preview (and the Add Playlist page under it)
-     * as every finished form does, then open the new playlist's details when it is on this device — so Back from
-     * there returns to the playlist list, never to a preview whose code has been used.
+     * as every finished form does, then land on the new playlist's Live TV when it is on this device (DR-40) —
+     * never back on a preview whose code has been used.
      */
     fun setupDone(plan: SetupCompletionPlan) {
         repeat(plan.pops) { back() }
-        plan.openDetailsKey?.let { key ->
-            XtreamPlaylistDetailsPage.open(key)
-            openPlaylistDetails()
-        }
+        plan.openDetailsKey?.let(openLiveTv)
     }
 
     /** Remove finished: leave the details of a playlist that no longer exists. */
@@ -104,7 +109,11 @@ internal object IptvSettingsSectionImpl : IptvSettingsSection {
         onNavigateBack: () -> Unit,
     ): Boolean {
         val xtreamState = (state as IptvSettingsStateHandle).xtream
-        val navigation = IptvSettingsNavigation(open = onPageChange, back = onNavigateBack)
+        val navigation = IptvSettingsNavigation(
+            open = onPageChange,
+            back = onNavigateBack,
+            openLiveTv = com.nuvio.app.navigation.IptvHubRequest::request,
+        )
         when (page) {
             SettingsPage.Iptv -> xtreamSettingsContent(
                 isTablet = isTablet,
@@ -140,7 +149,7 @@ internal object IptvSettingsSectionImpl : IptvSettingsSection {
             }
             SettingsPage.IptvSetupPreview -> xtreamSetupPreviewContent(
                 isTablet = isTablet,
-                onCancelled = navigation::playlistFormDone,
+                onCancelled = { navigation.playlistFormDone() },
                 onCompleted = { completion -> navigation.setupDone(SetupCompletionNavigation.plan(completion, SetupPreviewEntry.fromAddPage)) },
             )
             SettingsPage.IptvAddPlaylist -> xtreamAddPlaylistContent(
