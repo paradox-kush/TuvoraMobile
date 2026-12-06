@@ -77,6 +77,12 @@ private enum class UploadMessage(val resource: StringResource) {
 @Composable
 fun ProfileEditScreen(
     profile: NuvioProfile? = null,
+    /**
+     * The profile whose session this editor was opened from, or null when opened from the "Who's
+     * watching?" picker (nobody is inside a profile there). Drives the kids-flag lock and is passed
+     * unchanged to the save, so the UI and the repository gate agree. Never the last-active profile.
+     */
+    editorActiveProfile: NuvioProfile?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
     modifier: Modifier = Modifier,
@@ -97,6 +103,16 @@ fun ProfileEditScreen(
     var selectedBackgroundId by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundId) }
     var selectedBackgroundUrl by rememberSaveable { mutableStateOf(currentProfile?.profileBackgroundUrl) }
     var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
+    var isKids by rememberSaveable { mutableStateOf(currentProfile?.isKids ?: false) }
+    val canChangeKids = KidsProfilePolicy.canChangeKidsFlag(editorActiveProfile)
+    // Judge the hint on the account as it would be saved, so it shows while a first kids profile is
+    // being set up, not only after.
+    val showNoPinHint = remember(profileState.profiles, currentProfile?.profileIndex, isKids) {
+        val asSaved = profileState.profiles.map {
+            if (it.profileIndex == currentProfile?.profileIndex) it.copy(isKids = isKids) else it
+        } + listOfNotNull(NuvioProfile(isKids = true).takeIf { currentProfile == null && isKids })
+        ProfileEditGatePolicy.noPinHint(asSaved)
+    }
     var isSaving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
@@ -176,6 +192,10 @@ fun ProfileEditScreen(
                 usesPrimaryAddons = usesPrimaryAddons,
                 onNameChange = { name = it },
                 onUsesPrimaryAddonsChange = { usesPrimaryAddons = it },
+                isKids = isKids,
+                canChangeKids = canChangeKids,
+                showNoPinHint = showNoPinHint,
+                onKidsChange = { isKids = it },
                 selectedAvatar = visibleAvatarItem,
                 customAvatarUrl = customAvatarUrl,
                 accentColor = previewAccent,
@@ -415,6 +435,8 @@ fun ProfileEditScreen(
                                 avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
                                 avatarUrl = customAvatarUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
+                                isKids = isKids,
+                                editorActiveProfile = editorActiveProfile,
                             )
                         } else {
                             ProfileRepository.updateProfile(
@@ -426,6 +448,8 @@ fun ProfileEditScreen(
                                 profileBackgroundId = selectedBackgroundId,
                                 profileBackgroundUrl = selectedBackgroundUrl,
                                 usesPrimaryAddons = usesPrimaryAddons,
+                                isKids = isKids,
+                                editorActiveProfile = editorActiveProfile,
                             )
                         }
                         isSaving = false
@@ -608,6 +632,10 @@ private fun ProfileIdentityCard(
     usesPrimaryAddons: Boolean,
     onNameChange: (String) -> Unit,
     onUsesPrimaryAddonsChange: (Boolean) -> Unit,
+    isKids: Boolean,
+    canChangeKids: Boolean,
+    showNoPinHint: Boolean,
+    onKidsChange: (Boolean) -> Unit,
     selectedAvatar: AvatarCatalogItem?,
     customAvatarUrl: String?,
     accentColor: Color,
@@ -735,6 +763,18 @@ private fun ProfileIdentityCard(
                 checked = usesPrimaryAddons,
                 onCheckedChange = onUsesPrimaryAddonsChange,
             )
+
+            ProfileOptionRow(
+                title = stringResource(Res.string.profile_kids),
+                description = stringResource(Res.string.profile_kids_description),
+                checked = isKids,
+                onCheckedChange = onKidsChange,
+                enabled = canChangeKids,
+                note = listOfNotNull(
+                    if (canChangeKids) null else stringResource(Res.string.profile_kids_locked),
+                    if (showNoPinHint) stringResource(Res.string.profile_kids_no_pin_hint) else null,
+                ).joinToString("\n").ifEmpty { null },
+            )
         }
     }
 }
@@ -746,6 +786,8 @@ private fun ProfileOptionRow(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    note: String? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -767,11 +809,19 @@ private fun ProfileOptionRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            note?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,

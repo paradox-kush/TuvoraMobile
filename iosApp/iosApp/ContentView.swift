@@ -1092,6 +1092,8 @@ private struct NativeProfileItem: Identifiable, Equatable {
     let avatarURL: URL?
     let pinEnabled: Bool
     let active: Bool
+    let kidsTag: String
+    let accessibilityLabel: String
 
     init(_ option: NativeProfileOption) {
         id = option.profileIndex
@@ -1103,6 +1105,8 @@ private struct NativeProfileItem: Identifiable, Equatable {
         avatarURL = option.avatarImageUrl.flatMap(URL.init(string:))
         pinEnabled = option.pinEnabled
         active = option.active
+        kidsTag = option.isKids ? option.kidsTag : ""
+        accessibilityLabel = option.accessibilityLabel
     }
 }
 
@@ -1280,9 +1284,16 @@ private struct NativeProfileSwitcherView: View {
                                         .font(.caption)
                                         .lineLimit(1)
                                         .frame(width: 64)
+                                    if !profile.kidsTag.isEmpty {
+                                        Text(profile.kidsTag)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(profile.accessibilityLabel.isEmpty ? profile.name : profile.accessibilityLabel)
                             .disabled(model.isSubmitting)
                         }
 

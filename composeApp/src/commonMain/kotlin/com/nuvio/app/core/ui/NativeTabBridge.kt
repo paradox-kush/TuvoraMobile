@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.profile_kids
+import nuvio.composeapp.generated.resources.profile_kids_tag
+import org.jetbrains.compose.resources.getString
 
 internal enum class NativeNavigationTab {
     Home,
@@ -93,6 +97,12 @@ data class NativeProfileOption(
     val avatarBackgroundColorHex: String?,
     val pinEnabled: Boolean,
     val active: Boolean,
+    /** Kids profile marker; the native switcher shows [kidsTag] under the name. */
+    val isKids: Boolean = false,
+    /** Localized "Kids" tag (profile_kids_tag), resolved here so Swift needs no string of its own. */
+    val kidsTag: String = "",
+    /** Screen-reader label for a kids profile ("<name>, Kids profile"); empty otherwise. */
+    val accessibilityLabel: String = "",
 )
 
 data class NativeProfileSwitcherState(
@@ -110,6 +120,16 @@ class NativeProfileSwitcherController {
     internal val selectedProfileIndices = profileSelections.receiveAsFlow()
     internal val requestedManageProfiles = manageProfileRequests.receiveAsFlow()
 
+    // Localized once; observeState resolves them before its first emission. currentState() is
+    // synchronous, so before that it simply shows no tag.
+    private var kidsTag: String = ""
+    private var kidsProfileLabel: String = ""
+
+    private suspend fun resolveKidsStrings() {
+        if (kidsTag.isEmpty()) kidsTag = getString(Res.string.profile_kids_tag)
+        if (kidsProfileLabel.isEmpty()) kidsProfileLabel = getString(Res.string.profile_kids)
+    }
+
     fun currentState(): NativeProfileSwitcherState = nativeState(
         profilesLoaded = ProfileRepository.state.value.isLoaded,
         profiles = ProfileRepository.state.value.profiles,
@@ -121,6 +141,7 @@ class NativeProfileSwitcherController {
         observationJob?.cancel()
         observationJob = scope.launch {
             combine(ProfileRepository.state, AvatarRepository.avatars) { state, avatars ->
+                resolveKidsStrings()
                 nativeState(
                     profilesLoaded = state.isLoaded,
                     profiles = state.profiles,
@@ -152,6 +173,13 @@ class NativeProfileSwitcherController {
                 avatarBackgroundColorHex = avatar?.bgColor,
                 pinEnabled = profile.pinEnabled,
                 active = profile.profileIndex == activeProfileIndex,
+                isKids = profile.isKids,
+                kidsTag = if (profile.isKids) kidsTag else "",
+                accessibilityLabel = if (profile.isKids && kidsProfileLabel.isNotEmpty()) {
+                    "${profile.name}, $kidsProfileLabel"
+                } else {
+                    ""
+                },
             )
         }
         return NativeProfileSwitcherState(

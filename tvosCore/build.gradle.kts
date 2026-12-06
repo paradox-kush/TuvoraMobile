@@ -323,6 +323,9 @@ kotlin {
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/collection/mcp"))
             // Copy Settings: the shared policy + controller tests run on tvOS too.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/profilecopy"))
+            // Kids marker + profile-management PIN gate (KidsProfilePolicy, ProfileSavePayloads, ProfileEditGate):
+            // shared pure code Apple TV's editor and picker run on. Own folder so the other profiles tests stay out.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/profiles/kids"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.
