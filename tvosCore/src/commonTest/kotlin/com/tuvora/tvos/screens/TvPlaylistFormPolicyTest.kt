@@ -242,4 +242,17 @@ class TvPlaylistFormPolicyTest {
         assertTrue(TvPlaylistFormPolicy.showsDeviceIdFields("auto"))
         assertFalse(TvPlaylistFormPolicy.showsDeviceIdFields("blank"))
     }
+
+    @Test
+    fun `stalker advanced identity section starts closed on a fresh form`() {
+        assertFalse(TvPlaylistFormPolicy.identityStartsOpen(TvPlaylistFormPolicy.empty(SOURCE_TYPE_STALKER)))
+    }
+
+    @Test
+    fun `stalker advanced identity section opens when an identity value is saved`() {
+        val fresh = TvPlaylistFormPolicy.empty(SOURCE_TYPE_STALKER)
+        assertTrue(TvPlaylistFormPolicy.identityStartsOpen(fresh.copy(deviceId = "box-1")))
+        assertTrue(TvPlaylistFormPolicy.identityStartsOpen(fresh.copy(stbModel = "MAG254")))
+        assertTrue(TvPlaylistFormPolicy.identityStartsOpen(fresh.copy(deviceIdMode = "blank")))
+    }
 }
