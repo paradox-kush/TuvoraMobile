@@ -26,4 +26,21 @@ class ProgrammeSheetActionsTest {
     fun `a future programme with no recordings still offers Remind`() {
         assertEquals(listOf(Action.REMIND), ProgrammeSheetActions.actions(now + 60_000, now, canRecord = false))
     }
+
+    @Test
+    fun `a future programme with a Record button has Remind beside it`() {
+        assertEquals(ProgrammeSheetActions.RemindPlacement.BESIDE_RECORD, ProgrammeSheetActions.remindPlacement(now + 60_000, now, recordButtonShown = true))
+    }
+
+    @Test
+    fun `a future programme with no Record button still gets Remind on its own`() {
+        // Scheduled, already saved, unavailable, preparing or failed: the record offer is not Record.
+        assertEquals(ProgrammeSheetActions.RemindPlacement.STANDALONE, ProgrammeSheetActions.remindPlacement(now + 60_000, now, recordButtonShown = false))
+    }
+
+    @Test
+    fun `a started programme gets no Remind whatever the record offer`() {
+        assertEquals(ProgrammeSheetActions.RemindPlacement.NONE, ProgrammeSheetActions.remindPlacement(now - 1, now, recordButtonShown = true))
+        assertEquals(ProgrammeSheetActions.RemindPlacement.NONE, ProgrammeSheetActions.remindPlacement(now - 1, now, recordButtonShown = false))
+    }
 }

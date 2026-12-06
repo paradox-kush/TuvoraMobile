@@ -109,6 +109,12 @@ internal fun ProgrammeRecordSection(
     val work by controller.work.collectAsStateWithLifecycle()
     LaunchedEffect(channel.contentId, programme.startMs) { controller.open(channel) }
 
+    // DR-42: Remind me beside the Record button when there is one, on its own in every other state of a future programme.
+    val recordButtonShown = (prep as? RecordPrep.Ready)?.let {
+        ProgrammeRecordPolicy.offer(it.channel, programme.startMs, programme.endMs, nowMs, port.capabilities, state) is RecordOffer.Record
+    } == true
+    val remindPlacement = ProgrammeSheetActions.remindPlacement(programme.startMs, nowMs, recordButtonShown)
+
     Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
         when (val p = prep) {
             RecordPrep.Preparing -> Unit
@@ -142,7 +148,7 @@ internal fun ProgrammeRecordSection(
                                 onClick = { controller.record(p.channel, programme, description) },
                                 modifier = Modifier.weight(1f),
                             )
-                            remind?.invoke(Modifier.weight(1f))
+                            if (remindPlacement == ProgrammeSheetActions.RemindPlacement.BESIDE_RECORD) remind?.invoke(Modifier.weight(1f))
                             if (ProgrammeRecordPolicy.seriesOffer(p.channel, programme.title, port.capabilities, state) == SeriesOffer.Record) {
                                 NuvioSheetActionButton(
                                     icon = Icons.Filled.Schedule,
@@ -186,6 +192,9 @@ internal fun ProgrammeRecordSection(
                     )
                 }
             }
+        }
+        if (remindPlacement == ProgrammeSheetActions.RemindPlacement.STANDALONE) {
+            remind?.invoke(Modifier.fillMaxWidth())
         }
     }
 }
