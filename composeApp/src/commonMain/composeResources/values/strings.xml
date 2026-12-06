@@ -1218,7 +1218,7 @@
     <string name="settings_playback_render_mode_video_effect_description">Draws subtitles directly onto each video frame. Frame-accurate timing on all hardware. HDR content is tone-mapped to SDR.</string>
     <string name="settings_playback_render_mode_overlay">Overlay</string>
     <string name="settings_playback_render_mode_overlay_description">Renders subtitles on a separate surface layer. Preserves HDR output. Subtitle timing may not be perfectly accurate on some devices.</string>
-    <string name="settings_playback_iptv_first">Show IPTV sources first</string>
+    <string name="settings_playback_iptv_first">Show IPTV playlists first</string>
     <string name="settings_playback_iptv_first_description">IPTV movies and episodes appear above add-on sources, and autoplay tries them first.</string>
     <string name="settings_playback_reuse_last_link">Reuse Last Link</string>
     <string name="settings_playback_reuse_last_link_description">Auto-play your last working stream for this same movie/episode when cache is still valid</string>
@@ -2722,7 +2722,7 @@
     <string name="account_switch_unknown_account">another account</string>
     <string name="live_channel_play_failed">Couldn't play this channel.</string>
     <string name="compose_auth_age_terms_confirmation">I confirm I am at least 18 years old and agree to the</string>
-    <string name="compose_iptv_hub_add_provider">Add IPTV provider</string>
+    <string name="compose_iptv_hub_add_provider">Add playlist</string>
     <string name="compose_iptv_hub_empty_message">This playlist has no categories in this section. Try again, pick another section, or add a different playlist.</string>
     <string name="compose_iptv_hub_empty_checked_note">Checked just now, still empty.</string>
     <string name="compose_iptv_hub_empty_title">Nothing here yet</string>
@@ -2733,11 +2733,11 @@
     <string name="compose_iptv_hub_error_title">Couldn't reach this playlist</string>
     <string name="compose_iptv_hub_blocked_title">This provider is blocking us</string>
     <string name="compose_iptv_hub_blocked_message">The portal is up — its firewall answered HTTP %1$d instead of letting us in. This usually clears by itself; a different network gets past it sooner.</string>
-    <string name="compose_iptv_hub_no_series_title">This provider has no series</string>
+    <string name="compose_iptv_hub_no_series_title">This playlist has no series</string>
     <string name="compose_iptv_hub_no_section_message">Its portal says there is nothing in this section, so there is nothing to retry.</string>
     <string name="compose_iptv_hub_refused_title">The portal wouldn't serve this playlist</string>
     <string name="compose_iptv_hub_no_provider_message">Add an IPTV playlist to browse Live TV, Movies and Series.</string>
-    <string name="compose_iptv_hub_no_provider_title">No IPTV provider yet</string>
+    <string name="compose_iptv_hub_no_provider_title">No playlist yet</string>
     <string name="compose_iptv_hub_playlist_fallback">Playlist</string>
     <string name="compose_iptv_hub_playlists_title">Playlists</string>
     <string name="compose_iptv_hub_favorites">Favorites</string>
@@ -2870,7 +2870,7 @@
     <string name="settings_playback_picture_in_picture_blocked_description">Android is blocking Picture-in-Picture for Tuvora, so playback continues as audio only. Tap to allow it.</string>
     <string name="theme_marigold">Marigold</string>
     <string name="home_empty_iptv_hint_title">No content yet</string>
-    <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add IPTV provider to add your playlist.</string>
+    <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add playlist.</string>
     <string name="discover_empty_playlist_only_title">Nothing to discover yet</string>
     <string name="discover_empty_playlist_only_message">Your playlist's movies and series are in the IPTV tab, and Search finds them too.</string>
     <string name="streams_empty_no_playlist_match_message">None of your playlists have this title.</string>
@@ -2901,13 +2901,13 @@
     <string name="iptv_playlist_error_source_disabled">This playlist is turned off on this device — turn it on under Sources on this device</string>
     <string name="iptv_playlist_error_source_disabled_account">This playlist is turned off on your account — turn it on in your playlist settings, then try again</string>
     <string name="iptv_playlist_error_signing_in">Still signing in — try again in a moment</string>
-    <string name="iptv_details_turn_on_to_check">Turn this playlist on to check its account</string>
+    <string name="iptv_details_turn_on_to_check">Turn this playlist on to check its subscription</string>
     <string name="iptv_playlist_error_unreachable">Couldn&apos;t reach the server — check the address</string>
     <string name="iptv_playlist_error_wrong_credentials">Wrong username or password</string>
     <string name="iptv_playlist_error_secure_connection">Secure connection failed — try http:// or check the certificate</string>
     <string name="iptv_playlist_error_file_unreadable">Could not read that playlist file</string>
     <string name="iptv_playlist_saved_provider_says">Saved — the provider says: %1$s</string>
-    <string name="iptv_playlist_saved_unverified">Saved, but the provider couldn&apos;t be checked: %1$s</string>
+    <string name="iptv_playlist_saved_unverified">Saved, but the playlist couldn&apos;t be checked: %1$s</string>
     <string name="details_cast_tmdb_off_hint">Turn on TMDB enrichment to see people</string>
     <string name="addons_not_synced_yet">Not synced yet</string>
     <string name="addons_not_synced_retry_description">Retry syncing add-ons to your account</string>

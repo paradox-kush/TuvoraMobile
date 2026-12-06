@@ -20,7 +20,7 @@ class PlaylistSavedWarningTest {
     @Test
     fun `an unreachable provider keeps the could not be checked wording`() {
         assertEquals(
-            "Saved, but the provider couldn't be checked: Couldn't reach the server",
+            "Saved, but the playlist couldn't be checked: Couldn't reach the server",
             savedUnverifiedFallback(
                 PlaylistSaveMessage.Known(PlaylistSaveError.UNREACHABLE),
                 "Couldn't reach the server",
@@ -31,7 +31,7 @@ class PlaylistSavedWarningTest {
     @Test
     fun `an authored provider message keeps the could not be checked wording`() {
         assertEquals(
-            "Saved, but the provider couldn't be checked: Account expired",
+            "Saved, but the playlist couldn't be checked: Account expired",
             savedUnverifiedFallback(PlaylistSaveMessage.Authored("Account expired"), "Account expired"),
         )
     }
