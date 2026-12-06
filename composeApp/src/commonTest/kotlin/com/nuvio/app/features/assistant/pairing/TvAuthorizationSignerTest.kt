@@ -89,7 +89,7 @@ class TvAuthorizationSignerTest {
     fun `a delivery seals a new authorization to the TV and leaves the signer's own credential unchanged`() = runTest {
         val store = MemoryCredentialStore(phoneCredential)
         val installs = Installs(SiwcInstallRecord("urn:uuid:phone-host", "oaiapp_phone"))
-        val authorizer = Authorizer(::granted)
+        val authorizer = Authorizer(this::granted)
         val relay = Relay(mutableListOf(RelayResult.Ok(DeliverStatus.DELIVERED)))
 
         val outcome = signer(authorizer, installs, relay).connectTv(pairingId, tvPublic, PairingKeySource.Server)
@@ -110,7 +110,7 @@ class TvAuthorizationSignerTest {
     @Test
     fun `a QR key that differs from the server's key stops before ChatGPT is asked`() = runTest {
         val other = com.nuvio.app.features.assistant.connection.internal.Base64Url.encode(crypto.generateKeyPair().publicKey)
-        val authorizer = Authorizer(::granted)
+        val authorizer = Authorizer(this::granted)
         val relay = Relay(mutableListOf())
         val outcome = signer(authorizer, Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Qr(other))
         assertEquals(TvConnectOutcome.KeyMismatch, outcome)
@@ -121,7 +121,7 @@ class TvAuthorizationSignerTest {
     @Test
     fun `a matching QR key goes ahead`() = runTest {
         val relay = Relay(mutableListOf(RelayResult.Ok(DeliverStatus.DELIVERED)))
-        val outcome = signer(Authorizer(::granted), Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Qr(tvPublic))
+        val outcome = signer(Authorizer(this::granted), Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Qr(tvPublic))
         assertEquals(TvConnectOutcome.Delivered, outcome)
     }
 
@@ -136,7 +136,7 @@ class TvAuthorizationSignerTest {
 
     @Test
     fun `a pairing that is gone gives the grant back`() = runTest {
-        val authorizer = Authorizer(::granted)
+        val authorizer = Authorizer(this::granted)
         val relay = Relay(mutableListOf(RelayResult.Ok(DeliverStatus.NOT_FOUND)))
         val outcome = signer(authorizer, Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Server)
         assertEquals(TvConnectOutcome.PairingGone, outcome)
@@ -145,7 +145,7 @@ class TvAuthorizationSignerTest {
 
     @Test
     fun `a lost answer that hid a stored envelope counts as delivered and is not revoked`() = runTest {
-        val authorizer = Authorizer(::granted)
+        val authorizer = Authorizer(this::granted)
         val relay = Relay(mutableListOf(RelayResult.Failed, RelayResult.Ok(DeliverStatus.ALREADY_DELIVERED)))
         val outcome = signer(authorizer, Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Server)
         assertEquals(TvConnectOutcome.Delivered, outcome)
@@ -155,7 +155,7 @@ class TvAuthorizationSignerTest {
 
     @Test
     fun `two failed deliveries give the grant back and say so`() = runTest {
-        val authorizer = Authorizer(::granted)
+        val authorizer = Authorizer(this::granted)
         val relay = Relay(mutableListOf(RelayResult.Failed, RelayResult.Failed))
         val outcome = signer(authorizer, Installs(null), relay).connectTv(pairingId, tvPublic, PairingKeySource.Server)
         assertEquals(TvConnectOutcome.DeliveryFailed, outcome)
