@@ -18,6 +18,8 @@ class RadarTimestampAllocationTest {
         var sink = 0L
         repeat(n) { sink += radarTimestampToEpochMs(ts) ?: 0 }
         val perCall = (bean.getThreadAllocatedBytes(id) - before) / n
-        assertTrue(perCall < 48, "startEpochMs allocated $perCall B/call (sink=$sink)")
+        // The boxed Long? results (two of ~24 B; the JIT sometimes removes one) are allowed. The split-based parse
+        // this replaced built a copy, three lists and ~8 substrings per call (several hundred bytes), so it fails this.
+        assertTrue(perCall < 128, "startEpochMs must not build strings/lists per call: $perCall B/call (sink=$sink)")
     }
 }
