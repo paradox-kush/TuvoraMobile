@@ -162,9 +162,9 @@ fun XtreamHubScreen(
     }
 
     // DR-40: a playlist just added or paired lands here on its Live TV tab.
-    val requestedAccountId by com.nuvio.app.navigation.IptvHubRequest.accountId.collectAsStateWithLifecycle()
-    LaunchedEffect(requestedAccountId, state.accounts) {
-        val id = requestedAccountId ?: return@LaunchedEffect
+    val requestedHub by com.nuvio.app.navigation.IptvHubRequest.request.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedHub, state.accounts) {
+        val id = com.nuvio.app.navigation.IptvHubRequest.freshAccountId() ?: return@LaunchedEffect
         if (state.accounts.none { it.id == id }) return@LaunchedEffect
         XtreamHubRepository.selectAccount(id)
         XtreamHubRepository.selectSection(XtreamHubSection.LIVE)
