@@ -346,6 +346,8 @@ final class SettingsModel: ObservableObject {
 enum SettingsDialogKind {
     case signOut
     case deviceSources
+    /// DR-44: the existing QR sign-in, full screen, opened from Account for a local profile.
+    case signIn
     case picker(PickerSpec)
     /// Step 2: the full-screen two-pane page for a playlist (replaces the old actions dialog). [banner] is a
     /// persistent line such as "Starshare added your playlist".
@@ -386,7 +388,7 @@ extension SettingsDialogKind {
     /// Full-screen pages fill the content area (they are not centred cards) and stay visible behind a dialog opened over them.
     var isFullScreen: Bool {
         switch self {
-        case .playlistDetails, .setupCode, .mediaServerDetails: return true
+        case .playlistDetails, .setupCode, .mediaServerDetails, .signIn: return true
         default: return false
         }
     }
@@ -437,6 +439,8 @@ private struct SettingsDialogView: View {
             PlaylistDetailsPage(accountId: accountId, banner: banner, model: model, dialogs: dialogs)
         case .setupCode:
             SetupCodeScreen(dialogs: dialogs)
+        case .signIn:
+            SettingsSignInPage(model: model, dialogs: dialogs)
         case .mediaServerAdd(let existingKey):
             MediaServerAddDialog(existingKey: existingKey, dialogs: dialogs)
         case .mediaServerDetails(let key):
@@ -491,6 +495,21 @@ private struct SettingsDialogView: View {
 
 // MARK: - Account
 
+/// DR-44: the existing QR sign-in as a Settings page. Back returns to Account; a finished sign-in closes it.
+private struct SettingsSignInPage: View {
+    @ObservedObject var model: SettingsModel
+    let dialogs: SettingsDialogs
+    var body: some View {
+        SignInView()
+            .onExitCommand { dialogs.pop() }
+            .onChange(of: isSignedIn) { _, signedIn in if signedIn { dialogs.pop() } }
+    }
+    private var isSignedIn: Bool {
+        if case .authenticated(let a)? = model.auth.map({ onEnum(of: $0) }), !a.isAnonymous { return true }
+        return false
+    }
+}
+
 /// AccountSettingsInline + account/AccountSettingsContent.kt.
 private struct AccountSettingsDetail: View {
     @ObservedObject var model: SettingsModel
@@ -501,6 +520,11 @@ private struct AccountSettingsDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
             SettingsDetailHeader(title: "Account", subtitle: "Account and sync status")
+            if AccountRows.rows(signInStatus).contains(.signIn) {
+                SettingsActionRow(title: "Sign in", subtitle: "Sync your playlists and progress across your devices") {
+                    dialogs.push(.signIn)
+                }.accessibilityIdentifier("settings.signIn")
+            }
             SettingsActionRow(title: "Sources on this device", subtitle: "Choose which sources this Apple TV uses") {
                 dialogs.push(.deviceSources)
             }.accessibilityIdentifier("settings.deviceSources")
@@ -522,6 +546,14 @@ private struct AccountSettingsDetail: View {
                     }
                 }
             }
+        }
+    }
+
+    private var signInStatus: AccountSignInStatus {
+        switch model.auth.map({ onEnum(of: $0) }) {
+        case .authenticated(let signedIn) where !signedIn.isAnonymous: return .signedIn
+        case .authenticated, .unauthenticated: return .localOrAnonymous
+        case .loading, .none: return .loading
         }
     }
 
