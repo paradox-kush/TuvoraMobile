@@ -378,15 +378,8 @@ private suspend fun guideEpgCoverageLine(accountId: String): String {
         total != null -> "Backup guide (EPG mirror): $mapped of $total channels matched."
         else -> "Backup guide (EPG mirror): $mapped channels matched."
     }
-    val tally = EpgSourceLadder.sessionMemory.tally(accountId)
-    if (tally.total == 0) return coverage
-    val parts = buildList {
-        if (tally.manual > 0) add("manual ${tally.manual}")
-        if (tally.provider > 0) add("provider ${tally.provider}")
-        if (tally.mirror > 0) add("backup ${tally.mirror}")
-        if (tally.none > 0) add("none ${tally.none}")
-    }
-    return coverage + "\nGuide sources this session — " + parts.joinToString(" · ") + "."
+    val opened = com.nuvio.app.features.iptv.epg.GuideSourceTallyText.line(EpgSourceLadder.sessionMemory.tally(accountId))
+    return if (opened == null) coverage else coverage + "\n" + opened
 }
 
 /**
