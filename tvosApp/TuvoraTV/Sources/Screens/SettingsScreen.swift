@@ -1390,8 +1390,16 @@ private struct PlaylistFormDialog: View {
         let kotlinForm = form.kotlin
         guard TvPlaylistFormPolicy.shared.canSubmit(form: kotlinForm), !(xtream?.isValidating ?? false) else { return }
         smokeLog("SMOKE playlist submit source=%@ backups=%ld", form.sourceType, form.backupUrls.count)
+        let isEdit = form.editing != nil
+        let idsBefore = TvPlaylists.shared.state.value.accounts.map(\.id)
         let done: (KotlinBoolean) -> Void = { ok in
-            if ok.boolValue { DispatchQueue.main.async { dialogs.pop() } }
+            guard ok.boolValue else { return }
+            DispatchQueue.main.async {
+                let idsAfter = TvPlaylists.shared.state.value.accounts.map(\.id)
+                let destination = AfterSaveDestination.forSave(editing: isEdit, idsBefore: idsBefore, idsAfter: idsAfter)
+                dialogs.pop()
+                destination.openLiveTvIfNeeded()
+            }
         }
         if let editing = form.editing {
             TvPlaylists.shared.edit(accountId: editing.id, form: kotlinForm, onResult: done)
