@@ -78,6 +78,12 @@ object TvTitle {
     fun cancelStreams() = StreamsRepository.cancelLoading()
 
     /**
+     * F100: the inline "IPTV first" switch above the source list. Flips the same setting as Settings →
+     * Playback and re-orders the list on screen now (shared decision: [StreamsUiState.showIptvFirstSwitch]).
+     */
+    fun setIptvFirst(enabled: Boolean) = StreamsRepository.setIptvFirst(enabled)
+
+    /**
      * F38: the add-ons that answered with no links, named with what each said ("StreamFusion (No links
      * available), Wastream"); null when there are none. They are hidden from the list, never silently dropped.
      */

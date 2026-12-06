@@ -470,6 +470,8 @@ struct StreamPickerScreen: View {
     /// B246: why Tuvora Connect gave no sources (shared policy, decided in Kotlin); nil = the generic empty state is honest.
     @State private var managed: TvManagedBridgeExplanation?
     @State private var managedShown = false
+    /// Keeps the first source the default focus even though the F100 "IPTV first" switch sits above it.
+    @Namespace private var sourceFocusScope
 
     var body: some View {
         ZStack {
@@ -561,12 +563,19 @@ struct StreamPickerScreen: View {
             }
         } else {
             VStack(alignment: .leading, spacing: dp(8)) {
+                // F100: shown only when the list mixes IPTV and add-on sources (decided in commonMain).
+                if streams?.showIptvFirstSwitch == true {
+                    SettingsToggleRow(title: "IPTV first", isOn: streams?.orderContext?.iptvFirst ?? false) {
+                        TvTitle.shared.setIptvFirst(enabled: !(streams?.orderContext?.iptvFirst ?? false))
+                    }
+                }
                 if !(streams?.isAnyLoading ?? true) { noLinkNote }
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: dp(12)) {
                         ForEach(groups, id: \.addonId) { group in
-                            ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
+                            ForEach(Array(group.streams.enumerated()), id: \.offset) { index, stream in
                                 StreamCard(stream: stream) { open(stream) }
+                                    .prefersDefaultFocus(index == 0 && group.addonId == groups.first?.addonId, in: sourceFocusScope)
                             }
                         }
                     }
@@ -575,6 +584,7 @@ struct StreamPickerScreen: View {
                 .scrollClipDisabled()
                 .focusSection()
             }
+            .focusScope(sourceFocusScope)
         }
     }
 
