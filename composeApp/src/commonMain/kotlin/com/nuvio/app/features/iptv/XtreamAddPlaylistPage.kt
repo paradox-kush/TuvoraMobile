@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import androidx.compose.foundation.clickable
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -10,7 +11,6 @@ import nuvio.composeapp.generated.resources.action_collapse
 import nuvio.composeapp.generated.resources.action_expand
 import nuvio.composeapp.generated.resources.compose_settings_page_advanced
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.heightIn
 import com.nuvio.app.features.iptv.stalker.StalkerIdentityDisclosure
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
@@ -621,11 +621,13 @@ private fun StalkerFieldsSection(
                     ),
                 )
             }
-            TextButton(
-                onClick = { showIdentityOptions = !showIdentityOptions },
-                modifier = Modifier.heightIn(min = 48.dp),
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { showIdentityOptions = !showIdentityOptions },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(Res.string.compose_settings_page_advanced))
+                NuvioActionLabel(text = stringResource(Res.string.compose_settings_page_advanced))
                 Icon(
                     imageVector = if (showIdentityOptions) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = stringResource(if (showIdentityOptions) Res.string.action_collapse else Res.string.action_expand),
