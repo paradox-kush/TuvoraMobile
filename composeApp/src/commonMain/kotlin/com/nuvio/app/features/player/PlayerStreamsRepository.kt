@@ -18,7 +18,9 @@ import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.servers.loadBounded
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
+import com.nuvio.app.features.streams.IptvFirstSwitchPolicy
 import com.nuvio.app.features.streams.IptvMatchSourceLane
+import com.nuvio.app.features.streams.StreamOrderContext
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamBadgePresentation
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
@@ -194,6 +196,13 @@ object PlayerStreamsRepository {
                 )
             }
         }
+    }
+
+    /** F100 inline switch: flips the same setting as Settings and re-orders both visible lists now. */
+    fun setIptvFirst(enabled: Boolean) {
+        PlayerSettingsRepository.setShowIptvSourcesFirst(enabled)
+        _sourceState.update { IptvFirstSwitchPolicy.reorder(it, enabled) }
+        _episodeStreamsState.update { IptvFirstSwitchPolicy.reorder(it, enabled) }
     }
 
     fun selectSourceFilter(addonId: String?) {
@@ -448,6 +457,7 @@ object PlayerStreamsRepository {
             groups = initialGroups,
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),
             isAnyLoading = isInitiallyLoading,
+            orderContext = StreamOrderContext(installedAddonOrder, preferredGroupIds, iptvGroupIds, iptvFirst),
         )
 
         val job = scope.launch {
@@ -492,7 +502,7 @@ object PlayerStreamsRepository {
                         installedOrder = installedAddonOrder,
                         preferredGroupIds = preferredGroupIds,
                         iptvGroupIds = iptvGroupIds,
-                        iptvFirst = iptvFirst,
+                        iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst,
                     )
                     val anyLoading = updated.any { it.isLoading }
                     current.copy(
@@ -679,7 +689,7 @@ object PlayerStreamsRepository {
                                 installedOrder = installedAddonOrder,
                                 preferredGroupIds = preferredGroupIds,
                                 iptvGroupIds = iptvGroupIds,
-                                iptvFirst = iptvFirst,
+                                iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst,
                             )
                             val anyLoading = updated.any { it.isLoading }
                             current.copy(

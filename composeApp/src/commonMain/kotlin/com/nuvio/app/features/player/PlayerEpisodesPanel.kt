@@ -85,6 +85,7 @@ fun PlayerEpisodesPanel(
     onSeasonSelected: (Int) -> Unit,
     onEpisodeSelected: (MetaVideo) -> Unit,
     onEpisodeStreamFilterSelected: (String?) -> Unit,
+    onIptvFirstChange: ((Boolean) -> Unit)? = null,
     onEpisodeStreamSelected: (StreamItem, MetaVideo) -> Unit,
     onBackToEpisodes: () -> Unit,
     onReloadEpisodeStreams: () -> Unit,
@@ -120,6 +121,7 @@ fun PlayerEpisodesPanel(
                 EpisodeStreamsPanelContent(
                     state = episodeStreamsState,
                     onFilterSelected = onEpisodeStreamFilterSelected,
+                    onIptvFirstChange = onIptvFirstChange,
                     onStreamSelected = onEpisodeStreamSelected,
                     onBack = onBackToEpisodes,
                     onReload = onReloadEpisodeStreams,
@@ -487,6 +489,7 @@ private fun EpisodeRow(
 private fun EpisodeStreamsPanelContent(
     state: EpisodeStreamsPanelState,
     onFilterSelected: (String?) -> Unit,
+    onIptvFirstChange: ((Boolean) -> Unit)?,
     onStreamSelected: (StreamItem, MetaVideo) -> Unit,
     onBack: () -> Unit,
     onReload: () -> Unit,
@@ -536,6 +539,7 @@ private fun EpisodeStreamsPanelContent(
             streamsUiState = streamsUiState,
             onFilterSelected = onFilterSelected,
             onRefresh = onReload,
+            onIptvFirstChange = onIptvFirstChange,
         )
 
         Spacer(Modifier.height(16.dp))
