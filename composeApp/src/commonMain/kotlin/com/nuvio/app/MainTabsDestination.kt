@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import nuvio.composeapp.generated.resources.sidebar_sports
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,7 +91,12 @@ internal fun MainTabsDestination(
         // Measured height of the tablet top pill, exposed to tab content so it can clear it.
         var tabletTopNavHeightPx by remember { mutableIntStateOf(0) }
         val tabletTopNavHeight = with(LocalDensity.current) { tabletTopNavHeightPx.toDp() }
-        val floatingNavigationItems = listOf(
+        // Fork: Ask (the assistant) is an action, not a tab: it opens its sheet over the current tab. Shown only where
+        // a surface is registered and it is available (not on a kids profile or a self-hosted backend).
+        val askSurface = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
+        val askAvailableFlow = remember(askSurface) { askSurface?.available ?: kotlinx.coroutines.flow.MutableStateFlow(false) }
+        val askAvailable by askAvailableFlow.collectAsStateWithLifecycle()
+        val floatingNavigationItems = listOfNotNull(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
                 onClick = { onTabSelected(AppScreenTab.Home) },
@@ -122,6 +128,16 @@ internal fun MainTabsDestination(
                 drawable = Res.drawable.sidebar_sports,
                 label = "Sports",
             ),
+            if (askAvailable && askSurface != null) {
+                FloatingNavigationItem(
+                    selected = false,
+                    onClick = askSurface::open,
+                    icon = Icons.Filled.AutoAwesome,
+                    label = "Ask",
+                )
+            } else {
+                null
+            },
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Settings,
                 onClick = { onTabSelected(AppScreenTab.Settings) },
@@ -178,6 +194,14 @@ internal fun MainTabsDestination(
                             icon = Res.drawable.sidebar_sports,
                             contentDescription = "Sports",
                         )
+                        if (askAvailable && askSurface != null) {
+                            NavItem(
+                                selected = false,
+                                onClick = askSurface::open,
+                                icon = Icons.Filled.AutoAwesome,
+                                contentDescription = "Ask",
+                            )
+                        }
                         NavItem(
                             selected = selectedTab == AppScreenTab.Settings,
                             onClick = { onTabSelected(AppScreenTab.Settings) },

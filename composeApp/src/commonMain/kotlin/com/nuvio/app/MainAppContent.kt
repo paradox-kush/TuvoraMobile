@@ -2652,6 +2652,13 @@ internal fun MainAppContent(
                     .zIndex(19f),
             )
 
+            // Fork: Ask (the assistant). Its sheet / tablet panel sits over the tabs; draws nothing while closed.
+            com.nuvio.app.core.contracts.AskSurfaceAccess.current()?.Render(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(18f),
+            )
+
             NuvioToastHost(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
