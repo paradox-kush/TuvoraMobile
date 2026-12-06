@@ -25,9 +25,9 @@ struct SportsScreen: View {
     /// DR-38: the pages opened over the hub; Back pops one level (`SportsBackStack`).
     @State private var nav = SportsBackStack<SportsPage>()
     private var page: FixturesPage? { if case .fixtures(let p)? = nav.top { return p } else { return nil } }
-    private var leaguePage: RadarLeague? { if case .league(let l)? = nav.top { return l } else { return nil } }
+    private var leaguePage: RadarLeague? { if case .league(let l, _)? = nav.top { return l } else { return nil } }
     /// A league picked in the browse dialog opens once the dialog has gone.
-    @State private var pendingLeague: RadarLeague?
+    @State private var pendingLeague: (league: RadarLeague, from: RadarCategory)?
     @State private var browse: RadarCategory?
     @State private var sheet: MatchSheetTarget?
     @State private var game: MatchSheetTarget?
@@ -46,10 +46,10 @@ struct SportsScreen: View {
             if let radar {
                 if let league = leaguePage {
                     LeaguePageView(league: league, radar: radar, now: now) { open($0) }
-                        .onExitCommand { nav.back() }
+                        .onExitCommand { goBack() }
                 } else if let page {
                     FixturesPageView(page: page, radar: radar, now: now) { open($0) }
-                        .onExitCommand { nav.back() }
+                        .onExitCommand { goBack() }
                 } else {
                     hub(radar, TvSports.shared.hub(state: radar, nowMs: now))
                 }
@@ -113,10 +113,10 @@ struct SportsScreen: View {
             try? await TvSports.shared.refreshWhileVisible()
         }
         .fullScreenCover(item: $browse, onDismiss: {
-            if let league = pendingLeague { pendingLeague = nil; showLeague(league) }
+            if let pending = pendingLeague { pendingLeague = nil; showLeague(pending.league, from: pending.from) }
         }) { category in
             CategoryDialog(category: category) { league in
-                pendingLeague = league
+                pendingLeague = (league, category)
                 browse = nil
             }
             .environment(\.nuvio, colors)
@@ -262,10 +262,15 @@ struct SportsScreen: View {
         .scrollClipDisabled()
     }
 
+    /// DR-38: Back is one level; a league picked from a category's list returns to that list.
+    private func goBack() {
+        if case .league(_, let category?)? = nav.back() { browse = category }
+    }
+
     /// Into a league (NuvioTV LeagueFixturesPage); browsing loads it without following it.
-    private func showLeague(_ league: RadarLeague) {
+    private func showLeague(_ league: RadarLeague, from category: RadarCategory? = nil) {
         TvSports.shared.ensureLeagueLoaded(league: league)
-        nav.open(.league(league))
+        nav.open(.league(league, from: category))
     }
 
     private func matchRail(_ fixtures: [RadarFixture], _ radar: RadarUiState) -> some View {
@@ -334,7 +339,8 @@ private struct IdentifiedItem<ID: Hashable, Item>: Identifiable {
 
 /// A page opened over the Sports hub.
 enum SportsPage {
-    case league(RadarLeague)
+    /// `from`: the browse category whose dialog picked it; Back reopens that list.
+    case league(RadarLeague, from: RadarCategory?)
     case fixtures(FixturesPage)
 }
 

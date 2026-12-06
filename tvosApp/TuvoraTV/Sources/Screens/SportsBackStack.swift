@@ -9,13 +9,9 @@ struct SportsBackStack<Page> {
     /// Opens a page on top of whichever page opened it.
     mutating func open(_ page: Page) { pages.append(page) }
 
-    /// Back: pops one level. False when already at the root (the system handles Back there).
+    /// Back: pops one level and returns the page that was left (nil at the root, where the system handles Back).
     @discardableResult
-    mutating func back() -> Bool {
-        guard !pages.isEmpty else { return false }
-        pages.removeLast()
-        return true
-    }
+    mutating func back() -> Page? { pages.popLast() }
 
     /// An "Open game" request leaves every page at once.
     mutating func reset() { pages.removeAll() }

@@ -6,7 +6,7 @@ final class SportsBackStackTests: XCTestCase {
     func testBackFromAPageGoesToRoot() {
         var nav = SportsBackStack<String>()
         nav.open("league")
-        XCTAssertTrue(nav.back())
+        XCTAssertNotNil(nav.back())
         XCTAssertTrue(nav.isAtRoot)
     }
     func testLeagueToFixturesBackReturnsToTheLeagueNotTheRoot() {
@@ -19,11 +19,20 @@ final class SportsBackStackTests: XCTestCase {
     }
     func testBackAtRootIsNotHandled() {
         var nav = SportsBackStack<String>()
-        XCTAssertFalse(nav.back())
+        XCTAssertNil(nav.back())
     }
     func testResetLeavesEveryPage() {
         var nav = SportsBackStack<String>()
         nav.open("a"); nav.open("b"); nav.reset()
+        XCTAssertTrue(nav.isAtRoot)
+    }
+
+    /// A league picked from a category's list remembers that list; Back hands it back so the list reopens.
+    func testBackReturnsThePoppedPageSoTheCategoryListCanReopen() {
+        enum Page: Equatable { case league(String, from: String?) }
+        var nav = SportsBackStack<Page>()
+        nav.open(.league("epl", from: "Soccer"))
+        XCTAssertEqual(.league("epl", from: "Soccer"), nav.back())
         XCTAssertTrue(nav.isAtRoot)
     }
 }
