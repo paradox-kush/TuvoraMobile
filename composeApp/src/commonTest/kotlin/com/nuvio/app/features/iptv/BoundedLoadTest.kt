@@ -136,6 +136,25 @@ class BoundedLoadTest {
         assertTrue(loads.none { props -> props.values.any { it.toString().contains("pass") } }, "no message, host or credential")
     }
 
+    // B294 (reopened): a Stalker Series row that comes back EMPTY looked exactly like a row that never loaded, and nothing
+    // said which - the reporter's hub_row loads left no trace at all. An empty row is now counted (capped, like failures).
+    @Test
+    fun `an empty hub row is reported and a full one still is not`(): Unit = runBlocking {
+        BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }, report = mapOf("source_type" to "stalker", "section" to "series")) { listOf(1) }
+        BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }, report = mapOf("source_type" to "stalker", "section" to "series")) { emptyList<Int>() }
+
+        val loads = events.filter { it.first == "iptv_load" }.map { it.second }
+        assertEquals(listOf("hub_row" to "empty"), loads.map { it["surface"] to it["outcome"] })
+        assertEquals("series", loads.single()["section"])
+    }
+
+    @Test
+    fun `empty hub row reports are capped per process like failures`(): Unit = runBlocking {
+        repeat(25) { BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }) { emptyList<Int>() } }
+
+        assertEquals(10, events.count { it.first == "iptv_load" })
+    }
+
     // Stands in for an R8-renamed class: phone 1.21.0 sent error_type=fb4 for a guide_history failure.
     private class fb4(message: String) : IllegalStateException(message)
 

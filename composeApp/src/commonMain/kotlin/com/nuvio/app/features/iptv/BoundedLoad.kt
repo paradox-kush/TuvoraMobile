@@ -36,11 +36,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *     returns (a blocking call that ignores cancellation) — see [effectiveAt].
  *  4. Every page-level outcome is reported (`iptv_load`), so a regression shows up in PostHog within a day.
  */
-enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutcome: Boolean) {
+enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutcome: Boolean, val reportsEmpty: Boolean = false) {
     /** The IPTV page's category list (for M3U/Stalker this is the playlist import itself). */
     HUB_CATEGORIES("hub_categories", 25_000L, reportsEveryOutcome = true),
     /** One category row on the IPTV page. Only failures are reported (a visit loads dozens). */
-    HUB_ROW("hub_row", 20_000L, reportsEveryOutcome = false),
+    HUB_ROW("hub_row", 20_000L, reportsEveryOutcome = false, reportsEmpty = true),
     /** The docked Live TV screen resolving a channel's stream URL (Stalker create_link etc.). Every zap
      *  resolves, so only failures are reported; a started channel is already `playback_started`. */
     LIVE_RESOLVE("live_resolve", 20_000L, reportsEveryOutcome = false),
@@ -221,7 +221,9 @@ object BoundedLoad {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }
         if (!surface.reportsEveryOutcome) {
-            if (!failed) return
+            // B294: an EMPTY row is worth a count too (a Series row that came back with nothing reads like one that
+            // never loaded); a full one is not. Empties share the failure cap.
+            if (!failed && !(surface.reportsEmpty && outcome is LoadOutcome.Empty)) return
             val sent = reportedFailures[surface] ?: 0
             if (sent >= MAX_FAILURE_REPORTS_PER_SURFACE) return
             reportedFailures[surface] = sent + 1
