@@ -22,8 +22,10 @@ struct SportsScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var radar: RadarUiState?
     @State private var now: Int64 = TvSports.shared.nowMs()
-    @State private var page: FixturesPage?
-    @State private var leaguePage: RadarLeague?
+    /// DR-38: the pages opened over the hub; Back pops one level (`SportsBackStack`).
+    @State private var nav = SportsBackStack<SportsPage>()
+    private var page: FixturesPage? { if case .fixtures(let p)? = nav.top { return p } else { return nil } }
+    private var leaguePage: RadarLeague? { if case .league(let l)? = nav.top { return l } else { return nil } }
     /// A league picked in the browse dialog opens once the dialog has gone.
     @State private var pendingLeague: RadarLeague?
     @State private var browse: RadarCategory?
@@ -44,10 +46,10 @@ struct SportsScreen: View {
             if let radar {
                 if let league = leaguePage {
                     LeaguePageView(league: league, radar: radar, now: now) { open($0) }
-                        .onExitCommand { leaguePage = nil }
+                        .onExitCommand { nav.back() }
                 } else if let page {
                     FixturesPageView(page: page, radar: radar, now: now) { open($0) }
-                        .onExitCommand { self.page = nil }
+                        .onExitCommand { nav.back() }
                 } else {
                     hub(radar, TvSports.shared.hub(state: radar, nowMs: now))
                 }
@@ -161,8 +163,7 @@ struct SportsScreen: View {
         let outcome = gameRequestWaiter.observe(found: fixture != nil, loading: state.loadingFixtures)
         if outcome == .open, let fixture {
             alerts.pendingGameId = nil
-            leaguePage = nil
-            page = nil
+            nav.reset()
             open(fixture)
         } else if outcome == .drop {
             alerts.pendingGameId = nil
@@ -204,7 +205,7 @@ struct SportsScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         SportsRowTitle(text: "Featured Events") {
                             let fixtures = hub.featured.flatMap { radar.upcoming(leagueIds: [$0.event.leagueId], nowMs: now, cap: 40) }
-                            page = FixturesPage(title: "Featured Events", fixtures: Self.distinct(fixtures))
+                            nav.open(.fixtures(FixturesPage(title: "Featured Events", fixtures: Self.distinct(fixtures))))
                         }
                         rail(hub.featured, id: \.event.id) { featured in
                             FeaturedBannerCard(featured: featured) {
@@ -216,7 +217,7 @@ struct SportsScreen: View {
 
                 if !hub.upcoming.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        SportsRowTitle(text: "Live & Upcoming") { page = FixturesPage(title: "Live & Upcoming", fixtures: hub.upcoming) }
+                        SportsRowTitle(text: "Live & Upcoming") { nav.open(.fixtures(FixturesPage(title: "Live & Upcoming", fixtures: hub.upcoming))) }
                         matchRail(hub.upcoming, radar)
                     }
                 } else if hub.upcomingLoading {
@@ -237,7 +238,7 @@ struct SportsScreen: View {
                             if let league = row.league {
                                 showLeague(league)
                             } else {
-                                page = FixturesPage(title: row.title, fixtures: row.fixtures)
+                                nav.open(.fixtures(FixturesPage(title: row.title, fixtures: row.fixtures)))
                             }
                         }
                         matchRail(row.fixtures, radar)
@@ -264,7 +265,7 @@ struct SportsScreen: View {
     /// Into a league (NuvioTV LeagueFixturesPage); browsing loads it without following it.
     private func showLeague(_ league: RadarLeague) {
         TvSports.shared.ensureLeagueLoaded(league: league)
-        leaguePage = league
+        nav.open(.league(league))
     }
 
     private func matchRail(_ fixtures: [RadarFixture], _ radar: RadarUiState) -> some View {
@@ -329,6 +330,12 @@ private struct ScoreChip: View {
 private struct IdentifiedItem<ID: Hashable, Item>: Identifiable {
     let id: ID
     let item: Item
+}
+
+/// A page opened over the Sports hub.
+enum SportsPage {
+    case league(RadarLeague)
+    case fixtures(FixturesPage)
 }
 
 struct FixturesPage {
