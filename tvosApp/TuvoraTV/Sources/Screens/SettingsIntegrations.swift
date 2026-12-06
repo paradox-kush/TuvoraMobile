@@ -706,7 +706,11 @@ private struct MdbListSettingsDetail: View {
             SettingsDetailHeader(title: "MDBList Ratings", subtitle: "Configure external ratings shown in the detail hero")
             if let m = model.mdbSettings {
                 SettingsGroupCard {
-                    SettingsToggleRow(title: "Enable MDBList Ratings", subtitle: "Fetch ratings from external providers in metadata detail screen", isOn: m.enabled) {
+                    SettingsToggleRow(title: "Enable MDBList Ratings",
+                                      // UX158: a saved key does not turn ratings on; say so while the switch is off.
+                                      subtitle: TvRatingsPolicy.shared.showsRatingsOffHint(hasCredentials: m.hasCredentials, enabled: m.enabled)
+                                          ? TvRatingsPolicy.shared.RATINGS_OFF_TEXT
+                                          : "Fetch ratings from external providers in metadata detail screen", isOn: m.enabled) {
                         repo.setEnabled(value: !m.enabled)
                     }
                     SettingsActionRow(title: "API Key",

@@ -9,6 +9,7 @@ import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_METACRITIC
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TMDB
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TOMATOES
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
+import com.nuvio.app.features.mdblist.MdbListRatingsHint
 import com.nuvio.app.features.mdblist.RottenTomatoesStatus
 import com.nuvio.app.features.mdblist.rottenTomatoesStatus
 import kotlin.math.absoluteValue
@@ -28,6 +29,12 @@ object TvRatingsPolicy {
         PROVIDER_TRAKT, PROVIDER_IMDB, PROVIDER_TMDB, PROVIDER_LETTERBOXD, PROVIDER_MAL,
         PROVIDER_TOMATOES, PROVIDER_AUDIENCE, PROVIDER_METACRITIC,
     )
+
+    /** UX158: a key/account is saved but the Enable switch is off — settings must say ratings are off. */
+    fun showsRatingsOffHint(hasCredentials: Boolean, enabled: Boolean): Boolean =
+        MdbListRatingsHint.showsRatingsOffHint(hasCredentials, enabled)
+
+    const val RATINGS_OFF_TEXT: String = MdbListRatingsHint.RATINGS_OFF_TEXT
 
     fun chips(ratings: List<MetaExternalRating>, mdbListActive: Boolean): List<TvRatingChip> {
         if (!mdbListActive) return emptyList()

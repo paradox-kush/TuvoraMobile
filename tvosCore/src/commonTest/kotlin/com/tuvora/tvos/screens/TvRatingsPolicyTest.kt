@@ -48,4 +48,11 @@ class TvRatingsPolicyTest {
         assertTrue(TvRatingsPolicy.showsImdbLine("7.8", fetched, mdbListActive = false))
         assertFalse(TvRatingsPolicy.showsImdbLine(null, emptyList(), mdbListActive = false))
     }
+
+    @Test
+    fun `settings hint shows only when credentials exist and ratings are off`() {
+        assertTrue(TvRatingsPolicy.showsRatingsOffHint(hasCredentials = true, enabled = false))
+        assertTrue(!TvRatingsPolicy.showsRatingsOffHint(hasCredentials = true, enabled = true))
+        assertTrue(!TvRatingsPolicy.showsRatingsOffHint(hasCredentials = false, enabled = false))
+    }
 }
