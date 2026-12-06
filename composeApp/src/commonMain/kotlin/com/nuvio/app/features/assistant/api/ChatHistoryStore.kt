@@ -6,7 +6,7 @@ package com.nuvio.app.features.assistant.api
  * or its backup. Provided at the composition root.
  *
  * Reads return a [Result] so "couldn't read" is never mistaken for "no chats yet" (PATTERN §5: "Couldn't open your
- * earlier chats." + Try again).
+ * earlier chats." + Retry).
  */
 interface ChatHistoryStore {
     suspend fun load(profileId: String): Result<List<StoredChat>>

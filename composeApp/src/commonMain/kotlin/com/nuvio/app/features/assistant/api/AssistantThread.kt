@@ -93,7 +93,7 @@ sealed interface Reply {
 sealed interface AnswerPhase {
     data class Streaming(val deadline: TurnDeadline) : AnswerPhase
     data object Complete : AnswerPhase
-    /** "That's as far as it got." + Try again; the blocks on screen stay. */
+    /** "That's as far as it got." + Retry; the blocks on screen stay. */
     data class Cut(val reason: CutReason) : AnswerPhase
 }
 

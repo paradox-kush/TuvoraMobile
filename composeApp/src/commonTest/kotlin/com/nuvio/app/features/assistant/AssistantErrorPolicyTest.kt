@@ -97,6 +97,6 @@ class AssistantErrorPolicyTest {
         assertEquals(FailureCopy.T7_NOT_IN_REGION, AssistantErrorPolicy.onToolError("service_unavailable_in_region").copy, "T7")
         val unknown = AssistantErrorPolicy.onToolError("something_new")
         assertEquals(FailureCopy.T2_TUVORA_DOWN, unknown.copy, "unknown is a failure card")
-        assertEquals(listOf(FailureAction.TRY_AGAIN), unknown.actions, "with Try again")
+        assertEquals(listOf(FailureAction.RETRY), unknown.actions, "with Retry")
     }
 }

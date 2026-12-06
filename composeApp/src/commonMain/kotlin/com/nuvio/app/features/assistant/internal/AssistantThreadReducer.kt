@@ -23,7 +23,7 @@ import com.nuvio.app.features.assistant.api.ValidatedAnswer
  *  - at most one preview is applicable or writing; a newer preview turns every older applicable one `Replaced` (D42);
  *  - Apply on anything but the applicable preview changes nothing and calls nothing;
  *  - Stop, then a late result, leaves `Stopped`;
- *  - Try again re-runs the same turn in place and adds no message;
+ *  - Retry re-runs the same turn in place and adds no message;
  *  - a stall or the cap ends a running reply (`Failed`, or `Cut` when blocks are already on screen) — never a spinner,
  *    never an empty answer.
  *

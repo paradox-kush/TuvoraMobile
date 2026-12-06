@@ -11,7 +11,7 @@ data class AssistantFailure(
     val retry: RetryRule = RetryRule.Manual,
     /** E2: when the usage window resets, if anyone told us. OpenAI documents no reset field (read 2026-12-04), so usually null. */
     val resetAtMs: Long? = null,
-    /** T1: seconds until Try again is enabled. */
+    /** T1: seconds until Retry is enabled. */
     val retryAfterSeconds: Int? = null,
     /** A stable key for telemetry (`assistant_limit.reason`, error enums). Never a host, message or user text. */
     val reason: String,
@@ -48,7 +48,7 @@ enum class FailureCopy {
 }
 
 enum class FailureAction {
-    TRY_AGAIN,
+    RETRY,
     EDIT_REQUEST,
     SEE_PLANS,
     DISCONNECT,
@@ -60,9 +60,9 @@ enum class FailureAction {
 }
 
 sealed interface RetryRule {
-    /** The user presses Try again; nothing re-runs by itself. */
+    /** The user presses Retry; nothing re-runs by itself. */
     data object Manual : RetryRule
-    /** No Try again at all (E1: retrying cannot help). */
+    /** No Retry at all (E1: retrying cannot help). */
     data object Never : RetryRule
     /** E3: automatic retries after these waits, then manual (2 s, 8 s). */
     data class Backoff(val delaysMs: List<Long>) : RetryRule

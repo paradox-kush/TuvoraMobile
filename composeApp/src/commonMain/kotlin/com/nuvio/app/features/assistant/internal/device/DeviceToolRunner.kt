@@ -41,7 +41,7 @@ sealed interface DeviceToolOutcome {
         val progress: Map<String, ProgressAnswer> = emptyMap(),
     ) : DeviceToolOutcome
 
-    /** The title database could not be reached and nothing was resolved (T8: the turn ends with Try again). */
+    /** The title database could not be reached and nothing was resolved (T8: the turn ends with Retry). */
     data object TitleDatabaseDown : DeviceToolOutcome
 }
 

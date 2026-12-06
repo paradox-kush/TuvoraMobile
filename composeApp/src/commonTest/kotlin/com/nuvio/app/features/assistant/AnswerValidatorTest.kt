@@ -238,7 +238,7 @@ class AnswerValidatorTest {
 
     @Test
     fun `chips alone are not an answer`() {
-        val r = AnswerValidator.validate(answer(call("Chips", strs("Try again"))), facts)
+        val r = AnswerValidator.validate(answer(call("Chips", strs("Retry"))), facts)
         assertIs<ValidatedAnswer.Unusable>(r, "G1 rather than an empty card")
     }
 

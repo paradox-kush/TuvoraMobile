@@ -217,7 +217,7 @@ class AssistantThreadReducerTest {
         val notEligible = (AssistantErrorPolicy.onModelError(403, "subscription_sharing_user_not_eligible")
             as com.nuvio.app.features.assistant.internal.ErrorDecision.Show).failure
         val failed = working.on(ThreadEvent.TurnFailed(id, notEligible, t0 + 5)).thread
-        assertSame(failed, failed.on(ThreadEvent.TryAgain(id, t0 + 10)).thread, "E1 has no Try again")
+        assertSame(failed, failed.on(ThreadEvent.TryAgain(id, t0 + 10)).thread, "E1 has no Retry")
     }
 
     @Test
@@ -255,7 +255,7 @@ class AssistantThreadReducerTest {
         val cut = cutThread.reply(0) as Reply.Answer
         assertEquals(AnswerPhase.Cut(CutReason.STALLED), cut.phase, "That's as far as it got")
         assertEquals(listOf<AnswerBlock>(AnswerBlock.Text("Here you go.")), cut.blocks, "blocks stay")
-        assertTrue(cutThread.on(ThreadEvent.TryAgain(id, t0 + 27_000)).effects.isNotEmpty(), "Try again offered")
+        assertTrue(cutThread.on(ThreadEvent.TryAgain(id, t0 + 27_000)).effects.isNotEmpty(), "Retry offered")
     }
 
     @Test

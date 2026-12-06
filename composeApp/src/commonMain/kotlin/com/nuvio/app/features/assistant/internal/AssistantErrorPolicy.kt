@@ -68,16 +68,16 @@ object AssistantErrorPolicy {
 
     /** No network at all on the device (E5). */
     fun offline(): AssistantFailure =
-        AssistantFailure(FailureCopy.E5_OFFLINE, listOf(FailureAction.TRY_AGAIN), reason = "offline")
+        AssistantFailure(FailureCopy.E5_OFFLINE, listOf(FailureAction.RETRY), reason = "offline")
 
     fun stalled(): AssistantFailure =
-        AssistantFailure(FailureCopy.E6_STALLED, listOf(FailureAction.TRY_AGAIN), reason = "stalled")
+        AssistantFailure(FailureCopy.E6_STALLED, listOf(FailureAction.RETRY), reason = "stalled")
 
     fun tooBig(): AssistantFailure =
         AssistantFailure(FailureCopy.E7_TOO_BIG, listOf(FailureAction.EDIT_REQUEST), reason = "too_long")
 
     fun scrambled(): AssistantFailure =
-        AssistantFailure(FailureCopy.G1_SCRAMBLED, listOf(FailureAction.TRY_AGAIN, FailureAction.EDIT_REQUEST), reason = "layout_invalid")
+        AssistantFailure(FailureCopy.G1_SCRAMBLED, listOf(FailureAction.RETRY, FailureAction.EDIT_REQUEST), reason = "layout_invalid")
 
     /** Undo refused because the thing changed after the apply (`preview_stale` / `not_found` on the inverse). */
     fun undoChanged(): AssistantFailure =
@@ -85,7 +85,7 @@ object AssistantErrorPolicy {
 
     /** The title database (TMDB) unreachable or timed out with nothing resolved (T8). */
     fun titleDatabase(): AssistantFailure =
-        AssistantFailure(FailureCopy.T8_TITLE_DATABASE, listOf(FailureAction.TRY_AGAIN), reason = "title_database")
+        AssistantFailure(FailureCopy.T8_TITLE_DATABASE, listOf(FailureAction.RETRY), reason = "title_database")
 
     /**
      * A Tuvora server tool's error code (nuvio-web `TOOLS`), PATTERN §6 T1–T7. [retryAfterSeconds] for
@@ -93,13 +93,13 @@ object AssistantErrorPolicy {
      */
     fun onToolError(code: String, retryAfterSeconds: Int? = null): AssistantFailure = when (code) {
         "rate_limited" -> AssistantFailure(
-            FailureCopy.T1_RATE_LIMITED, listOf(FailureAction.TRY_AGAIN),
+            FailureCopy.T1_RATE_LIMITED, listOf(FailureAction.RETRY),
             retryAfterSeconds = retryAfterSeconds, reason = code,
         )
         "backend_unavailable", "timeout", "busy_try_again" ->
-            AssistantFailure(FailureCopy.T2_TUVORA_DOWN, listOf(FailureAction.TRY_AGAIN), reason = code)
+            AssistantFailure(FailureCopy.T2_TUVORA_DOWN, listOf(FailureAction.RETRY), reason = code)
         "provider_unreachable", "provider_timeout", "addon_unreachable" ->
-            AssistantFailure(FailureCopy.T3_PROVIDER_UNREACHABLE, listOf(FailureAction.TRY_AGAIN), reason = code)
+            AssistantFailure(FailureCopy.T3_PROVIDER_UNREACHABLE, listOf(FailureAction.RETRY), reason = code)
         "provider_auth_failed", "provider_blocked" ->
             AssistantFailure(FailureCopy.T4_PROVIDER_REFUSED, listOf(FailureAction.OPEN_PLAYLIST_SETTINGS), RetryRule.Never, reason = code)
         "collections_not_editable" ->
@@ -110,7 +110,7 @@ object AssistantErrorPolicy {
             FailureCopy.T7_NOT_IN_REGION, listOf(FailureAction.PICK_ANOTHER_COUNTRY, FailureAction.EDIT_REQUEST),
             RetryRule.Never, reason = code,
         )
-        else -> AssistantFailure(FailureCopy.T2_TUVORA_DOWN, listOf(FailureAction.TRY_AGAIN), reason = "tool_unknown")
+        else -> AssistantFailure(FailureCopy.T2_TUVORA_DOWN, listOf(FailureAction.RETRY), reason = "tool_unknown")
     }
 
     private fun byStatus(httpStatus: Int, refreshedAlready: Boolean): ErrorDecision = when {
@@ -132,12 +132,12 @@ object AssistantErrorPolicy {
     )
 
     fun usageLimit(resetAtMs: Long?) = AssistantFailure(
-        FailureCopy.E2_USAGE_LIMIT, listOf(FailureAction.MANAGE_USAGE, FailureAction.TRY_AGAIN),
+        FailureCopy.E2_USAGE_LIMIT, listOf(FailureAction.MANAGE_USAGE, FailureAction.RETRY),
         resetAtMs = resetAtMs, reason = "usage_limit",
     )
 
     private fun unavailable(reason: String) = AssistantFailure(
-        FailureCopy.E3_UNAVAILABLE, listOf(FailureAction.TRY_AGAIN), RetryRule.Backoff(UNAVAILABLE_BACKOFF_MS),
+        FailureCopy.E3_UNAVAILABLE, listOf(FailureAction.RETRY), RetryRule.Backoff(UNAVAILABLE_BACKOFF_MS),
         reason = reason,
     )
 
