@@ -42,6 +42,9 @@ targets:
       - ../iosApp/iosApp/AppleRunLifecycle.swift
       - ../iosApp/iosApp/AppleMemoryProbe.swift
       - ../iosApp/iosApp/TuvoraQaLog.swift
+      # Ask: the CryptoKit half of TV pairing (P256 ECDH, HMAC-SHA256, AES-GCM), one file for both Apple apps
+      # (it switches `import TuvoraCore` on tvOS). Added on the iPhone side by the Ask phone-platform lane.
+      - ../iosApp/iosApp/ApplePairingCryptoImpl.swift
     dependencies:
       - package: MPVKit
         product: MPVKit

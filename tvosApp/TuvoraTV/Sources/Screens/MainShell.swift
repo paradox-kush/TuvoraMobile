@@ -19,12 +19,14 @@ enum ShellResume {
 /// a selection closes it. Content sits 54dp in from the left edge.
 struct MainShell: View {
     enum Destination: String, CaseIterable, Identifiable {
-        case home, search, library, iptv, sports, calendar, settings
+        // `ask` opens the Ask panel over the current screen; it is never a destination of its own (DR-47 entry 1).
+        case home, search, ask, library, iptv, sports, calendar, settings
         var id: String { rawValue }
         var title: String {
             switch self {
             case .home: return "Home"
             case .search: return "Search"
+            case .ask: return TvAskCopy.shared.ENTRY_LABEL
             case .library: return "Library"
             case .iptv: return "IPTV"
             case .sports: return "Sports"
@@ -37,6 +39,7 @@ struct MainShell: View {
             switch self {
             case .home: return "md_home"
             case .search: return "sidebar_search"
+            case .ask: return "md_auto_awesome"
             case .library: return "sidebar_library"
             case .iptv: return "md_live_tv"
             case .sports: return "md_sports_soccer"
@@ -52,7 +55,7 @@ struct MainShell: View {
     @State private var destination: Destination = {
         if let resumed = ShellResume.takeDestination() { return resumed }
         let args = AppArguments.list
-        if let i = args.firstIndex(of: "-smokeTab"), i + 1 < args.count, let d = Destination(rawValue: args[i + 1]) { return d }
+        if let i = args.firstIndex(of: "-smokeTab"), i + 1 < args.count, let d = Destination(rawValue: args[i + 1]), d != .ask { return d }
         return .home
     }()
     @FocusState private var railFocus: Destination?
@@ -61,6 +64,9 @@ struct MainShell: View {
     /// The drawer's profile item (NuvioTV SidebarProfileItem): shown with 2+ profiles, opens the picker.
     @FocusState private var profileFocused: Bool
     /// Simulator smoke hook: `-smokeDetails <type>:<id>` opens a title's details.
+    /// Ask (the panel over the current screen) and whether this profile/account may use it (`TvAsk.visible`).
+    @State private var askOpen = false
+    @State private var askVisible = false
     @State private var smokeDetails: PreviewBox? = {
         let args = AppArguments.list
         guard let i = args.firstIndex(of: "-smokeDetails"), i + 1 < args.count else { return nil }
@@ -148,6 +154,7 @@ struct MainShell: View {
 
 
             Sidebar(destination: $destination, focus: $railFocus, profileFocus: $profileFocused, expanded: expanded, engaged: railEngaged,
+                    askVisible: askVisible, onAsk: { askOpen = true },
                     profile: profile, profileSwitchable: profileCount > 1,
                     onSwitchProfile: {
                         railEngaged = false
@@ -218,6 +225,18 @@ struct MainShell: View {
         }
         .onDisappear { alerts.shellMounted = false }
         .onChange(of: theme.colors.secondary, initial: true) { _, _ in playback.palette = theme.colors }
+        // Ask: the K3 TV panel over the current screen; the screen behind stays put.
+        .fullScreenCover(isPresented: $askOpen) {
+            AskPanel(dismiss: { askOpen = false })
+                .environment(\.nuvio, colors)
+                .presentationBackground(.clear)
+        }
+        .task {
+            for await visible in TvAsk.shared.visible {
+                askVisible = visible.boolValue
+                if !askVisible { askOpen = false }   // a Kids profile, a sign-out or a self-hosted backend: no Ask
+            }
+        }
         .fullScreenCover(item: $smokeDetails) { box in
             TitleDetailsScreen(preview: box.preview).environmentObject(playback).environment(\.nuvio, colors)
         }
@@ -285,6 +304,7 @@ struct MainShell: View {
         switch destination {
         case .home: HomeScreen()
         case .search: SearchScreen()
+        case .ask: EmptyView()   // never a destination: choosing Ask opens the panel
         case .library: LibraryScreen()
         case .iptv: IptvHubScreen()
         case .sports: SportsScreen()
@@ -316,6 +336,8 @@ private struct Sidebar: View {
     let engaged: Bool
     let profile: NuvioProfile?
     let profileSwitchable: Bool
+    let askVisible: Bool
+    let onAsk: () -> Void
     let onSwitchProfile: () -> Void
     /// Hand focus to the chosen tab: close the drawer at once (items stop being focus targets).
     let onChoose: () -> Void
@@ -323,6 +345,9 @@ private struct Sidebar: View {
     /// The drawer item focus last rested on while the drawer was open. The top fence bounces to it, so UP
     /// past Home stays on Home; with none yet (the drawer just opened) it bounces to the current tab, not Home.
     @State private var lastItem: MainShell.Destination?
+
+    /// The rail's items: Ask only where `TvAsk.visible` allows it (no Kids, no self-hosted, a real account).
+    private var items: [MainShell.Destination] { MainShell.Destination.allCases.filter { $0 != .ask || askVisible } }
 
     /// NuvioTV's Modern floating sidebar (ModernSidebarBlurPanel.kt), drawn in Liquid Glass: a rounded
     /// (30dp) panel inset from the edge, icons only until focus arrives, then labels.
@@ -345,15 +370,15 @@ private struct Sidebar: View {
             } else if expanded {
                 header.padding(.bottom, dp(12)).transition(.opacity)
             }
-            ForEach(MainShell.Destination.allCases) { item in
+            ForEach(items) { item in
                 SidebarItem(item: item, selected: destination == item, expanded: expanded, focused: focus.wrappedValue == item) {
-                    destination = item
+                    if item == .ask { onAsk() } else { destination = item }
                     onChoose()
                 }
                 .focused(focus, equals: item)
                 .disabled(!engaged)
             }
-            fence(bouncesTo: MainShell.Destination.allCases.last!)
+            fence(bouncesTo: items.last!)
         }
         .padding(dp(10))
         .navigationGlass(in: RoundedRectangle(cornerRadius: dp(30), style: .continuous))

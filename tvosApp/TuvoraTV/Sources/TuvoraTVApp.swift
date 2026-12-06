@@ -40,6 +40,8 @@ struct TuvoraTVApp: App {
         // the Kotlin service starts (its host reads the mirror switch once, at creation).
         TuvoraQaLog.installIfRequested()
         AppleTelemetryBridge.shared.registerMemoryProbe(probe: AppleMemoryProbeImpl())
+        // Ask: the CryptoKit pairing bridge (and "no browser / no loopback on this device") before any pairing.
+        registerAskBridges()
         // Telemetry v2: the Kotlin service and its crash hook come up before any other shared code runs.
         TvTelemetry.shared.start()
         // Lets shared Kotlin capture without linking PostHog; only the telemetry service calls these.
