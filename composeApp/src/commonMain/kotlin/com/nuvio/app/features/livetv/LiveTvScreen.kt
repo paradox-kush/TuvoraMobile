@@ -56,7 +56,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1260,8 +1259,15 @@ fun LiveTvScreen(
         // otherwise the guide below would never get a chance to render.
         var toggledFullscreen by remember { mutableStateOf(false) }
         val wideWindow = maxWidth > maxHeight
-        val fullscreen =
-            if (LiveTvFullscreenFollowsWindowAspect) wideWindow else toggledFullscreen
+        // B184: a large screen (iPad, tablet) cannot be made to rotate on request, so fullscreen is a manual mode there.
+        val largeScreen = LiveTvFullscreenPolicy.isLargeScreen(minOf(maxWidth, maxHeight).value)
+        val manualFullscreen = LiveTvFullscreenPolicy.isManual(LiveTvFullscreenFollowsWindowAspect, largeScreen)
+        val fullscreen = LiveTvFullscreenPolicy.fullscreen(
+            followsAspect = LiveTvFullscreenFollowsWindowAspect,
+            isLargeScreen = largeScreen,
+            wideWindow = wideWindow,
+            manualFullscreen = toggledFullscreen,
+        )
         val dockedPlayerHeight = maxHeight * DOCKED_PLAYER_HEIGHT_FRACTION
         // One deadline per resolved source attempt, cancelled on switch/Retry/screen exit.
         // Startup failures have their own latch so they never enter the token-refresh loop.
@@ -1409,27 +1415,12 @@ fun LiveTvScreen(
         val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
-            if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
-            else toggledFullscreen = enabled
-        }
-
-        // B184: Back in fullscreen asks the window to rotate out of it. iPad landscape (and any window the OS refuses to
-        // rotate) ignores that, so after a settle window a still-wide window leaves the screen instead of staying dead.
-        var exitRequests by remember { mutableIntStateOf(0) }
-        val stillFullscreen by rememberUpdatedState(fullscreen)
-        val leaveScreen by rememberUpdatedState(onBack)
-        LaunchedEffect(exitRequests) {
-            if (exitRequests == 0) return@LaunchedEffect
-            delay(LiveTvBackPolicy.EXIT_SETTLE_MS)
-            if (LiveTvBackPolicy.afterExitSettled(stillFullscreen) == LiveTvBackPolicy.Action.LeaveScreen) leaveScreen()
-        }
-        fun exitFullscreenOrLeave() {
-            setFullscreen(false)
-            if (LiveTvFullscreenFollowsWindowAspect) exitRequests++
+            if (manualFullscreen) toggledFullscreen = enabled
+            else manualOrientation = enabled
         }
 
         // Back in fullscreen exits fullscreen instead of leaving the screen.
-        PlatformBackHandler(enabled = fullscreen) { exitFullscreenOrLeave() }
+        PlatformBackHandler(enabled = fullscreen) { setFullscreen(false) }
         // Immersive mode hides the system bars, so on a phone it belongs to fullscreen alone. On
         // desktop it is only a display-sleep inhibitor and docked is the normal way to watch, so
         // it stays on there whenever the screen is up — otherwise the monitor sleeps mid-channel.
@@ -1771,7 +1762,7 @@ fun LiveTvScreen(
                         onNextChannel = { zapBy(+1) },
                         onAspect = { changePicture(LiveFullscreenControlsPolicy.nextAspect(livePicture)); controlsTick++ },
                         onZoomChanged = { changePicture(livePicture.copy(zoom = it)) },
-                        onBack = { exitFullscreenOrLeave() },
+                        onBack = { setFullscreen(false) },
                         onInteraction = { controlsTick++ },
                         pauseState = pauseState,
                         onSeekInWindow = pause::seekInWindow,
