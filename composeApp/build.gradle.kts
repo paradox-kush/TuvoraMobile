@@ -609,6 +609,8 @@ kotlin {
                 // libass - atlas-based subtitle rendering (from NuvioMedia/nuvio-libass)
                 implementation(files("libs/nuvio-libass-release.aar"))
                 implementation(libs.ktor.client.okhttp)
+                // Ask: the ChatGPT sign-in opens in a Custom Tab (androidx.browser 1.10.0, stable 2026-03-25).
+                implementation(libs.androidx.browser)
                 implementation(libs.sentry.android)
                 // media3 core, common, hls, extractor, datasource(+okhttp) and the decoder extensions
                 // come from Tuvora's engine AAR set (libs/lib-*-release.aar via the lib-*.aar fileTree,

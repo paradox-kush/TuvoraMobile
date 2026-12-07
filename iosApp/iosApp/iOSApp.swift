@@ -52,6 +52,8 @@ struct iOSApp: App {
         // registered BEFORE the Kotlin service starts: its host reads the mirror switch once, at creation.
         TuvoraQaLog.installIfRequested()
         AppleTelemetryBridge.shared.registerMemoryProbe(probe: AppleMemoryProbeImpl())
+        // Ask: the in-app browser, the loopback listener and CryptoKit, registered before any sign-in or pairing can start.
+        registerAssistantBridges()
         // Telemetry v2: the Kotlin service and its crash hook come up first, before any other shared code runs.
         IosTelemetry.shared.start()
         // Lets shared Kotlin code capture without linking a PostHog SDK into the framework.

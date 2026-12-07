@@ -25,7 +25,6 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 
 /** Everything the shared connection needs from the platform. */
@@ -63,63 +62,25 @@ internal class DefaultChatGptConnection(
         ConnectionStatus.SignedIn(it.email, it.clientId.take(7))
     } ?: ConnectionStatus.SignedOut
 
+    private val flow = SiwcAuthorizationFlow(platform, endpoint, idTokens, signInWait)
+
     override suspend fun signIn(): SignInOutcome {
         val install = installRecord()
-        val attempt = SiwcAuthorize.create(platform.crypto, install.issuedClientId, install.extAgentHostId)
-        // Bind BEFORE the browser opens, so a fast redirect can never miss us.
-        val callback = platform.loopback.bind().getOrElse { return fail(ConnectionError.SignIn.PortInUse) }
-        val query = try {
-            if (!platform.browser.open(attempt.url)) return fail(ConnectionError.SignIn.BrowserUnavailable)
-            withTimeoutOrNull(signInWait) { callback.await() } ?: return fail(ConnectionError.SignIn.TimedOut)
-        } finally {
-            callback.dispose()
-        }
-        val accepted = when (val verdict = CallbackValidator.validate(query, attempt, install.issuedClientId)) {
-            is CallbackVerdict.Rejected -> return fail(verdict.error)
-            is CallbackVerdict.Accepted -> verdict
-        }
         // Keep the issued client id even if a later step fails: the next attempt then needs no new registration.
-        if (install.issuedClientId != accepted.clientId) platform.install.write(install.copy(issuedClientId = accepted.clientId))
-
-        val grant = when (val call = endpoint.exchangeCode(accepted.clientId, accepted.code, attempt.codeVerifier)) {
-            is TokenCall.Granted -> call.grant
-            is TokenCall.Refused -> {
-                val err = if (call.body.code == "invalid_client") ConnectionError.ClientMisconfigured(call.body.code)
-                else ConnectionError.SignIn.TokenExchangeFailed(call.status, call.body.code)
-                return SignInOutcome.Failed(err)
-            }
+        val granted = when (
+            val result = flow.run(install) { issued -> if (install.issuedClientId != issued) platform.install.write(install.copy(issuedClientId = issued)) }
+        ) {
+            is AuthorizationResult.Failed -> return SignInOutcome.Failed(result.error)
+            is AuthorizationResult.Granted -> result
         }
-        val oidc = endpoint.discovery() ?: return fail(ConnectionError.SignIn.SignatureInvalid("discovery"))
-        val keys = endpoint.jwks(oidc.jwksUri)?.takeIf { it.isNotEmpty() }
-            ?: return fail(ConnectionError.SignIn.SignatureInvalid("jwks"))
-        val now = platform.nowEpochSeconds()
-        val (facts, idError) = idTokens.validate(grant.idToken, attempt.nonce, accepted.clientId, oidc.issuer, keys, now)
-        if (idError != null || facts == null) return fail(idError ?: ConnectionError.SignIn.MissingIdToken)
-        if (!idTokens.accessTokenAudienceOk(grant.accessToken, accepted.clientId)) return fail(ConnectionError.SignIn.AudienceMismatch)
-        val scopes = grant.scope?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
-        if (Siwc.PLAN_SCOPE !in scopes) return fail(ConnectionError.SignIn.PlanScopeMissing)
-
-        val credential = ChatGptCredential(
-            clientId = accepted.clientId,
-            extAgentHostId = install.extAgentHostId,
-            accessToken = grant.accessToken,
-            refreshToken = grant.refreshToken,
-            idToken = grant.idToken,
-            expiresAtEpochSeconds = now + (grant.expiresInSeconds ?: RefreshPolicy.DEFAULT_EXPIRES_IN),
-            earliestRefreshAtEpochSeconds = grant.earliestRefreshAtEpochSeconds,
-            scopes = scopes,
-            email = facts.email,
-            subject = facts.subject,
-            issuer = facts.issuer,
-        )
         return try {
-            tokens.install(credential)
-            SignInOutcome.SignedIn(facts.email, accepted.newRegistration)
+            tokens.install(granted.credential)
+            SignInOutcome.SignedIn(granted.credential.email, granted.newRegistration)
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecureStorageUnavailableException) {
             // Nothing stored anywhere; give the grant back rather than leave a live token we cannot keep.
-            grant.refreshToken?.let { endpoint.revoke(oidc.revocationEndpoint ?: Siwc.REVOKE, accepted.clientId, it) }
+            flow.revoke(granted)
             SignInOutcome.Failed(ConnectionError.SecureStorageUnavailable)
         }
     }
@@ -178,7 +139,6 @@ internal class DefaultChatGptConnection(
     private suspend fun installRecord(): SiwcInstallRecord =
         platform.install.read() ?: SiwcInstallRecord(SiwcAuthorize.newHostId(platform.crypto)).also { platform.install.write(it) }
 
-    private fun fail(error: ConnectionError): SignInOutcome = SignInOutcome.Failed(error)
 }
 
 /** Credential record ⇄ hand-over record. The receiver always keeps its OWN host id. */
