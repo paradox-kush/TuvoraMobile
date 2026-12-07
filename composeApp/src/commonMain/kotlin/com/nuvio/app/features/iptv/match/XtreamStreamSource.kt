@@ -86,6 +86,7 @@ internal object XtreamStreamSource {
         StalkerLinkRefusal.ACCESS_DENIED -> com.nuvio.app.core.contracts.DeferredResolveRefusal.ACCESS_DENIED
         StalkerLinkRefusal.LINK_FAULT, StalkerLinkRefusal.PORTAL_ERROR, StalkerLinkRefusal.NO_LINK,
         StalkerLinkRefusal.REQUEST_FAILED -> com.nuvio.app.core.contracts.DeferredResolveRefusal.OTHER
+        StalkerLinkRefusal.UNREACHABLE -> com.nuvio.app.core.contracts.DeferredResolveRefusal.UNREACHABLE
     }
 
     internal data class Deferred(

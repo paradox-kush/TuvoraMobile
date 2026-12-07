@@ -42,6 +42,16 @@ class LiveTvFailureReasonPolicyTest {
         assertEquals(Reason.NETWORK, reason("Source error (HTTP 408)"))
     }
 
+    @Test fun `a refused or unreachable connection reads as network on every engine`() {
+        // B307 parity: a link pointing at a closed port. OkHttp/Ktor say "Failed to connect", libmpv's
+        // ffmpeg line says "Connection refused" / ECONNREFUSED, Apple's URL loading "Could not connect".
+        assertEquals(Reason.NETWORK, reason("Failed to connect to /10.0.2.2:8918"), "okhttp wording")
+        assertEquals(Reason.NETWORK, reason("[ffmpeg] tcp: Connection to tcp://h:1 failed: Connection refused"), "ffmpeg")
+        assertEquals(Reason.NETWORK, reason("ECONNREFUSED"), "errno")
+        assertEquals(Reason.NETWORK, reason("Could not connect to the server."), "NSURLErrorCannotConnectToHost")
+        assertEquals(Reason.NETWORK, reason("java.net.ConnectException"), "exception name")
+    }
+
     @Test fun `an unreadable stream reads as unsupported`() {
         assertEquals(Reason.UNSUPPORTED, reason("[mpv] unrecognized file format"))
         assertEquals(Reason.UNSUPPORTED, reason("Decoder init failed"))

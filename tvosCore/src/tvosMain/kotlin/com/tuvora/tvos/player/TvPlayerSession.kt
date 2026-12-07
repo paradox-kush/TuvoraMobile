@@ -1347,8 +1347,10 @@ class TvPlayerSession(
                 }
                 return true
             }
+            log.w { "$lane failed with no engine left: ${LogRedaction.text(error)}" }
             _state.value = _state.value.copy(
-                errorMessage = error, failureHint = TvLiveStatusText.hintFor(error), isLoading = false, isPlaying = false,
+                errorMessage = TvPlaybackFailureText.viewerMessage(error, isLive),
+                failureHint = TvLiveStatusText.hintFor(error), isLoading = false, isPlaying = false,
             )
             return true
         }

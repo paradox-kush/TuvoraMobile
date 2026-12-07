@@ -23,7 +23,7 @@ object TvLiveFailureReason {
         Reason.PROVIDER_DOWN -> "The provider's server had a problem. Try again in a moment."
         Reason.LINK_UNAVAILABLE -> "The provider did not give a stream link for this channel."
         Reason.OFFLINE -> "No network connection"
-        Reason.NETWORK -> "Couldn't reach the provider. Check your connection."
+        Reason.NETWORK -> "Can’t reach this playlist’s server. Check your connection, then retry."
         Reason.UNSUPPORTED -> "This device can't read this stream."
         // B259: the same sentences as the phone/desktop strings. Like NOT_STARTED they need the startup + minted-link
         // facts, which the Apple TV player card does not pass yet (it classifies by message alone), so today they

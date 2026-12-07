@@ -183,6 +183,11 @@ internal object LiveTvFailureReasonPolicy {
         "connection refused",
         "connection reset",
         "connection failed",
+        // B307 parity: OkHttp/Ktor, errno, Apple URL loading and the exception's own name for a refused port.
+        "failed to connect",
+        "econnrefused",
+        "could not connect",
+        "connectexception",
         "network",
         "unreachable",
         "no route",
