@@ -35,6 +35,19 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
      */
     val status: StateFlow<LiveReconnectStatus?> = _status.asStateFlow()
 
+    /** The two live-stall deadlines (shown at 2 s, Failed at 60 s): see [LiveStallWatch]. Lives as long as the ladder's tune. */
+    private val stallWatch = LiveStallWatch()
+    private var stallLastTicks = -1L
+    private var stallLastPositionMs = -1L
+    private val _stall = MutableStateFlow(LiveStallIndicator.UNKNOWN)
+
+    /**
+     * What the surface shows for the picture right now, independent of the ladder: [LiveStallIndicator.STALLED] puts up
+     * the buffering / reconnecting state within [LiveStallWatch.INDICATOR_AFTER_MS]; [LiveStallIndicator.PLAYING] means
+     * the picture is moving, so no "Reconnecting…" may sit over it (UX396 / UX326).
+     */
+    val stall: StateFlow<LiveStallIndicator> = _stall.asStateFlow()
+
     /**
      * The engine reported a failure on this stream. Only the reason code is kept (never [message]: it can
      * carry a host or a token); it words the next reconnect line, and the one on screen now.
@@ -52,6 +65,53 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
         attemptsWithoutPlayback = 0
         lastReason = LiveReconnectReason.STREAM_STOPPED
         _status.value = null
+        stallWatch.reset()
+        stallLastTicks = -1L
+        stallLastPositionMs = -1L
+        _stall.value = LiveStallIndicator.UNKNOWN
+    }
+
+    /**
+     * One engine sample for the stall deadlines. Progress is counted from the raw counters, so the caller needs no
+     * state: [videoTicks] (ignored without [hasVideoTrack]) and [positionMs] count only when they move FORWARD — a
+     * reconnect's new engine starts both again from zero, which rebases them and is never progress. Returns true on
+     * the sample that reached Failed: the ladder is given up and the surface must show its error with Retry.
+     */
+    fun onStallSample(
+        nowMs: Long,
+        wantsToPlay: Boolean,
+        hasVideoTrack: Boolean,
+        videoTicks: Long,
+        positionMs: Long,
+    ): Boolean {
+        val videoAdvanced = if (!hasVideoTrack) null else stallLastTicks in 0 until videoTicks
+        val playheadAdvanced = stallLastPositionMs in 0 until positionMs
+        stallLastTicks = videoTicks
+        stallLastPositionMs = positionMs
+        return applyStall(nowMs, stallWatch.onSample(nowMs, wantsToPlay, videoAdvanced, playheadAdvanced))
+    }
+
+    /**
+     * The surface's once-a-second backstop while [stall] is [LiveStallIndicator.STALLED]: no engine sample arrives
+     * while a re-mint waits out its backoff, and the incident clock must keep running. Returns true on Failed.
+     */
+    fun onStallTick(nowMs: Long): Boolean = applyStall(nowMs, stallWatch.onTick(nowMs))
+
+    private fun applyStall(nowMs: Long, verdict: LiveStallWatch.Verdict): Boolean {
+        when (verdict) {
+            LiveStallWatch.Verdict.Healthy ->
+                _stall.value = if (stallWatch.isArmed) LiveStallIndicator.PLAYING else LiveStallIndicator.UNKNOWN
+            is LiveStallWatch.Verdict.Stalled -> _stall.value = LiveStallIndicator.STALLED
+            LiveStallWatch.Verdict.Failed -> {
+                _stall.value = LiveStallIndicator.UNKNOWN
+                if (gaveUp) return false
+                gaveUp = true
+                _status.value = null
+                reporter.onRecoveryGaveUp(nowMs)
+                return true
+            }
+        }
+        return false
     }
 
     /** The stream identity (channel / content id, never the URL) the ladder belongs to. */
