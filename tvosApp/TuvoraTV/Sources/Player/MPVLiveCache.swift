@@ -5,21 +5,8 @@ import Libmpv
 // MPVPropertyShadow). mpv's own demuxer cache is the buffer; Kotlin (MpvLiveCache) picks the property values
 // and parses the text below, this file only observes `demuxer-cache-state` and hands the ranges over.
 
-/// One seekable stretch of the demuxer cache, in mpv's time-pos seconds.
-struct MPVSeekableRange: Equatable {
-    var start: Double
-    var end: Double
-}
-
-extension Array where Element == MPVSeekableRange {
-    /// The hand-over format the Kotlin side parses (MpvLiveCache.parseRanges): `start,end;start,end`.
-    /// Plain "." decimals whatever the device locale, unusable ranges dropped.
-    var bridgeText: String {
-        filter { $0.start.isFinite && $0.end.isFinite && $0.end > $0.start }
-            .map { String(format: "%.3f,%.3f", locale: Locale(identifier: "en_US_POSIX"), $0.start, $0.end) }
-            .joined(separator: ";")
-    }
-}
+// MPVSeekableRange and its `bridgeText` hand-over format live in the shared
+// iosApp/iosApp/Player/MPVPropertyShadow.swift (compiled into this target since B191), one definition for both apps.
 
 /// The last observed ranges, written on mpv's event queue and read from Main behind a short lock:
 /// Main never asks mpv for them (a synchronous read waits on the core lock a stalled live demuxer holds).
