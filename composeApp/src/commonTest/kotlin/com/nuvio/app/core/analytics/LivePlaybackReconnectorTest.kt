@@ -176,3 +176,78 @@ class LivePlaybackReconnectorTest {
         assertEquals(null, reconnector.onOpenFailed("HTTP 509"), "509 never retries")
     }
 }
+
+class LivePlaybackReconnectorStallTest {
+    private val reporter = LivePlaybackFreezeReporter(capture = { _, _ -> })
+    private val reconnector = LivePlaybackReconnector(reporter)
+    private var now = 1_000L
+    private var ticks = 0L
+    private var position = 0L
+
+    private fun sample(moving: Boolean, wantsToPlay: Boolean = true): Boolean {
+        now += 250L
+        if (moving) {
+            ticks += 1
+            position += 250L
+        }
+        return reconnector.onStallSample(now, wantsToPlay, hasVideoTrack = true, videoTicks = ticks, positionMs = position)
+    }
+
+    @Test
+    fun `a frozen picture shows the stall within three seconds - B315`() {
+        repeat(40) { sample(moving = true) }
+        assertEquals(LiveStallIndicator.PLAYING, reconnector.stall.value)
+        repeat(9) { sample(moving = false) }
+        assertEquals(LiveStallIndicator.STALLED, reconnector.stall.value, "shown at 2.25 s")
+    }
+
+    @Test
+    fun `a dead provider gives the ladder up within ninety seconds - B309`() {
+        repeat(40) { sample(moving = true) }
+        var failedAt = -1L
+        val stallStart = now
+        while (failedAt < 0 && now - stallStart < 200_000L) {
+            if (sample(moving = false)) failedAt = now
+        }
+        assertTrue(failedAt in 0..(stallStart + 90_000L), "failed at ${failedAt - stallStart} ms")
+        assertTrue(reconnector.hasGivenUp)
+        assertEquals(LiveStallIndicator.UNKNOWN, reconnector.stall.value, "the error owns the screen")
+        assertFalse(sample(moving = false), "reported once")
+    }
+
+    @Test
+    fun `a reconnect's new engine restarting its counters is not progress`() {
+        repeat(40) { sample(moving = true) }
+        repeat(9) { sample(moving = false) }
+        // The rebuilt engine reports from zero: a backwards jump, not a moving picture.
+        ticks = 0L
+        position = 0L
+        sample(moving = false)
+        assertEquals(LiveStallIndicator.STALLED, reconnector.stall.value)
+    }
+
+    @Test
+    fun `the backstop tick reaches Failed while no engine sample arrives`() {
+        repeat(40) { sample(moving = true) }
+        repeat(9) { sample(moving = false) }
+        var failed = false
+        repeat(70) {
+            now += 1_000L
+            if (reconnector.onStallTick(now)) failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `a zap or Retry starts a fresh stall budget`() {
+        repeat(40) { sample(moving = true) }
+        repeat(400) { sample(moving = false) }
+        assertTrue(reconnector.hasGivenUp)
+        reconnector.onUserRetry()
+        assertEquals(LiveStallIndicator.UNKNOWN, reconnector.stall.value)
+        assertFalse(reconnector.hasGivenUp)
+        sample(moving = true)
+        sample(moving = true)
+        assertEquals(LiveStallIndicator.PLAYING, reconnector.stall.value)
+    }
+}

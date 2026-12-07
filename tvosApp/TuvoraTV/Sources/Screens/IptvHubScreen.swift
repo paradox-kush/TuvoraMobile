@@ -1331,7 +1331,8 @@ private struct LiveGuideView: View {
             let state = previewSession?.state.value
             let elapsed = Int64(Date().timeIntervalSince(previewOpenedAt) * 1000)
             let status = TvGuidePreviewPolicy.shared.status(elapsedMs: elapsed, started: state?.hasStarted ?? false, error: state?.errorMessage,
-                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus)
+                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus,
+                                                            stalled: state?.isStalled ?? false)
             if previewStatus?.phase != status.phase || previewStatus?.message != status.message { previewStatus = status }
             if status.phase == .failed { previewRequests.cancel(); return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)

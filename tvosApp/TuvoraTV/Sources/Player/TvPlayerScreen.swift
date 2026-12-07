@@ -685,7 +685,8 @@ private struct PlayerChrome: View {
                 }
                 .padding(dp(20))
                 .navigationGlass(in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
-            } else if state.isLoading && scrubMs == nil {
+            } else if (state.isLoading || (state.isLive && state.isStalled)) && scrubMs == nil {
+                // Lane A (B315): a live picture that stopped moving shows the spinner within 2 s, whatever mpv reports.
                 ProgressView().scaleEffect(1.4)
             }
             if let skipFlash {

@@ -109,6 +109,7 @@ import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.core.analytics.Breadcrumbs
 import com.nuvio.app.core.analytics.LivePlaybackFreezeReporter
 import com.nuvio.app.core.analytics.LivePlaybackReconnector
+import com.nuvio.app.core.analytics.LiveStallIndicator
 import androidx.compose.ui.unit.IntSize
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.HidePlayerSystemBars
@@ -149,6 +150,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
@@ -291,6 +293,8 @@ fun LiveTvScreen(
     val sourceOwnership = remember { LiveSourceOwnership() }
     // "Reconnecting… (attempt N of M)" + why; owned by the reconnector, this screen only reads it.
     val reconnectStatus by freezeReconnector.status.collectAsState()
+    // B315/UX396: whether the picture is moving, stalled past the indicator deadline, or not yet started (LiveStallWatch).
+    val liveStall by freezeReconnector.stall.collectAsState()
     // The one automatic re-resolve after a playback error, per tune (never per URL: see the guard).
     val autoRefreshGuard = remember { LiveTvAutoRefreshGuard() }
     // B259 follow-up: a live Stalker tune opens NEUTRAL (the pre-1.20.3 request); a portal-host stream refused before its
@@ -307,6 +311,20 @@ fun LiveTvScreen(
         pendingRemint = null
         connectionEndedAtMs = null
         retriedInsideConnectionWindow = false
+    }
+    // The stall deadline's backstop (bounded-load rule 3): while the picture is stalled no engine sample may arrive
+    // (a re-mint waiting out its backoff has no engine at all), so the incident clock is ticked here and still ends in
+    // Failed + Retry. Runs only while stalled and composed; it makes no request.
+    LaunchedEffect(currentContentId, liveStall) {
+        if (liveStall != LiveStallIndicator.STALLED) return@LaunchedEffect
+        while (isActive) {
+            delay(1_000L)
+            if (freezeReconnector.onStallTick(TraktPlatformClock.nowEpochMs())) {
+                pendingRemint?.cancel()
+                pendingRemint = null
+                reconnectGaveUp = true
+            }
+        }
     }
     // Keyed on the channel: fires on a channel switch and on leaving the screen, which are the
     // two ways a viewer escapes a frozen picture.
@@ -1733,8 +1751,9 @@ fun LiveTvScreen(
                             onGoLive = pause::goLive,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    // The reconnect ladder is running: say which attempt and why, not just a spinner.
-                    reconnectStatus != null && !isCatchUp -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    // The reconnect ladder is running: say which attempt and why, not just a spinner. Never over a
+                    // picture that is moving (UX396 / UX326): the ladder's status can trail the first good frame.
+                    reconnectStatus != null && !isCatchUp && liveStall != LiveStallIndicator.PLAYING -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
@@ -1743,7 +1762,9 @@ fun LiveTvScreen(
                             reconnectStatus?.let { LiveReconnectStatusLine(it) }
                         }
                     }
-                    snapshot.isLoading && !snapshot.isPlaying ->
+                    // B315: a picture that stopped moving shows a spinner within LiveStallWatch.INDICATOR_AFTER_MS,
+                    // whatever the engine's own flags say (mpv and Media3 can both sit "playing" on a frozen frame).
+                    (snapshot.isLoading && !snapshot.isPlaying) || (liveStall == LiveStallIndicator.STALLED && !isCatchUp) ->
                         Box(Modifier.fillMaxSize(), Alignment.Center) { NuvioLoadingIndicator(color = colors.accent) }
                 }
 

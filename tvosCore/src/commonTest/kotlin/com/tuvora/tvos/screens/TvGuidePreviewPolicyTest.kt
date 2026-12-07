@@ -60,4 +60,12 @@ class TvGuidePreviewPolicyTest {
         assertEquals(true, TvGuidePreviewPolicy.offersRetry(s), "Retry offered")
         assertEquals(false, TvGuidePreviewPolicy.offersRetry(TvGuidePreviewPolicy.status(1_000, started = false, error = null)), "not while loading")
     }
+
+    @Test
+    fun `a preview that played and then froze shows the spinner again - P9`() {
+        // Lab 2026-12-07 P9: the strip kept a frozen frame for 10 s with no indicator once the channel had started.
+        val s = TvGuidePreviewPolicy.status(30_000, started = true, error = null, stalled = true)
+        assertEquals(TvGuidePhase.Loading, s.phase, "a stalled picture is not playing")
+        assertEquals(TvGuidePhase.Playing, TvGuidePreviewPolicy.status(30_000, started = true, error = null, stalled = false).phase, "moving again")
+    }
 }
