@@ -6,6 +6,8 @@ import TuvoraCore
 struct AskChatView: View {
     let ui: TvAskUi
     let perform: (TvAskAction) -> Void
+    /// A pick in an answer: closes Ask and opens that title's details (the shell navigates).
+    var openTitle: (OpenTitle) -> Void = { _ in }
     @Environment(\.nuvio) private var colors
 
     var body: some View {
@@ -18,7 +20,7 @@ struct AskChatView: View {
                             Text(ui: greeting).font(NuvioType.titleLarge).foregroundStyle(colors.textPrimary)
                             if let sub = ui.greetingSub { Text(ui: sub).font(NuvioType.bodyMedium).foregroundStyle(colors.textSecondary) }
                         }
-                        ForEach(ui.rows, id: \.key) { row in AskRowView(row: row, perform: perform).id(row.key) }
+                        ForEach(ui.rows, id: \.key) { row in AskRowView(row: row, perform: perform, openTitle: openTitle).id(row.key) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -71,10 +73,11 @@ struct AskComposer: View {
     }
 }
 
-/// One thread row. Read-only text never takes focus; only `TvAskButton`s do.
+/// One thread row. Read-only text never takes focus; only `TvAskButton`s, and picks that open a title, do.
 struct AskRowView: View {
     let row: TvAskRow
     let perform: (TvAskAction) -> Void
+    var openTitle: (OpenTitle) -> Void = { _ in }
     @Environment(\.nuvio) private var colors
 
     var body: some View {
@@ -98,10 +101,18 @@ struct AskRowView: View {
                 if let title = p.title { Text(ui: title).font(NuvioType.titleSmall).foregroundStyle(colors.textPrimary) }
                 ScrollView(.horizontal) {
                     HStack(spacing: dp(8)) {
-                        ForEach(Array(p.items.enumerated()), id: \.offset) { _, poster in AskPosterTile(poster: poster) }
+                        ForEach(Array(p.items.enumerated()), id: \.offset) { _, poster in
+                            // A pick with a known page is a button; one without stays a plain picture (`TvAskPoster.opens`).
+                            if let target = poster.opens {
+                                AskPickButton(poster: poster) { openTitle(target) }
+                            } else {
+                                AskPosterTile(poster: poster)
+                            }
+                        }
                     }
                 }
                 .scrollClipDisabled()
+                .focusSection()
             }
         case .lines(let l):
             VStack(alignment: .leading, spacing: dp(6)) {
@@ -203,6 +214,8 @@ struct AskCardView: View {
 struct AskPosterTile: View {
     let poster: TvAskPoster
     var width: CGFloat = dp(92)
+    /// Drawn inside `AskPickButton`: the house poster focus ring (NuvioPosterCard).
+    var focused = false
     @Environment(\.nuvio) private var colors
 
     var body: some View {
@@ -214,10 +227,29 @@ struct AskPosterTile: View {
             }
             .frame(width: width, height: width * 1.5)
             .clipShape(RoundedRectangle(cornerRadius: dp(8)))
+            .overlay(RoundedRectangle(cornerRadius: dp(8)).stroke(focused ? colors.focusRing : .clear, lineWidth: NuvioTokens.Stroke.focus))
+            .hoverEffect(.highlight)   // inert unless inside a focused button: lift and parallax under the ring
             if !poster.name.isEmpty {
                 Text(ui: poster.name).font(NuvioType.labelSmall).foregroundStyle(colors.textSecondary).lineLimit(2).frame(width: width, alignment: .leading)
             }
         }
+    }
+}
+
+/// A pick in an answer that opens its title: a focusable poster with NuvioPosterCard's focus treatment. Select
+/// closes Ask and opens the details page.
+struct AskPickButton: View {
+    let poster: TvAskPoster
+    let action: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            AskPosterTile(poster: poster, focused: focused).animation(NuvioTokens.Motion.fast, value: focused)
+        }
+        .buttonStyle(PlainNoChromeButtonStyle())
+        .focused($focused)
+        .accessibilityLabel(TvAskCopy.shared.openTitle(name: poster.name))
     }
 }
 

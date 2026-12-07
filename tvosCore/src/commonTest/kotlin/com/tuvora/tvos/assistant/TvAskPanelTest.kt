@@ -16,7 +16,9 @@ import com.nuvio.app.features.assistant.api.Turn
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
 import com.nuvio.app.features.assistant.internal.chat.ConnectFailure
 import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
+import com.nuvio.app.features.assistant.internal.chat.OpenTitle
 import com.nuvio.app.features.assistant.internal.chat.PanelScreen
+import com.nuvio.app.features.assistant.internal.chat.TitleArt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,6 +101,25 @@ class TvAskPanelTest {
         val ui = TvAskProjection.project(state(Turn("t1", "Hi", Reply.Answer(listOf(AnswerBlock.Text("Hello.")), AnswerPhase.Complete))), now)
         assertEquals(TvAskRow.UserMessage("t1.m", "Hi"), ui.rows[0], "the message")
         assertEquals(TvAskRow.Words("t1.b0", "Hello."), ui.rows[1], "the reply's words")
+    }
+
+    @Test
+    fun aPickCarriesWhereItOpensAndOneWithNoKnownPageDoesNot() {
+        // Owner report 12-07: picks in an answer could not be opened.
+        val answer = Reply.Answer(listOf(AnswerBlock.Posters(listOf("m603", "tt5753856", "tt0000001"), "Tonight's picks", null)), AnswerPhase.Complete)
+        val s = state(Turn("t1", "Pick something", answer)).copy(
+            titles = mapOf(
+                "m603" to TitleArt("The Matrix", "https://img/603.jpg"),
+                "tt5753856" to TitleArt("Dark", null, type = "series"),
+                "tt0000001" to TitleArt("Unknown", null),
+            ),
+        )
+        val row = TvAskProjection.project(s, now).rows.filterIsInstance<TvAskRow.Posters>().single()
+        assertEquals("Tonight's picks", row.title, "the row's title")
+        assertEquals(OpenTitle("movie", "tmdb:603", "The Matrix"), row.items[0].opens, "a discovered movie opens its details page")
+        assertEquals("https://img/603.jpg", row.items[0].posterUrl, "the cover is kept")
+        assertEquals(OpenTitle("series", "tt5753856", "Dark"), row.items[1].opens, "a history title opens with its own id and type")
+        assertNull(row.items[2].opens, "no type: a plain picture, not a button")
     }
 
     @Test

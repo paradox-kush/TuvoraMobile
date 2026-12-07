@@ -2654,6 +2654,7 @@ internal fun MainAppContent(
 
             // Fork: Ask (the assistant). Its sheet / tablet panel sits over the tabs; draws nothing while closed.
             com.nuvio.app.core.contracts.AskSurfaceAccess.current()?.Render(
+                onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(18f),

@@ -25,10 +25,12 @@ interface AskSurfaceHost {
 
     /**
      * The sheet (phone) or the 480 dp end panel (tablet, 768 dp and wider), drawn at the root of the app content
-     * above the nav host, filling it. Draws nothing while closed.
+     * above the nav host, filling it. Draws nothing while closed. A poster in an answer calls [onOpenTitle] with the
+     * app's own content type and id after the sheet closes, so the shell opens its details page (Ask never navigates
+     * itself).
      */
     @Composable
-    fun Render(modifier: Modifier)
+    fun Render(onOpenTitle: (type: String, id: String, name: String) -> Unit, modifier: Modifier)
 }
 
 object AskSurfaceAccess {

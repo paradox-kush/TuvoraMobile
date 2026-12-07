@@ -17,7 +17,9 @@ import com.nuvio.app.features.assistant.internal.AssistantGreetingPolicy
 import com.nuvio.app.features.assistant.internal.PreviewCardPolicy
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
 import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
+import com.nuvio.app.features.assistant.internal.chat.OpenTitle
 import com.nuvio.app.features.assistant.internal.chat.PanelScreen
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import com.nuvio.app.features.assistant.internal.chat.RecentChatsUi
 import com.nuvio.app.features.assistant.internal.history.ToolValues
 import com.nuvio.app.features.assistant.internal.ui.AssistantCopy
@@ -30,7 +32,8 @@ import com.nuvio.app.features.assistant.internal.ui.AssistantCopy
  * TV-specific rules carried by the model:
  *  - Nothing leaves by itself (DR-12/DR-50): the controller's timed toast is never drawn as a toast; [TvAskNoticeLatch]
  *    holds it as a line until the person's next action. An Undo that runs out becomes "Undo is no longer available".
- *  - Messages never take focus: only [TvAskButton]s are focusable; a row without buttons is read-only.
+ *  - Messages never take focus: only [TvAskButton]s, and a pick that opens a title ([TvAskPoster.opens]), are
+ *    focusable; a row without them is read-only.
  *  - Links are QR hand-offs: a link action goes to the host's `openInBrowser`, which the TV draws as a QR.
  *  - Destructive previews: Keep it first, then Delete (DR-48). Failures say what happened and offer Retry (DR-46).
  */
@@ -63,7 +66,12 @@ data class TvAskButton(
     val focusFirst: Boolean = false,
 )
 
-data class TvAskPoster(val name: String, val posterUrl: String?)
+/**
+ * A cover. [opens] is where a pick in an answer leads (that title's details page, via `PickTargets`): the view draws
+ * it as a focusable button that closes Ask and opens the page. Null = a plain picture, never focusable (a preview's
+ * tiles, a pick with no known page).
+ */
+data class TvAskPoster(val name: String, val posterUrl: String?, val opens: OpenTitle? = null)
 
 /** A line of a list, guide or table: [primary] left, [secondary] under it, [trailing] right. */
 data class TvAskLine(val primary: String, val secondary: String? = null, val trailing: String? = null)
@@ -402,7 +410,9 @@ object TvAskProjection {
 
     private fun blockRows(key: String, turnId: String, b: AnswerBlock, s: AssistantPanelState): List<TvAskRow> = when (b) {
         is AnswerBlock.Text -> listOf(TvAskRow.Words(key, b.body))
-        is AnswerBlock.Posters -> listOf(TvAskRow.Posters(key, b.name, b.ids.map { s.titles[it].let { a -> TvAskPoster(a?.name.orEmpty(), a?.posterUrl) } }))
+        is AnswerBlock.Posters -> listOf(
+            TvAskRow.Posters(key, b.name, b.ids.map { id -> s.titles[id].let { a -> TvAskPoster(a?.name.orEmpty(), a?.posterUrl, PickTargets.of(id, a)) } }),
+        )
         is AnswerBlock.Stats -> listOf(
             TvAskRow.Lines(key, null, b.items.map { TvAskLine(ToolValues.display(it.fact.value), TvAskFacts.label(it.fact.ref), it.note) }),
         )

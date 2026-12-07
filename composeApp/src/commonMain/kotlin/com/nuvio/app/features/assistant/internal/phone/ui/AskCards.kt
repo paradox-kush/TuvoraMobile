@@ -1,6 +1,7 @@
 package com.nuvio.app.features.assistant.internal.phone.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import com.nuvio.app.features.assistant.api.ToolValue
 import com.nuvio.app.features.assistant.api.Turn
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import com.nuvio.app.features.assistant.internal.history.ToolValues
 import com.nuvio.app.features.assistant.internal.phone.AskCardPolicy
 import com.nuvio.app.features.assistant.internal.phone.FailureModel
@@ -96,6 +99,9 @@ internal fun AskAnswer(turnId: String, reply: Reply.Answer, state: AssistantPane
     }
 }
 
+/** Opens a pick's details page; provided by the Ask surface, which closes itself and hands off to the shell. */
+internal val LocalAskOpenPick = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 @Composable
 private fun AnswerBlockView(turnId: String, block: AnswerBlock, state: AssistantPanelState, chat: AssistantChatController) {
     val c = MaterialTheme.nuvio.colors
@@ -104,9 +110,23 @@ private fun AnswerBlockView(turnId: String, block: AnswerBlock, state: Assistant
         is AnswerBlock.Posters -> Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
             block.name?.let { SectionTitle(it) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
+                val openPick = LocalAskOpenPick.current
                 block.ids.forEach { id ->
                     val art = state.titles[id]
-                    PosterTile(art?.name.orEmpty(), art?.posterUrl, Modifier.width(POSTER_WIDTH))
+                    // Opens the title's details page; a pick with no known page stays a plain picture.
+                    val opens = PickTargets.of(id, art) != null
+                    PosterTile(
+                        art?.name.orEmpty(),
+                        art?.posterUrl,
+                        Modifier.width(POSTER_WIDTH).then(
+                            if (opens) {
+                                Modifier.clip(MaterialTheme.nuvio.shapes.compactCard)
+                                    .clickable(onClickLabel = AssistantCopy.openTitle(art?.name.orEmpty())) { openPick(id) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    )
                 }
             }
         }
@@ -218,7 +238,7 @@ private fun ModelWordsMarker() {
     Text(PhoneAskCopy.IN_MODEL_WORDS, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.nuvio.colors.textMuted)
 }
 
-/** A read-only cover: the real image when it resolves, else the title on the card surface (never a fake cover). */
+/** A cover (a pick makes it clickable from outside): the real image when it resolves, else the title on the card surface (never a fake cover). */
 @Composable
 private fun PosterTile(title: String, imageUrl: String?, modifier: Modifier = Modifier) {
     val tokens = MaterialTheme.nuvio

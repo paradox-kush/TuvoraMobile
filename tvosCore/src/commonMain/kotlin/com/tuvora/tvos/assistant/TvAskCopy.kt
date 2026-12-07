@@ -121,6 +121,8 @@ object TvAskCopy {
         else -> AssistantCopy.connectFailure(reason, PAIRING_WAIT_MINUTES)
     }
 
+    /** VoiceOver label for a pick that opens its title. */
+    fun openTitle(name: String): String = AssistantCopy.openTitle(name)
     fun failureTitle(copy: FailureCopy): String = AssistantCopy.failureTitle(copy)
 
     /** E4 said on a TV; every other §6 body is the shared one. */

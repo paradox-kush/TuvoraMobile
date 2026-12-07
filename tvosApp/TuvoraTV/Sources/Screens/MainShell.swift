@@ -67,6 +67,8 @@ struct MainShell: View {
     /// Ask (the panel over the current screen) and whether this profile/account may use it (`TvAsk.visible`).
     @State private var askOpen = false
     @State private var askVisible = false
+    /// A pick chosen in Ask: its details open once the Ask cover has gone (two covers cannot present at once).
+    @State private var askPick: PreviewBox?
     @State private var smokeDetails: PreviewBox? = {
         let args = AppArguments.list
         guard let i = args.firstIndex(of: "-smokeDetails"), i + 1 < args.count else { return nil }
@@ -226,8 +228,19 @@ struct MainShell: View {
         .onDisappear { alerts.shellMounted = false }
         .onChange(of: theme.colors.secondary, initial: true) { _, _ in playback.palette = theme.colors }
         // Ask: the K3 TV panel over the current screen; the screen behind stays put.
-        .fullScreenCover(isPresented: $askOpen) {
-            AskPanel(dismiss: { askOpen = false })
+        .fullScreenCover(isPresented: $askOpen, onDismiss: {
+            guard let pick = askPick else { return }
+            askPick = nil
+            smokeDetails = pick
+        }) {
+            AskPanel(dismiss: { askOpen = false }, openTitle: { target in
+                askPick = PreviewBox(preview: MetaPreview(id: target.id, type: target.type, name: target.name, poster: nil, banner: nil, logo: nil,
+                                                          posterShape: .poster, description: nil, releaseInfo: nil, rawReleaseDate: nil,
+                                                          popularity: nil, voteCount: nil, imdbRating: nil, genres: [], pinned: false,
+                                                          rawPosterUrl: nil, landscapePoster: nil, rawLandscapePosterUrl: nil,
+                                                          runtime: nil, status: nil, ageRating: nil, language: nil, externalRatings: []))
+                askOpen = false
+            })
                 .environment(\.nuvio, colors)
                 .presentationBackground(.clear)
         }

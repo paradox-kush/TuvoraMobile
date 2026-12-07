@@ -22,6 +22,8 @@ final class AskModel: ObservableObject {
 /// with More (no Close: Menu/Back closes, one step a press — `TvAskBackPolicy`). Nothing in it leaves by itself.
 struct AskPanel: View {
     let dismiss: () -> Void
+    /// A pick in an answer: the shell opens that title's details once the panel has gone.
+    var openTitle: (OpenTitle) -> Void = { _ in }
     @StateObject private var model = AskModel()
     @State private var fullScreen = false
     @State private var moreOpen = false
@@ -49,7 +51,7 @@ struct AskPanel: View {
         VStack(alignment: .leading, spacing: dp(12)) {
             header
             if let plan = model.ui.planLine { planLine(plan) }
-            AskScreenView(ui: model.ui, perform: model.perform)
+            AskScreenView(ui: model.ui, perform: model.perform, openTitle: pick)
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.horizontal, dp(28)).padding(.vertical, dp(24))
@@ -100,6 +102,12 @@ struct AskPanel: View {
         ZStack { colors.overlay.ignoresSafeArea(); content() }
     }
 
+    /// A pick closes Ask (it covers the screen), then the shell opens the title's details.
+    private func pick(_ target: OpenTitle) {
+        TvAsk.shared.close()
+        openTitle(target)
+    }
+
     /// Menu/Back: the QR or More first, then the panel's own step (`TvAsk.back`); the last step closes the panel.
     private func back() {
         if moreOpen { moreOpen = false; return }
@@ -112,6 +120,7 @@ struct AskPanel: View {
 struct AskScreenView: View {
     let ui: TvAskUi
     let perform: (TvAskAction) -> Void
+    var openTitle: (OpenTitle) -> Void = { _ in }
 
     var body: some View {
         switch ui.screen {
@@ -122,7 +131,7 @@ struct AskScreenView: View {
         case .intro, .planNotice, .connectFailed, .expired:
             if let sheet = ui.sheet { AskSheetView(sheet: sheet, perform: perform) }
         case .chat:
-            AskChatView(ui: ui, perform: perform)
+            AskChatView(ui: ui, perform: perform, openTitle: openTitle)
         case .recentChats:
             if let recent = ui.recent { AskRecentView(recent: recent, perform: perform) }
         case .settings:

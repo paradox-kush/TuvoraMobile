@@ -13,6 +13,9 @@ import com.nuvio.app.features.assistant.internal.chat.ConnectFailure
  */
 internal object AssistantCopy {
     const val PANEL_TITLE = "Ask"
+
+    /** Screen-reader label for a pick in an answer: tapping it opens the title. */
+    fun openTitle(name: String) = if (name.isBlank()) "Open title" else "Open $name"
     const val ENTRY_LABEL = "Ask"
     const val COMPOSER_PLACEHOLDER = "Ask Tuvora…"
     const val PLAN_LINE = "Using ChatGPT plan"

@@ -26,8 +26,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -63,10 +65,11 @@ private val TABLET_PANEL_WIDTH = 480.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AskSurface(host: AskSurfaceHostImpl, modifier: Modifier) {
+internal fun AskSurface(host: AskSurfaceHostImpl, onOpenTitle: (type: String, id: String, name: String) -> Unit, modifier: Modifier) {
     val nav by host.nav.collectAsStateWithLifecycle()
     if (!nav.open) return
     val state by host.chat.state.collectAsStateWithLifecycle()
+    val openTitle by rememberUpdatedState(onOpenTitle)
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (maxWidth >= TABLET_MIN_WIDTH) {
             // Tablet: an end panel; the screen beside it stays usable (E4). Back steps through the sheet's pages.
@@ -78,7 +81,10 @@ internal fun AskSurface(host: AskSurfaceHostImpl, modifier: Modifier) {
                 border = BorderStroke(MaterialTheme.nuvio.borders.hairline, MaterialTheme.nuvio.colors.borderSubtle),
             ) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-                    AskBody(host, nav, state, isTablet = true, onClose = host::close)
+                    // The panel lies over the screen, so a pick closes it before its details page opens.
+                    CompositionLocalProvider(LocalAskOpenPick provides { id -> host.openPick(id, openTitle) }) {
+                        AskBody(host, nav, state, isTablet = true, onClose = host::close)
+                    }
                 }
             }
         } else {
@@ -92,13 +98,19 @@ internal fun AskSurface(host: AskSurfaceHostImpl, modifier: Modifier) {
                 fullHeight = true,
             ) {
                 Column(Modifier.fillMaxWidth().weight(1f, fill = true).imePadding()) {
-                    AskBody(
-                        host = host,
-                        nav = nav,
-                        state = state,
-                        isTablet = false,
-                        onClose = { scope.launch { dismissNuvioBottomSheet(sheetState) { host.close() } } },
-                    )
+                    // A pick slides the sheet away (as Close does), then its details page opens.
+                    val openPick: (String) -> Unit = { id ->
+                        scope.launch { dismissNuvioBottomSheet(sheetState) { host.openPick(id, openTitle) } }
+                    }
+                    CompositionLocalProvider(LocalAskOpenPick provides openPick) {
+                        AskBody(
+                            host = host,
+                            nav = nav,
+                            state = state,
+                            isTablet = false,
+                            onClose = { scope.launch { dismissNuvioBottomSheet(sheetState) { host.close() } } },
+                        )
+                    }
                 }
             }
         }

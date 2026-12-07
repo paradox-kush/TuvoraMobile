@@ -8,6 +8,7 @@ import com.nuvio.app.core.contracts.AskSurfaceHost
 import com.nuvio.app.features.assistant.api.PhoneAskDependencies
 import com.nuvio.app.features.assistant.internal.TurnContextPolicy
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
+import com.nuvio.app.features.assistant.internal.chat.PickTargets
 import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
 import com.nuvio.app.features.assistant.internal.phone.ui.AskSurface
 import kotlinx.coroutines.CoroutineScope
@@ -143,8 +144,18 @@ internal class AskSurfaceHostImpl(private val deps: PhoneAskDependencies) : AskS
         chat.close()
     }
 
+    /**
+     * A poster in an answer: the title's details page when [PickTargets] knows where it opens, else nothing (a tap
+     * must never land on a wrong page). The sheet or panel covers the screen, so it closes first; the shell navigates.
+     */
+    fun openPick(id: String, onOpenTitle: (type: String, id: String, name: String) -> Unit) {
+        val target = PickTargets.of(id, chat.state.value.titles[id]) ?: return
+        close()
+        onOpenTitle(target.type, target.id, target.name)
+    }
+
     @Composable
-    override fun Render(modifier: Modifier) {
-        AskSurface(this, modifier)
+    override fun Render(onOpenTitle: (type: String, id: String, name: String) -> Unit, modifier: Modifier) {
+        AskSurface(this, onOpenTitle, modifier)
     }
 }
