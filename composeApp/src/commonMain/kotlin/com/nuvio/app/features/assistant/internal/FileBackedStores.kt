@@ -66,7 +66,8 @@ internal class FileBackedChatHistoryStore(private val files: PrivateTextFiles) :
 }
 
 /**
- * The assistant's choices on THIS device, one small JSON file: `{"data_notice": 1, "watch_sharing.<profile>": true}`.
+ * The assistant's choices on THIS device, one small JSON file:
+ * `{"data_notice": 1, "ask_shown": true, "watch_sharing.<profile>": true}`.
  * The data-use notice belongs to the ChatGPT connection (one per device); the watch-history switch belongs to a
  * profile ([profileId] is read at every call, so a profile switch needs no new instance). Never synced. A file that
  * cannot be read counts as "notice not shown" and the switch as on, its default.
@@ -91,11 +92,16 @@ internal class FileBackedAssistantPrefs(
         write { it + (key to JsonPrimitive(on)) }
     }
 
+    override suspend fun askShownOnDevice(): Boolean = (read()[ASK_SHOWN] as? JsonPrimitive)?.booleanOrNull ?: true
+
+    override suspend fun setAskShownOnDevice(on: Boolean) = write { it + (ASK_SHOWN to JsonPrimitive(on)) }
+
     private fun sharingKey() = SHARING_PREFIX + FileBackedNames.safe(profileId() ?: "none")
 
     private suspend fun write(change: (Map<String, JsonElement>) -> Map<String, JsonElement>) = lock.withLock {
         withContext(Dispatchers.IO) {
-            val current = readUnlocked().filterKeys { it == NOTICE || it.startsWith(SHARING_PREFIX) }
+            // Only the keys this class owns survive a write; a new key must be listed here or the next write drops it.
+            val current = readUnlocked().filterKeys { it == NOTICE || it == ASK_SHOWN || it.startsWith(SHARING_PREFIX) }
             files.write(FileBackedNames.PREFS, JsonObject(change(current)).toString())
         }
     }
@@ -110,5 +116,7 @@ internal class FileBackedAssistantPrefs(
     private companion object {
         const val NOTICE = "data_notice"
         const val SHARING_PREFIX = "watch_sharing."
+        /** Device-level, like the notice: one switch for every profile on this device. */
+        const val ASK_SHOWN = "ask_shown"
     }
 }

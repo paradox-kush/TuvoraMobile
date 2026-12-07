@@ -126,6 +126,7 @@ private fun ColumnScope.AskBody(
     onClose: () -> Unit,
 ) {
     val connected = state.connection is ConnectionUi.SignedIn
+    val shownOnDevice by host.shownOnDevice.collectAsStateWithLifecycle()
     AskHeader(
         title = when (nav.page) {
             AskPage.Chat -> AssistantCopy.PANEL_TITLE
@@ -158,6 +159,8 @@ private fun ColumnScope.AskBody(
                 state = state,
                 isTablet = isTablet,
                 canConnectTv = host.canConnectTv,
+                shownOnDevice = shownOnDevice,
+                onShownOnDevice = host::setShownOnDevice,
                 onConnect = { host.showPage(AskPage.Chat); host.chat.connect() },
                 onManageUsage = host.chat::openManageUsage,
                 onConnectTv = { host.showPage(AskPage.ConnectTv) },

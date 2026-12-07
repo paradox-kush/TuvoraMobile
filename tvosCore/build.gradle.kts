@@ -331,6 +331,9 @@ kotlin {
             // Kids marker + profile-management PIN gate (KidsProfilePolicy, ProfileSavePayloads, ProfileEditGate):
             // shared pure code Apple TV's editor and picker run on. Own folder so the other profiles tests stay out.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/profiles/kids"))
+            // DR-55: the phone/tablet nav layout and the one-presenter rule are shared commonMain logic; their tests run
+            // here too so a tvOS-breaking change to them shows up (Apple TV draws its own sidebar and uses neither).
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/core/ui/nav"))
             // Ask (assistant): the shared connection, chat controller, wire, parser and TV-pairing logic Apple TV
             // runs on, incl. the pairing golden-vector fixture (PairingCryptoConformance, called by a platform test).
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))

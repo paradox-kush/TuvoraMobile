@@ -13,6 +13,26 @@ internal object AskEntryPolicy {
 }
 
 /**
+ * The device's "Assistant" switch (PATTERN §7 first row, DR-55): "Off hides Ask everywhere on this device." It hides
+ * entry points only. Settings › Integrations › Assistant and the Ask settings page stay reachable while Ask is
+ * [AskEntryPolicy.available], so the switch can always be turned back on; the chat, its history and the ChatGPT
+ * connection are kept. Pure.
+ */
+internal object AskVisibilityPolicy {
+    /**
+     * Ask's entry points (the bar item, "Ask…" items, the Search row) are drawn, and a tap on one opens the chat
+     * (re-checked at the tap, so a stale bar cannot open it). Feeds `PhoneNavPolicy`'s flag.
+     */
+    fun inNavigation(available: Boolean, shownOnDevice: Boolean): Boolean = available && shownOnDevice
+
+    /**
+     * The way back: Settings › Integrations › Assistant opens the Ask settings page whenever Ask is available. The
+     * switch is deliberately not an input: hiding Ask must never hide the place that brings it back.
+     */
+    fun settingsReachable(available: Boolean): Boolean = available
+}
+
+/**
  * The "New reply below" line (PATTERN §4.1): its OWN ROW between the thread and the composer, never an overlay
  * (Desktop's overlay covered the card buttons, live check 12-06b). This decides only when it shows. Pure.
  */

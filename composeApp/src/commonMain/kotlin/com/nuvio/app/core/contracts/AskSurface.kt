@@ -14,10 +14,17 @@ interface AskSurfaceHost {
     /** "Ask" is offered right now: false on a kids profile, on a self-hosted backend, or before a profile is chosen. */
     val available: StateFlow<Boolean>
 
-    /** Opens the sheet on the chat (the current one inside 10 minutes, else a new one, PATTERN §2.3). */
+    /**
+     * Ask's entry points are drawn (the bar item, DR-55): [available] and the device's "Assistant" switch is on
+     * (PATTERN §7: "Off hides Ask everywhere on this device"). Settings › Integrations › Assistant follows
+     * [available] instead, so the switch can always be turned back on.
+     */
+    val inNavigation: StateFlow<Boolean>
+
+    /** Opens the sheet on the chat (the current one inside 10 minutes, else a new one, PATTERN §2.3). Does nothing while not [inNavigation]. */
     fun open()
 
-    /** Opens the sheet on its settings page (Settings › Integrations › Assistant). */
+    /** Opens the sheet on its settings page (Settings › Integrations › Assistant). Works while hidden, not while unavailable. */
     fun openSettings()
 
     /** Opens "Connect a TV"; [pairingLink] is a scanned `https://tuvora.co/pair?…` link, or null for the list. */

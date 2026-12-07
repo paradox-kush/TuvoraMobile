@@ -71,11 +71,28 @@ class FileBackedStoresTest {
     }
 
     @Test
+    fun `the Assistant switch is per device and on by default and survives other writes`() = runTest {
+        var profile: String? = "p1"
+        val files = MemoryFiles()
+        val prefs = FileBackedAssistantPrefs(files) { profile }
+        assertTrue(prefs.askShownOnDevice(), "default on")
+        prefs.setAskShownOnDevice(false)
+        profile = "p2"
+        assertFalse(prefs.askShownOnDevice(), "one switch for every profile on this device")
+        prefs.setWatchSharingOn(false)
+        prefs.recordDataNotice(3)
+        prefs.clearDataNotice()
+        assertFalse(prefs.askShownOnDevice(), "other writes keep the key")
+        assertFalse(FileBackedAssistantPrefs(files) { "p3" }.askShownOnDevice(), "stored, not held in memory")
+    }
+
+    @Test
     fun `an unreadable prefs file falls back to the defaults`() = runTest {
         val files = MemoryFiles()
         files.write(FileBackedNames.PREFS, "not json")
         val prefs = FileBackedAssistantPrefs(files) { "p1" }
         assertEquals(null, prefs.dataNoticeVersion())
         assertTrue(prefs.watchSharingOn())
+        assertTrue(prefs.askShownOnDevice())
     }
 }

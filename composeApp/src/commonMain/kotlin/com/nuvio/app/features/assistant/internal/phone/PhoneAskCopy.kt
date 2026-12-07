@@ -66,6 +66,10 @@ internal object PhoneAskCopy {
     /** The settings page in the sheet: "Assistant" is allowed in Settings (DR-51). */
     const val SETTINGS_TITLE = "Assistant"
     const val SETTINGS_OPEN = "Assistant settings"
+    /** PATTERN §7 first row (DR-51 renamed it "Assistant"; DR-55 ships it): the device-level show/hide switch. */
+    const val SETTINGS_GROUP_ASSISTANT = "Assistant"
+    const val SETTINGS_SHOW_TITLE = "Assistant"
+    const val SETTINGS_SHOW_BODY = "Ask for changes in plain words. Off hides Ask everywhere on this device."
     const val SETTINGS_GROUP_CHATGPT = "ChatGPT"
     const val SETTINGS_GROUP_CHATS = "Chats"
     const val SETTINGS_GROUP_DATA = "What Ask uses"

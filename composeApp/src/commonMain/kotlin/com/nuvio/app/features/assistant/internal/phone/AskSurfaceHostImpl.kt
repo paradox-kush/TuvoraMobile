@@ -80,19 +80,38 @@ internal class AskSurfaceHostImpl(private val deps: PhoneAskDependencies) : AskS
         combine(deps.entry.activeProfileIsKids, deps.entry.onTuvoraBackend) { kids, tuvora -> AskEntryPolicy.available(kids, tuvora) }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** Settings › Assistant › "Assistant" on this device (PATTERN §7). On until read otherwise from the stored prefs. */
+    private val _shownOnDevice = MutableStateFlow(true)
+    private var shownSetByUser = false
+    val shownOnDevice: StateFlow<Boolean> = _shownOnDevice.asStateFlow()
+
+    override val inNavigation: StateFlow<Boolean> =
+        combine(available, _shownOnDevice, AskVisibilityPolicy::inNavigation).stateIn(scope, SharingStarted.Eagerly, false)
+
     init {
         // A switch to a kids profile (or to a self-hosted backend) closes an open sheet: Ask is not offered there.
         scope.launch { available.collect { if (!it && _nav.value.open) close() } }
+        // Hiding Ask does NOT close an open sheet: the person is on its settings page, flipping the switch.
+        scope.launch {
+            val stored = deps.prefs.askShownOnDevice()
+            if (!shownSetByUser) _shownOnDevice.value = stored
+        }
+    }
+
+    fun setShownOnDevice(on: Boolean) {
+        shownSetByUser = true
+        _shownOnDevice.value = on
+        scope.launch { deps.prefs.setAskShownOnDevice(on) }
     }
 
     override fun open() {
-        if (!available.value) return
+        if (!AskVisibilityPolicy.inNavigation(available.value, _shownOnDevice.value)) return
         _nav.value = _nav.value.openAt(AskPage.Chat)
         chat.open()
     }
 
     override fun openSettings() {
-        if (!available.value) return
+        if (!AskVisibilityPolicy.settingsReachable(available.value)) return
         _nav.value = _nav.value.openAt(AskPage.Settings)
         chat.open()
         chat.showSettings()

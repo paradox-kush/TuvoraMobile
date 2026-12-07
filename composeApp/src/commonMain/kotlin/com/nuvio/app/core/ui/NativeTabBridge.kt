@@ -14,8 +14,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -45,6 +48,29 @@ internal object NativeTabBridge {
 
     fun requestTab(tabName: String) {
         _requestedTabs.tryEmit(NativeNavigationTab.fromName(tabName))
+    }
+
+    // Fork (DR-55): the iPhone bar's Ask item. Swift never selects it; it asks Kotlin to open the sheet, and the host
+    // that owns the app runtime opens it (one listener, so one open per tap).
+    private val _askOpenRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val askOpenRequests: SharedFlow<Unit> = _askOpenRequests.asSharedFlow()
+
+    fun requestAskOpen() {
+        _askOpenRequests.tryEmit(Unit)
+    }
+
+    // Fork (DR-55 §5): the Compose host Swift shows in front. Null until Swift reports one. Read by
+    // AskPresenterPolicy so exactly one host presents Ask.
+    private val _frontHost = MutableStateFlow<NativeFrontHost?>(null)
+    val frontHost: StateFlow<NativeFrontHost?> = _frontHost.asStateFlow()
+
+    fun reportFrontHost(stack: String, route: Any?) {
+        _frontHost.value = NativeFrontHost(stack, route)
+    }
+
+    /** Fork (DR-55 §6): the iPhone system bar's items and corner Library button, as [PhoneNavPolicy] decided them. */
+    fun publishNativeBarLayout(layout: PhoneNavLayout) {
+        publishNativeTabBarLayout(PhoneNavPolicy.encodeBar(layout.bar), layout.cornerLibrary)
     }
 
     fun publishSelectedTab(tab: NativeNavigationTab) {
@@ -228,6 +254,23 @@ fun nativeTabSelect(tabName: String) {
     NativeTabBridge.requestTab(tabName)
 }
 
+/** Swift: the Ask item of the iPhone bar was tapped (it is never selected; DR-55 §4). */
+fun nativeAskOpen() {
+    NativeTabBridge.requestAskOpen()
+}
+
+/**
+ * Swift: the frontmost Compose host changed (DR-55 §5). [name]: the frontmost stack ("Settings" / "Library" while
+ * that cover is up, else the selected tab); [route]: the `AppRoute` on top of that stack, null at its root. Typed
+ * `Any?` because the route types do not compile for Apple TV, which shares this file.
+ */
+fun nativeFrontHostChanged(name: String, route: Any?) {
+    NativeTabBridge.reportFrontHost(name, route)
+}
+
+/** What Swift shows in front. A plain class on purpose: [route] is compared by identity (AskPresenterPolicy). */
+class NativeFrontHost(val stack: String, val route: Any?)
+
 internal expect fun isLiquidGlassNativeTabBarSupported(): Boolean
 
 internal expect fun publishLiquidGlassNativeTabBarEnabled(enabled: Boolean)
@@ -237,6 +280,9 @@ internal expect fun publishNativeTabBarVisible(visible: Boolean)
 internal expect fun publishNativeSelectedTab(tabName: String)
 
 internal expect fun publishNativeTabAccentColor(hexColor: String)
+
+/** [items]: `PhoneNavPolicy.encodeBar` of the native bar; [cornerLibrary]: draw the top-right Library button. */
+internal expect fun publishNativeTabBarLayout(items: String, cornerLibrary: Boolean)
 
 internal expect fun publishNativeTabTitles(
     home: String,

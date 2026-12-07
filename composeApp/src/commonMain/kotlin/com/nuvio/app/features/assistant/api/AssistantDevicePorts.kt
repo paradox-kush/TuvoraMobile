@@ -89,4 +89,12 @@ interface AssistantPrefsPort {
     /** Assistant settings › "Use this profile's watch history": on unless the person turned it off. */
     suspend fun watchSharingOn(): Boolean
     suspend fun setWatchSharingOn(on: Boolean)
+
+    /**
+     * Settings › Assistant › "Assistant" (PATTERN §7, DR-55): Ask's entry points are shown on THIS device. Device-level,
+     * not per profile; on unless the person turned it off. Off hides the bar item and every "Ask" entry, never the
+     * settings page that turns it back on.
+     */
+    suspend fun askShownOnDevice(): Boolean
+    suspend fun setAskShownOnDevice(on: Boolean)
 }

@@ -23,13 +23,16 @@ import com.nuvio.app.features.settings.SettingsSwitchRow
 
 /**
  * Settings › Assistant (PATTERN §7), drawn inside the Ask sheet with upstream's settings rows (D2/D3, C3): the
- * ChatGPT connection, Connect a TV, the chats, and "Use this profile's watch history". Thin: every row calls back.
+ * device's "Assistant" switch (show or hide Ask), the ChatGPT connection, Connect a TV, the chats, and "Use this
+ * profile's watch history". Thin: every row calls back.
  */
 @Composable
 internal fun AskSettingsPage(
     state: AssistantPanelState,
     isTablet: Boolean,
     canConnectTv: Boolean,
+    shownOnDevice: Boolean,
+    onShownOnDevice: (Boolean) -> Unit,
     onConnect: () -> Unit,
     onManageUsage: () -> Unit,
     onConnectTv: () -> Unit,
@@ -45,6 +48,17 @@ internal fun AskSettingsPage(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = tokens.spacing.controlGap),
         verticalArrangement = Arrangement.spacedBy(tokens.spacing.sectionGap),
     ) {
+        SettingsSection(title = PhoneAskCopy.SETTINGS_GROUP_ASSISTANT, isTablet = isTablet) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsSwitchRow(
+                    title = PhoneAskCopy.SETTINGS_SHOW_TITLE,
+                    description = PhoneAskCopy.SETTINGS_SHOW_BODY,
+                    checked = shownOnDevice,
+                    isTablet = isTablet,
+                    onCheckedChange = onShownOnDevice,
+                )
+            }
+        }
         SettingsSection(title = PhoneAskCopy.SETTINGS_GROUP_CHATGPT, isTablet = isTablet) {
             SettingsGroup(isTablet = isTablet) {
                 if (connected != null) {

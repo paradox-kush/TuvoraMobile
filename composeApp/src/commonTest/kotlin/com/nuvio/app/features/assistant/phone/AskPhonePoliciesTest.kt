@@ -16,6 +16,7 @@ import com.nuvio.app.features.assistant.internal.phone.AskCardPolicy
 import com.nuvio.app.features.assistant.internal.phone.AskDialog
 import com.nuvio.app.features.assistant.internal.phone.AskEntryPolicy
 import com.nuvio.app.features.assistant.internal.phone.AskNav
+import com.nuvio.app.features.assistant.internal.phone.AskVisibilityPolicy
 import com.nuvio.app.features.assistant.internal.phone.AskPage
 import com.nuvio.app.features.assistant.internal.phone.NewReplyLinePolicy
 import com.nuvio.app.features.assistant.internal.phone.PhoneAskCopy
@@ -179,6 +180,20 @@ class AskPhonePoliciesTest {
         assertFalse(AskEntryPolicy.available(activeProfileIsKids = true, onTuvoraBackend = true), "kids profiles get no Ask")
         assertFalse(AskEntryPolicy.available(activeProfileIsKids = false, onTuvoraBackend = false), "self-hosted gets no Ask")
         assertFalse(AskEntryPolicy.available(activeProfileIsKids = null, onTuvoraBackend = true), "no profile yet")
+    }
+
+    @Test
+    fun `the Assistant switch hides every entry point only where Ask is available`() {
+        assertTrue(AskVisibilityPolicy.inNavigation(available = true, shownOnDevice = true))
+        assertFalse(AskVisibilityPolicy.inNavigation(available = true, shownOnDevice = false), "switch off hides Ask")
+        assertFalse(AskVisibilityPolicy.inNavigation(available = false, shownOnDevice = true), "kids or self-hosted: never")
+        assertFalse(AskVisibilityPolicy.inNavigation(available = false, shownOnDevice = false))
+    }
+
+    @Test
+    fun `the way back to the switch stays open while Ask is hidden`() {
+        assertTrue(AskVisibilityPolicy.settingsReachable(available = true), "Settings › Integrations › Assistant still opens")
+        assertFalse(AskVisibilityPolicy.settingsReachable(available = false), "no settings page where Ask is not offered")
     }
 
     @Test

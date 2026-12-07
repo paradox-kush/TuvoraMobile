@@ -567,6 +567,33 @@ internal fun MainAppContent(
         )
     }
 
+    // Fork (DR-55): Ask in the centre slot. The host that owns the app runtime publishes the iPhone system bar's
+    // layout (Swift draws it, PhoneNavPolicy decides it) and opens Ask when Swift reports a tap on its bar item.
+    val askSurfaceHost = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
+    val askInNavigationFlow = remember(askSurfaceHost) {
+        askSurfaceHost?.inNavigation ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    }
+    val askInNavigation by askInNavigationFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(ownsAppRuntime, askInNavigation) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        NativeTabBridge.publishNativeBarLayout(
+            com.nuvio.app.core.ui.PhoneNavPolicy.layout(askInNavigation, com.nuvio.app.core.ui.NavSurface.PhoneNativeBar),
+        )
+    }
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost) {
+        if (!ownsAppRuntime || askSurfaceHost == null) return@LaunchedEffect
+        NativeTabBridge.askOpenRequests.collect { askSurfaceHost.open() }
+    }
+    // DR-55 §5 (F6): one presenter, the frontmost host. Only that host draws the Ask sheet.
+    val nativeFrontHost by NativeTabBridge.frontHost.collectAsStateWithLifecycle()
+    val rendersAsk = com.nuvio.app.core.ui.AskPresenterPolicy.renders(
+        hostStack = initialTab.name,
+        hostRoute = initialRoute.takeIf { it !is TabsRoute },
+        frontStack = nativeFrontHost?.stack,
+        frontRoute = nativeFrontHost?.route,
+        usesNativeNavigation = useNativeNavigation,
+    )
+
     LaunchedEffect(initialTab) {
         snapshotFlow { selectedTab }.collectLatest { tab ->
             tab.toNativeNavigationTab()?.let(NativeTabBridge::publishSelectedTab)
@@ -2653,12 +2680,15 @@ internal fun MainAppContent(
             )
 
             // Fork: Ask (the assistant). Its sheet / tablet panel sits over the tabs; draws nothing while closed.
-            com.nuvio.app.core.contracts.AskSurfaceAccess.current()?.Render(
-                onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(18f),
-            )
+            // On the iPhone shell only the frontmost host draws it (AskPresenterPolicy), so it opens above Settings.
+            if (rendersAsk) {
+                askSurfaceHost?.Render(
+                    onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(18f),
+                )
+            }
 
             NuvioToastHost(
                 modifier = Modifier

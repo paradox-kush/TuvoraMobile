@@ -331,33 +331,138 @@ final class TabNavigationCoordinator: ObservableObject {
 }
 
 @available(iOS 16.0, *)
-/// Where a non-Settings tab activation leaves the tab state. Pure, so it tests without the UI (DR-40).
+/// Where a tab activation leaves the tab state. Pure, so it tests without the UI (DR-40, DR-55).
+/// `cover` is the off-bar tab shown as a full-screen cover (Settings, or Library while Ask holds its slot);
+/// `tabBeforeCover` is the tab restored when that cover is dismissed.
 struct TabActivationState: Equatable {
     var selectedTab: NuvioAppTab
-    var tabBeforeSettings: NuvioAppTab
-    var settingsPresented: Bool
+    var tabBeforeCover: NuvioAppTab
+    var cover: NuvioAppTab?
 }
 
 enum TabActivationPolicy {
-    static func activate(_ tab: NuvioAppTab, isAppReady: Bool, state: TabActivationState) -> TabActivationState {
+    /// A tab in the bar is selected, closing any cover over it (DR-40); a tab with no bar item (`offBar`: Settings
+    /// always, Library while Ask holds slot 3) is presented as a cover over the selected tab instead, since a
+    /// `TabView` cannot select a tab it does not show.
+    static func activate(
+        _ tab: NuvioAppTab,
+        isAppReady: Bool,
+        offBar: Set<NuvioAppTab>,
+        state: TabActivationState
+    ) -> TabActivationState {
         guard tab == .home || isAppReady else { return state }
         var next = state
-        next.selectedTab = tab
-        if state.settingsPresented {
-            next.tabBeforeSettings = tab
-            next.settingsPresented = false
+        if offBar.contains(tab) {
+            if state.cover == nil { next.tabBeforeCover = state.selectedTab }
+            next.cover = tab
+            return next
         }
+        next.selectedTab = tab
+        if state.cover != nil {
+            next.tabBeforeCover = tab
+            next.cover = nil
+        }
+        return next
+    }
+
+    /// The bar changed (Ask came or went, DR-55 §3.4): a cover whose tab is back in the bar closes onto that tab,
+    /// and a tab that left the bar is never left selected or waiting to be restored (`Tab.hidden` asks for that).
+    static func reconcile(_ state: TabActivationState, offBar: Set<NuvioAppTab>) -> TabActivationState {
+        var next = state
+        if let cover = state.cover, !offBar.contains(cover) {
+            next.cover = nil
+            next.selectedTab = cover
+            next.tabBeforeCover = cover
+        }
+        if offBar.contains(next.selectedTab) { next.selectedTab = .home }
+        if offBar.contains(next.tabBeforeCover) { next.tabBeforeCover = .home }
         return next
     }
 }
 
-enum NuvioAppTab: String, CaseIterable, Hashable {
+/// DR-55: one item of the iPhone system bar. Ask is an action, not a tab: it owns no navigation stack, is never
+/// selected, and a tap opens the Ask sheet over the current tab through Kotlin (`nativeAskOpen`).
+enum NuvioBarItem: Hashable {
+    case tab(NuvioAppTab)
+    case ask
+}
+
+/// The iPhone system bar as Kotlin's `PhoneNavPolicy` published it (`NuvioNativeTabBarItems`,
+/// `NuvioNativeCornerLibrary`). Swift never decides the layout; before anything is published it is today's bar.
+struct NativeBarLayout: Equatable {
+    var items: [NuvioBarItem]
+    var cornerLibrary: Bool
+
+    static let fallback = NativeBarLayout(items: NuvioAppTab.tabBarCases.map { .tab($0) }, cornerLibrary: false)
+
+    static func parse(items: String?, cornerLibrary: Bool) -> NativeBarLayout {
+        guard let items, !items.isEmpty else { return .fallback }
+        let parsed: [NuvioBarItem] = items.split(separator: ",").compactMap { raw in
+            let name = raw.trimmingCharacters(in: .whitespaces)
+            if name.caseInsensitiveCompare("Ask") == .orderedSame { return .ask }
+            guard let tab = NuvioAppTab.from(kotlinName: name), tab != .settings else { return nil }
+            return .tab(tab)
+        }
+        guard !parsed.isEmpty else { return .fallback }
+        // Library must stay reachable one way: with no bar item, the corner button is drawn whatever was stored.
+        return NativeBarLayout(items: parsed, cornerLibrary: cornerLibrary || !parsed.contains(.tab(.library)))
+    }
+
+    func contains(_ tab: NuvioAppTab) -> Bool { items.contains(.tab(tab)) }
+
+    var showsAsk: Bool { items.contains(.ask) }
+
+    /// Tabs with no bar item, presented as full-screen covers: Settings (the avatar) and, while Ask holds slot 3, Library.
+    var offBarTabs: Set<NuvioAppTab> { Set(NuvioAppTab.allCases.filter { !contains($0) }) }
+}
+
+/// What a tap on a bar item does. Pure, extracted from the `TabView` selection binding (DR-55 §4).
+enum BarSelectionOutcome: Equatable {
+    /// Ask: open the sheet; the selected tab does not change, on screen or in state.
+    case openAsk
+    /// The selected tab again: scroll it to the top (Kotlin's re-tap handling).
+    case reselect(NuvioAppTab)
+    case select(NuvioAppTab)
+    case ignore
+}
+
+enum BarSelectionPolicy {
+    static func outcome(
+        _ item: NuvioBarItem,
+        selectedTab: NuvioAppTab,
+        isAppReady: Bool,
+        suppressesProfileSelection: Bool
+    ) -> BarSelectionOutcome {
+        switch item {
+        case .ask:
+            return isAppReady ? .openAsk : .ignore
+        case .tab(let tab):
+            if tab == .settings && suppressesProfileSelection { return .ignore }
+            if tab == selectedTab { return .reselect(tab) }
+            return (isAppReady || tab == .home) ? .select(tab) : .ignore
+        }
+    }
+}
+
+/// Whether this device draws the iPhone system tab bar (iOS 26+ on a phone). Only there does Swift apply the
+/// published bar layout; every other layout draws its bar in Compose, which reads `PhoneNavPolicy` itself.
+enum NuvioBarEnvironment {
+    static var usesNativeTabBar: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+}
+
+enum NuvioAppTab: String, CaseIterable, Hashable, Identifiable {
     case home = "Home"
     case search = "Search"
     case library = "Library"
     case iptv = "Iptv"
     case sports = "Sports"
     case settings = "Settings"
+
+    var id: String { rawValue }
 
     var fallbackTitle: String {
         String(localized: String.LocalizationValue(rawValue))
@@ -678,10 +783,14 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published private(set) var localizedSwitchProfileTitle = ""
     @Published private(set) var localizedAddProfileTitle = ""
     @Published var isProfileSwitcherPresented = false
-    /// Profile/Settings has no entry in `tabBarCases`, so selecting it cannot go through
-    /// `selectedTab` — it presents a full-screen cover instead.
-    @Published var isSettingsPresented = false
-    private var tabBeforeSettings: NuvioAppTab = .home
+    /// A tab with no bar item (Profile/Settings always; Library while Ask holds slot 3, DR-55) cannot go
+    /// through `selectedTab` — it presents as a full-screen cover instead. Nil when no cover is up.
+    @Published var presentedCover: NuvioAppTab?
+    private var tabBeforeCover: NuvioAppTab = .home
+    /// The iPhone system bar Kotlin published (DR-55). Stays today's bar on every other layout.
+    @Published private(set) var barLayout: NativeBarLayout = .fallback
+
+    var isSettingsPresented: Bool { presentedCover == .settings }
 
     let homeCoordinator = TabNavigationCoordinator()
     let searchCoordinator = TabNavigationCoordinator()
@@ -693,6 +802,12 @@ final class AppNavigationCoordinator: ObservableObject {
     let profileTabInteraction = NativeProfileTabInteractionCoordinator()
 
     private var childCoordinatorObservers: [AnyCancellable] = []
+    private var chromeObserver: AnyCancellable?
+    private var frontHostObserver: AnyCancellable?
+    private var publishedFrontStack: String?
+    private weak var publishedFrontRoute: AnyObject?
+    private static let barItemsKey = "NuvioNativeTabBarItems"
+    private static let cornerLibraryKey = "NuvioNativeCornerLibrary"
 
     /// True when the active tab is at its root (no pushed full-screen route). Drives the top-right
     /// profile avatar, which hides on pushed screens (player, live TV, detail) like the tab bar does.
@@ -709,7 +824,58 @@ final class AppNavigationCoordinator: ObservableObject {
         childCoordinatorObservers = allCoordinators.map { child in
             child.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         }
+        // DR-55: Kotlin publishes the bar layout with the existing chrome-changed notification.
+        chromeObserver = NotificationCenter.default
+            .publisher(for: Notification.Name("NuvioNativeTabChromeDidChange"))
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { [weak self] in self?.reloadBarLayout() }
+            }
+        // DR-55 §5: tell Kotlin which Compose host is in front, so exactly that one presents the Ask sheet.
+        // objectWillChange fires before the change; the hop reads the state after it.
+        frontHostObserver = objectWillChange
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { [weak self] in self?.publishFrontHost() }
+            }
+        reloadBarLayout()
+        publishFrontHost()
     }
+
+    private func reloadBarLayout() {
+        guard NuvioBarEnvironment.usesNativeTabBar else { return }
+        let defaults = UserDefaults.standard
+        let next = NativeBarLayout.parse(
+            items: defaults.string(forKey: Self.barItemsKey),
+            cornerLibrary: defaults.bool(forKey: Self.cornerLibraryKey)
+        )
+        guard next != barLayout else { return }
+        barLayout = next
+        apply(TabActivationPolicy.reconcile(activationState, offBar: next.offBarTabs))
+    }
+
+    private func publishFrontHost() {
+        let stack = presentedCover ?? selectedTab
+        let route = coordinator(for: stack).path.last?.route
+        let routeObject = route.map { $0 as AnyObject }
+        if publishedFrontStack == stack.rawValue && publishedFrontRoute === routeObject { return }
+        publishedFrontStack = stack.rawValue
+        publishedFrontRoute = routeObject
+        NativeTabBridgeKt.nativeFrontHostChanged(name: stack.rawValue, route: route)
+    }
+
+    private var activationState: TabActivationState {
+        TabActivationState(selectedTab: selectedTab, tabBeforeCover: tabBeforeCover, cover: presentedCover)
+    }
+
+    private func apply(_ next: TabActivationState) {
+        tabBeforeCover = next.tabBeforeCover
+        if selectedTab != next.selectedTab { selectedTab = next.selectedTab }
+        if presentedCover != next.cover { presentedCover = next.cover }
+    }
+
+    /// Library has no bar item while Ask holds slot 3: its corner button and every "open Library" land on its cover.
+    var libraryInBar: Bool { barLayout.contains(.library) }
 
     private var allCoordinators: [TabNavigationCoordinator] {
         [homeCoordinator, searchCoordinator, libraryCoordinator, iptvCoordinator, sportsCoordinator, settingsCoordinator]
@@ -728,33 +894,31 @@ final class AppNavigationCoordinator: ObservableObject {
 
     func activateTab(named tabName: String) {
         guard let tab = NuvioAppTab.from(kotlinName: tabName) else { return }
-        if tab == .settings {
-            presentSettings()
-            return
-        }
-        let next = TabActivationPolicy.activate(
-            tab,
-            isAppReady: isAppReady,
-            state: .init(selectedTab: selectedTab, tabBeforeSettings: tabBeforeSettings, settingsPresented: isSettingsPresented)
-        )
-        tabBeforeSettings = next.tabBeforeSettings
-        selectedTab = next.selectedTab
-        // DR-40: landing on a tab from under the Settings cover closes the cover; dismissing it then restores
-        // `tabBeforeSettings`, which is the tab just landed on, not the one Settings was opened from.
-        if !next.settingsPresented { isSettingsPresented = false }
+        // DR-40: landing on a tab from under a cover closes the cover; dismissing it then restores
+        // `tabBeforeCover`, which is the tab just landed on, not the one the cover was opened from.
+        // DR-55: an off-bar tab (Settings, Library while Ask holds its slot) opens as a cover instead.
+        apply(TabActivationPolicy.activate(tab, isAppReady: isAppReady, offBar: barLayout.offBarTabs, state: activationState))
     }
 
     func presentSettings() {
-        guard isAppReady, !isSettingsPresented else { return }
-        tabBeforeSettings = selectedTab
-        isSettingsPresented = true
+        guard isAppReady else { return }
+        activateTab(named: NuvioAppTab.settings.rawValue)
     }
 
-    func settingsDismissed() {
-        selectedTab = tabBeforeSettings
-        // Closing Settings should end at its root next time, not back inside whichever page
-        // was open — the cover keeps its stack otherwise.
-        settingsCoordinator.popToRoot()
+    func coverDismissed() {
+        // Closing a cover should end at its root next time, not back inside whichever page was open — the cover
+        // keeps its stack otherwise. Only off-bar stacks: Library's stack is the tab's own when it is in the bar.
+        for tab in barLayout.offBarTabs where tab != presentedCover {
+            coordinator(for: tab).popToRoot()
+        }
+        // Swapping one cover for another dismisses the first while the second is already set: keep the tab.
+        if presentedCover == nil {
+            selectedTab = tabBeforeCover
+        }
+    }
+
+    func closeCover() {
+        presentedCover = nil
     }
 
     func title(for tab: NuvioAppTab) -> String {
@@ -789,8 +953,8 @@ final class AppNavigationCoordinator: ObservableObject {
             isProfileSwitcherPresented = false
             // The gate (login / profile picker) renders behind this cover, so leaving the main
             // app while Settings is open would strand the user on a screen whose Sign In and
-            // Sign Out buttons appear to do nothing.
-            isSettingsPresented = false
+            // Sign Out buttons appear to do nothing. Same for the Library cover (DR-55).
+            presentedCover = nil
             selectedTab = .home
             allCoordinators.forEach { $0.popToRoot() }
         }
@@ -818,12 +982,12 @@ final class AppNavigationCoordinator: ObservableObject {
         let targetTab = NuvioAppTab.from(kotlinName: route.preferredTabName)
             ?? tab(for: origin)
             ?? selectedTab
-        // Settings has no tab to select, so its destinations push onto the cover's stack —
-        // assigning `.settings` here would leave the TabView on an unselectable tag and fall
-        // back to Home, stranding the route on an invisible stack.
-        if targetTab == .settings {
-            presentSettings()
-            settingsCoordinator.push(route, launchSingleTop: launchSingleTop)
+        // An off-bar tab (Settings; Library while Ask holds its slot, DR-55) has no tab to select, so its
+        // destinations push onto the cover's stack — assigning it here would leave the TabView on an
+        // unselectable or hidden tag and fall back to Home, stranding the route on an invisible stack.
+        if barLayout.offBarTabs.contains(targetTab) {
+            activateTab(named: targetTab.rawValue)
+            coordinator(for: targetTab).push(route, launchSingleTop: launchSingleTop)
             return
         }
         let target = coordinator(for: targetTab)
@@ -836,7 +1000,7 @@ final class AppNavigationCoordinator: ObservableObject {
             AppKt.disposeRoute(route: route)
             return
         }
-        if let targetTab = tab(for: target), targetTab != .settings {
+        if let targetTab = tab(for: target), !barLayout.offBarTabs.contains(targetTab) {
             selectedTab = targetTab
         }
         target.replace(route)
@@ -970,10 +1134,11 @@ struct TabContentView: View {
             .navigationTitle(appCoordinator.title(for: tab))
             .navigationBarHidden(true)
             .navigationDestination(for: RouteWrapper.self) { wrapper in
-                // Settings is a cover rather than a tab, so `selectedTab` stays on whichever tab
-                // is behind it — gating on it alone would blank every pushed Settings page.
+                // Settings (and Library while Ask holds its slot) is a cover rather than a tab, so
+                // `selectedTab` stays on whichever tab is behind it — gating on it alone would blank
+                // every pushed page on the cover.
                 if appCoordinator.selectedTab == tab
-                    || (tab == .settings && appCoordinator.isSettingsPresented) {
+                    || appCoordinator.presentedCover == tab {
                     DetailDestinationView(
                         wrapper: wrapper,
                         coordinator: coordinator,
@@ -1397,13 +1562,7 @@ struct NativeNavContentView: View {
     @StateObject private var iconStore = NativeTabIconStore()
 
     private var usesNativeTabBar: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone else {
-            return false
-        }
-        if #available(iOS 26.0, *) {
-            return true
-        }
-        return false
+        NuvioBarEnvironment.usesNativeTabBar
     }
 
     private var usesTabletFloatingTabBar: Bool {
@@ -1413,20 +1572,43 @@ struct NativeNavContentView: View {
     private var tabSelection: Binding<NuvioAppTab> {
         Binding(
             get: { appCoordinator.selectedTab },
-            set: { newTab in
-                if newTab == .settings &&
-                    appCoordinator.profileTabInteraction.suppressesProfileSelection {
-                    return
-                }
-                if newTab == appCoordinator.selectedTab {
-                    NativeTabBridgeKt.nativeTabSelect(tabName: newTab.rawValue)
-                    return
-                }
-                if appCoordinator.isAppReady || newTab == .home {
-                    appCoordinator.selectedTab = newTab
-                }
-            }
+            set: { newTab in applyBarSelection(.tab(newTab)) }
         )
+    }
+
+    /// DR-55 §4: the system bar's selection. Ask is never selected: the setter refuses it, opens the sheet through
+    /// Kotlin, and re-asserts the unchanged tab. Intercepted here, never in the UIKit delegate (gone on iOS 27).
+    private var barSelection: Binding<NuvioBarItem> {
+        Binding(
+            get: { .tab(appCoordinator.selectedTab) },
+            set: { item in applyBarSelection(item) }
+        )
+    }
+
+    private func applyBarSelection(_ item: NuvioBarItem) {
+        switch BarSelectionPolicy.outcome(
+            item,
+            selectedTab: appCoordinator.selectedTab,
+            isAppReady: appCoordinator.isAppReady,
+            suppressesProfileSelection: appCoordinator.profileTabInteraction.suppressesProfileSelection
+        ) {
+        case .openAsk:
+            NativeTabBridgeKt.nativeAskOpen()
+            // Re-assert the unchanged selection so the bar is redrawn on the current tab, not on Ask.
+            appCoordinator.objectWillChange.send()
+            // Backstop for a stuck glass highlight (DR-55 §4, §8.1). UNVERIFIED ON A DEVICE: if the iOS 26/27 glass
+            // bar still draws Ask selected after the refusal, re-assert once more on the next run loop, after the
+            // bar's own selection animation has committed. It goes through SwiftUI only; restoring the hidden
+            // UITabBarController's selectedIndex is the documented last resort and is not done here (Apple calls
+            // that controller an implementation detail, and its index of a `.hidden` tab is undocumented).
+            DispatchQueue.main.async { [appCoordinator] in appCoordinator.objectWillChange.send() }
+        case .reselect(let tab):
+            NativeTabBridgeKt.nativeTabSelect(tabName: tab.rawValue)
+        case .select(let tab):
+            appCoordinator.selectedTab = tab
+        case .ignore:
+            break
+        }
     }
 
     private var legacyTabs: some View {
@@ -1463,36 +1645,61 @@ struct NativeNavContentView: View {
 
     @available(iOS 26.0, *)
     private var nativeTabs: some View {
-        TabView(selection: tabSelection) {
-            ForEach(NuvioAppTab.tabBarCases, id: \.self) { tab in
-                Tab(value: tab) {
-                    TabContentView(
-                        tab: tab,
-                        usesNativeTabBar: usesNativeTabBar,
-                        usesTabletFloatingTabBar: usesTabletFloatingTabBar,
-                        coordinator: appCoordinator.coordinator(for: tab),
-                        appCoordinator: appCoordinator
-                    )
-                } label: {
-                    Label {
-                        Text(appCoordinator.title(for: tab))
-                    } icon: {
-                        Image(
-                            uiImage: iconStore.image(
-                                for: tab,
-                                selected: appCoordinator.selectedTab == tab
-                            )
-                        )
-                        .id(
-                            "\(tab.rawValue)-\(iconStore.revision)-" +
-                                "\(appCoordinator.selectedTab == tab)"
-                        )
-                    }
+        // DR-55: Ask and Library are both always declared and `.hidden(_:)` shows one of them, as Kotlin's
+        // PhoneNavPolicy published (slot 3: Ask when offered, else Library). Keeping the tab list fixed avoids
+        // dismissing a cover when the bar changes. A hidden Library draws nothing: its stack lives in the cover then.
+        TabView(selection: barSelection) {
+            nativeTab(.home)
+            nativeTab(.search)
+            Tab(value: NuvioBarItem.ask) {
+                Color.clear
+            } label: {
+                Label {
+                    Text(verbatim: "Ask")
+                } icon: {
+                    Image(systemName: "sparkles")
                 }
             }
+            .hidden(!appCoordinator.barLayout.showsAsk)
+            nativeTab(.library, drawsContent: appCoordinator.libraryInBar)
+                .hidden(!appCoordinator.libraryInBar)
+            nativeTab(.iptv)
+            nativeTab(.sports)
         }
         .tint(Color(uiColor: iconStore.accentColor))
         .tabBarMinimizeBehavior(.automatic)
+    }
+
+    @available(iOS 26.0, *)
+    private func nativeTab(_ tab: NuvioAppTab, drawsContent: Bool = true) -> some TabContent<NuvioBarItem> {
+        Tab(value: NuvioBarItem.tab(tab)) {
+            if drawsContent {
+                TabContentView(
+                    tab: tab,
+                    usesNativeTabBar: usesNativeTabBar,
+                    usesTabletFloatingTabBar: usesTabletFloatingTabBar,
+                    coordinator: appCoordinator.coordinator(for: tab),
+                    appCoordinator: appCoordinator
+                )
+            } else {
+                Color.clear
+            }
+        } label: {
+            Label {
+                Text(appCoordinator.title(for: tab))
+            } icon: {
+                Image(
+                    uiImage: iconStore.image(
+                        for: tab,
+                        selected: appCoordinator.selectedTab == tab
+                    )
+                )
+                .id(
+                    "\(tab.rawValue)-\(iconStore.revision)-" +
+                        "\(appCoordinator.selectedTab == tab)"
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -1519,25 +1726,44 @@ struct NativeNavContentView: View {
         .modifier(ProfileSwitcherPopoverModifier(appCoordinator: appCoordinator))
     }
 
+    // DR-55 §3.5: Library's home while Ask holds slot 3. Same visibility rule as the avatar, left of it.
+    private var libraryCornerButton: some View {
+        Button {
+            appCoordinator.activateTab(named: NuvioAppTab.library.rawValue)
+        } label: {
+            Image(uiImage: iconStore.image(for: .library, selected: false))
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(.black.opacity(0.35), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(appCoordinator.title(for: .library))
+    }
+
+    /// A tab with no bar item, shown full screen (Settings; Library while Ask holds its slot), closed with an X.
     @ViewBuilder
-    private var settingsCover: some View {
+    private func coverContent(for tab: NuvioAppTab) -> some View {
         ZStack(alignment: .topLeading) {
             // usesNativeTabBar: true tells the embedded Compose app to hide its own bottom nav bar,
-            // so the cover shows only the Settings screen (no redundant tab bar).
+            // so the cover shows only its screen (no redundant tab bar).
             TabContentView(
-                tab: .settings,
+                tab: tab,
                 usesNativeTabBar: true,
                 usesTabletFloatingTabBar: usesTabletFloatingTabBar,
-                coordinator: appCoordinator.settingsCoordinator,
+                coordinator: appCoordinator.coordinator(for: tab),
                 appCoordinator: appCoordinator
             )
             .ignoresSafeArea()
 
-            // Only at the root: a pushed Settings page draws its own back button in this exact
+            // Only at the root: a pushed page draws its own back button in this exact
             // spot, and two stacked controls doing different things is worse than one.
-            if appCoordinator.settingsCoordinator.path.isEmpty {
+            if appCoordinator.coordinator(for: tab).path.isEmpty {
                 Button {
-                    appCoordinator.isSettingsPresented = false
+                    appCoordinator.closeCover()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
@@ -1559,15 +1785,20 @@ struct NativeNavContentView: View {
             // top bar, the Compose bottom bars) carries its own Profile entry, so showing the corner
             // avatar there would duplicate it.
             if appCoordinator.isAppReady && appCoordinator.activeTabIsAtRoot && usesNativeTabBar {
-                profileAvatarButton
-                    .padding(.trailing, 16)
-                    .padding(.top, 4)
+                HStack(spacing: 10) {
+                    if appCoordinator.barLayout.cornerLibrary {
+                        libraryCornerButton
+                    }
+                    profileAvatarButton
+                }
+                .padding(.trailing, 16)
+                .padding(.top, 4)
             }
         }
-        .fullScreenCover(isPresented: $appCoordinator.isSettingsPresented, onDismiss: {
-            appCoordinator.settingsDismissed()
-        }) {
-            settingsCover
+        .fullScreenCover(item: $appCoordinator.presentedCover, onDismiss: {
+            appCoordinator.coverDismissed()
+        }) { tab in
+            coverContent(for: tab)
         }
     }
 }
