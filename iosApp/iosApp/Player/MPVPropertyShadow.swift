@@ -87,6 +87,8 @@ struct MPVTrackShadow: Equatable {
     var hlsBitrate: Double = 0
     var selected: Bool = false
     var external: Bool = false
+    /// `external-filename`: the URL/path an external subtitle was added from (AutoSync replace).
+    var externalFilename: String = ""
 
     init() {}
 
@@ -116,6 +118,7 @@ struct MPVTrackShadow: Equatable {
         hlsBitrate = dbl("hls-bitrate")
         selected = flag("selected")
         external = flag("external")
+        externalFilename = str("external-filename")
     }
 }
 

@@ -1225,14 +1225,12 @@ final class MPVPlayerViewController: UIViewController {
         }
         var title: String?
         var language: String?
-        let count = getInt("track-list/count")
-        for i in stride(from: count - 1, through: 0, by: -1) {
-            guard (getString("track-list/\(i)/type") ?? "") == "sub",
-                  getFlag("track-list/\(i)/external"),
-                  getString("track-list/\(i)/external-filename") == replacedUrl else { continue }
-            title = getString("track-list/\(i)/title") ?? (replacedUrl as NSString).lastPathComponent
-            language = getString("track-list/\(i)/lang")
-            break
+        // B212/B303 audit: runs on Main (Kotlin AutoSync), so the tracks come from the observed shadow,
+        // never ~5 synchronous mpv reads per track behind the core lock a stalled demuxer holds.
+        let tracks = propertyShadow.snapshot.tracks
+        if let replaced = tracks.last(where: { $0.type == "sub" && $0.external && $0.externalFilename == replacedUrl }) {
+            title = replaced.title.isEmpty ? (replacedUrl as NSString).lastPathComponent : replaced.title
+            language = replaced.lang.isEmpty ? nil : replaced.lang
         }
         var args: [String?] = [path, "cached"]
         if let title {
@@ -1242,15 +1240,13 @@ final class MPVPlayerViewController: UIViewController {
         command("sub-add", args: args, checkForErrors: false)
 
         let earlierCopyPrefix = (path as NSString).deletingLastPathComponent + "/autosync_"
-        let updatedCount = getInt("track-list/count")
-        for i in stride(from: updatedCount - 1, through: 0, by: -1) {
-            guard (getString("track-list/\(i)/type") ?? "") == "sub",
-                  getFlag("track-list/\(i)/external"),
-                  let filename = getString("track-list/\(i)/external-filename"),
+        // The new track is excluded by name (filename != path) and is queued behind this sub-add anyway.
+        for track in tracks.reversed() {
+            let filename = track.externalFilename
+            guard track.type == "sub", track.external, !filename.isEmpty,
                   filename != path,
                   filename == replacedUrl || filename.hasPrefix(earlierCopyPrefix) else { continue }
-            let id = getInt("track-list/\(i)/id")
-            command("sub-remove", args: ["\(id)"], checkForErrors: false)
+            command("sub-remove", args: ["\(track.id)"], checkForErrors: false)
         }
     }
 
