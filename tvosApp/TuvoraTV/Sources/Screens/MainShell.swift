@@ -156,8 +156,8 @@ struct MainShell: View {
 
 
             Sidebar(destination: $destination, focus: $railFocus, profileFocus: $profileFocused, expanded: expanded, engaged: railEngaged,
-                    askVisible: askVisible, onAsk: { askOpen = true },
                     profile: profile, profileSwitchable: profileCount > 1,
+                    askVisible: askVisible, onAsk: { askOpen = true },
                     onSwitchProfile: {
                         railEngaged = false
                         railFocus = nil

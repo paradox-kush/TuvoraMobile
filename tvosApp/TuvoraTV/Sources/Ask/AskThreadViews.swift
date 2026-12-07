@@ -132,7 +132,7 @@ struct AskRowView: View {
             }
         case .progress(let p):
             HStack(spacing: dp(12)) {
-                AskPosterTile(poster: TvAskPoster(name: p.name, posterUrl: p.posterUrl), width: dp(56))
+                AskPosterTile(poster: TvAskPoster(name: p.name, posterUrl: p.posterUrl, opens: nil), width: dp(56))
                 VStack(alignment: .leading, spacing: dp(4)) {
                     Text(ui: p.name).font(NuvioType.titleSmall).foregroundStyle(colors.textPrimary)
                     if let line = p.line { Text(ui: line).font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary) }
