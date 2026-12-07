@@ -19,7 +19,7 @@ class XtreamRefusalMappingTest {
     }
 
     @Test
-    fun `a portal that never answered is named unreachable, not a generic source failure`() {
+    fun `a portal that never answered is named unreachable and not a generic source failure`() {
         // UX189: a Continue Watching item whose playlist server is down read "Could not open this source.
         // Try again or choose another source." although there is no other source to choose.
         assertEquals(DeferredResolveRefusal.UNREACHABLE, XtreamStreamSource.refusalOf(StalkerLinkRefusal.UNREACHABLE), "unreachable")
