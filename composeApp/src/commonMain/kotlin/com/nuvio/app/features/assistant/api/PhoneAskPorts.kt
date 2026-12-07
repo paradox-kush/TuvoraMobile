@@ -17,8 +17,8 @@ interface AskEntryPort {
 
 /**
  * Everything the phone's Ask surface needs, provided at the composition root (`FeatureWiring.kt`). The TV-signer
- * trio ([pairingRelay], [signerAuthorization], [pairingCrypto]) is optional: without all three this device does not
- * offer "Connect a TV" (the row is absent), never a fake.
+ * pair ([pairingRelay], [signerAuthorization]; the latter holds the platform's PairingCrypto) is optional: without
+ * both this device does not offer "Connect a TV" (the row is absent), never a fake.
  */
 class PhoneAskDependencies(
     val connection: ChatGptConnection,
@@ -27,7 +27,8 @@ class PhoneAskDependencies(
     val host: AssistantHostPort,
     val prefs: AssistantPrefsPort,
     val entry: AskEntryPort,
+    /** Local facts for the device tools (history, progress, stored guide); null = the assistant asks instead. */
+    val deviceData: AssistantDeviceDataPort? = null,
     val pairingRelay: PairingRelayPort? = null,
     val signerAuthorization: SignerAuthorizationPort? = null,
-    val pairingCrypto: PairingCrypto? = null,
 )

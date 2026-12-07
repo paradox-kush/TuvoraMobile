@@ -5,6 +5,7 @@ import com.nuvio.app.features.assistant.api.ChatHistoryStore
 import com.nuvio.app.features.assistant.api.StoredChat
 import com.nuvio.app.features.assistant.internal.history.StoredChatCodec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext

@@ -30,7 +30,6 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.assistant.api.OpenPairing
-import com.nuvio.app.features.assistant.api.RelayFailure
 import com.nuvio.app.features.assistant.internal.phone.CodeError
 import com.nuvio.app.features.assistant.internal.phone.PhoneAskCopy
 import com.nuvio.app.features.assistant.internal.phone.TvSignerController
@@ -59,7 +58,7 @@ internal fun ConnectTvScreens(signer: TvSignerController, onDone: () -> Unit) {
             is TvSignerState.Loading -> LoadingWithBackstop(s.status, onRetry = signer::retry)
             is TvSignerState.Choose -> Choose(s, signer)
             is TvSignerState.ListFailed -> {
-                val notSignedIn = s.reason == RelayFailure.NOT_SIGNED_IN
+                val notSignedIn = s.notSignedIn
                 Card(
                     title = if (notSignedIn) PhoneAskCopy.PAIRING_NOT_SIGNED_IN_TITLE else PhoneAskCopy.PAIRING_LIST_FAILED_TITLE,
                     body = if (notSignedIn) PhoneAskCopy.PAIRING_NOT_SIGNED_IN_BODY else PhoneAskCopy.PAIRING_LIST_FAILED_BODY,
@@ -75,7 +74,6 @@ internal fun ConnectTvScreens(signer: TvSignerController, onDone: () -> Unit) {
                 Busy(PhoneAskCopy.CONNECTING_TITLE)
                 SecondaryButton(AssistantCopy.CANCEL, onClick = signer::cancel)
             }
-            is TvSignerState.Sending -> ConfirmStep(s.pairing) { Busy(PhoneAskCopy.PAIRING_SENDING) }
             is TvSignerState.Sent -> Card(title = AssistantCopy.PAIRING_SENT, body = s.tvLabel) {
                 NuvioPrimaryButton(text = PhoneAskCopy.PAIRING_DONE, onClick = onDone)
             }

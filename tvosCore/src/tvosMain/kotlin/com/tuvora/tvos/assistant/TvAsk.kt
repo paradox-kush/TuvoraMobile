@@ -5,6 +5,7 @@ import com.nuvio.app.core.auth.hostedAccessTokenOrNull
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.SyncBackendDefaults
 import com.nuvio.app.core.network.SyncBackendRepository
+import com.nuvio.app.core.network.hasSameConnectionIdentity
 import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.assistant.api.ApplePairingCryptoBridge

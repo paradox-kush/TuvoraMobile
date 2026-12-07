@@ -1,18 +1,14 @@
 package com.nuvio.app.features.assistant.internal.phone
 
-import com.nuvio.app.features.assistant.api.DeliverStatus
 import com.nuvio.app.features.assistant.api.OpenPairing
-import com.nuvio.app.features.assistant.api.PairingCrypto
+import com.nuvio.app.features.assistant.api.PairingKeySource
 import com.nuvio.app.features.assistant.api.PairingRelayPort
-import com.nuvio.app.features.assistant.api.RelayFailure
 import com.nuvio.app.features.assistant.api.RelayResult
-import com.nuvio.app.features.assistant.api.SignerAuthorization
 import com.nuvio.app.features.assistant.api.SignerAuthorizationPort
+import com.nuvio.app.features.assistant.api.TvConnectOutcome
+import com.nuvio.app.features.assistant.connection.api.ConnectionError
 import com.nuvio.app.features.assistant.internal.AssistantDeadlines
-import com.nuvio.app.features.assistant.internal.pairing.EnvelopeResult
 import com.nuvio.app.features.assistant.internal.pairing.PairingCodes
-import com.nuvio.app.features.assistant.internal.pairing.PairingCredentialJson
-import com.nuvio.app.features.assistant.internal.pairing.PairingEnvelope
 import com.nuvio.app.features.assistant.internal.pairing.PairingKeyCheck
 import com.nuvio.app.features.iptv.BoundedLoad
 import com.nuvio.app.features.iptv.LoadOutcome
@@ -41,16 +37,16 @@ sealed interface TvSignerState {
     ) : TvSignerState
 
     /** The list could not be read. Says so, with Retry; never drawn as "no TVs" (bounded-load rule 2). */
-    data class ListFailed(val reason: RelayFailure?, val timedOut: Boolean) : TvSignerState
+    data class ListFailed(val notSignedIn: Boolean, val timedOut: Boolean) : TvSignerState
 
     /** "Connect ChatGPT to ‹TV›?" with the code large. [viaQr]: the key was checked against the QR (§4). */
     data class Confirm(val pairing: OpenPairing, val viaQr: Boolean) : TvSignerState
 
-    /** The separate ChatGPT sign-in for the TV is running (browser on top). */
+    /**
+     * The separate ChatGPT sign-in for the TV is running (browser on top), then the seal and the one delivery: one
+     * call to [SignerAuthorizationPort.connectTv], which also gives the TV's grant back when nothing was delivered.
+     */
     data class Authorizing(val pairing: OpenPairing) : TvSignerState
-
-    /** Sealing and delivering the envelope. */
-    data class Sending(val pairing: OpenPairing) : TvSignerState
 
     /** "Sent to your TV. You can put the phone down." Terminal. */
     data class Sent(val tvLabel: String) : TvSignerState
@@ -62,7 +58,7 @@ sealed interface TvSignerState {
     data object Expired : TvSignerState
 
     /** The sign-in or the delivery failed; [pairing] is kept so Retry starts the sign-in again. */
-    data class Failed(val pairing: OpenPairing, val reason: SignerFailure) : TvSignerState
+    data class Failed(val pairing: OpenPairing, val reason: SignerFailure, val viaQr: Boolean = false) : TvSignerState
 }
 
 enum class CodeError {
@@ -78,9 +74,8 @@ enum class SignerFailure { CANCELLED, NOT_ELIGIBLE, TIMED_OUT, SIGN_IN_FAILED, S
  * The state holder of the phone's "Connect a TV" screens (thin composables; no ViewModel layer). It signs in to
  * ChatGPT FOR a TV and hands the result over, encrypted to the TV's own key:
  *
- *  - The credential is a NEW authorization from [auth], never this device's own ChatGPT session; this class has no
- *    access to that session at all.
- *  - It is sealed with [PairingEnvelope] to the TV's key, delivered once, and every reference dropped (§1 step 4).
+ *  - [auth] runs a NEW authorization (never this device's own ChatGPT session), seals it to the TV's key, delivers
+ *    once and wipes every copy (`TvAuthorizationSigner`, shared code); this class never sees a token.
  *  - The QR path uses the key from the QR and refuses unless it equals the server's (§4); the code path trusts the
  *    server's key, and the copy says no more than that.
  *  - Every relay call has a deadline ([LoadSurface.ASSISTANT_SIGNER]); the sign-in has the phone's 3 minutes (DR-53).
@@ -91,7 +86,6 @@ enum class SignerFailure { CANCELLED, NOT_ELIGIBLE, TIMED_OUT, SIGN_IN_FAILED, S
 class TvSignerController(
     private val relay: PairingRelayPort,
     private val auth: SignerAuthorizationPort,
-    private val crypto: PairingCrypto,
     private val scope: CoroutineScope,
     private val nowMs: () -> Long,
 ) {
@@ -125,7 +119,7 @@ class TvSignerController(
 
     fun retry() {
         when (val s = _state.value) {
-            is TvSignerState.Failed -> continueWithChatGpt(s.pairing)
+            is TvSignerState.Failed -> continueWithChatGpt(s.pairing, s.viaQr)
             else -> load()
         }
     }
@@ -156,7 +150,7 @@ class TvSignerController(
     /** "Continue with ChatGPT" on the confirm step: the separate sign-in, then seal, deliver, wipe. */
     fun continueWithChatGpt() {
         val s = _state.value as? TvSignerState.Confirm ?: return
-        continueWithChatGpt(s.pairing)
+        continueWithChatGpt(s.pairing, s.viaQr)
     }
 
     /** Cancel on any step before Sent: back to the list; a running sign-in is stopped and nothing is sent. */
@@ -167,7 +161,7 @@ class TvSignerController(
         load()
     }
 
-    private fun continueWithChatGpt(pairing: OpenPairing) {
+    private fun continueWithChatGpt(pairing: OpenPairing, viaQr: Boolean) {
         if (job?.isActive == true) return
         if (nowMs() >= pairing.expiresAtMs) {
             _state.value = TvSignerState.Expired
@@ -175,59 +169,30 @@ class TvSignerController(
         }
         _state.value = TvSignerState.Authorizing(pairing)
         job = scope.launch {
-            val signedIn = BoundedLoad.run(
+            // On the QR path the key on [pairing] IS the QR's key (checked equal to the server's in load()); the port
+            // checks it again before anything is asked of ChatGPT.
+            val source = if (viaQr) PairingKeySource.Qr(pairing.tvPublicKey) else PairingKeySource.Server
+            val outcome = BoundedLoad.run(
                 LoadSurface.ASSISTANT_SIGNER,
                 budgetMs = AssistantDeadlines.connectWaitMs(AssistantDeadlines.ConnectSurface.PHONE) + SIGN_IN_GRACE_MS,
-            ) { auth.authorizeForTv() }
-            val authorization = when (signedIn) {
-                is LoadOutcome.Loaded -> signedIn.value
-                is LoadOutcome.Empty -> signedIn.value
-                is LoadOutcome.Failed -> if (signedIn.timedOut) SignerAuthorization.TimedOut else SignerAuthorization.Failed
+            ) { auth.connectTv(pairing.id, pairing.tvPublicKey, source) }
+            val result = when (outcome) {
+                is LoadOutcome.Loaded -> outcome.value
+                is LoadOutcome.Empty -> outcome.value
+                is LoadOutcome.Failed -> null
             }
-            val failure = when (authorization) {
-                is SignerAuthorization.Authorized -> null
-                SignerAuthorization.Cancelled -> SignerFailure.CANCELLED
-                SignerAuthorization.NotEligible -> SignerFailure.NOT_ELIGIBLE
-                SignerAuthorization.TimedOut -> SignerFailure.TIMED_OUT
-                SignerAuthorization.Failed -> SignerFailure.SIGN_IN_FAILED
-            }
-            if (failure != null) {
-                _state.value = TvSignerState.Failed(pairing, failure)
-                return@launch
-            }
-            // The sign-in can take minutes: the TV's code may have run out meanwhile. Nothing is sealed then.
-            if (nowMs() >= pairing.expiresAtMs) {
-                _state.value = TvSignerState.Expired
-                return@launch
-            }
-            _state.value = TvSignerState.Sending(pairing)
-            // Sealed here, in one expression, so no named copy of the plaintext outlives this block (§1 step 4).
-            val sealed = PairingEnvelope.seal(
-                crypto = crypto,
-                tvPublicKey = pairing.tvPublicKey,
-                pairingId = pairing.id,
-                plaintext = PairingCredentialJson.encode((authorization as SignerAuthorization.Authorized).record),
-            )
-            val envelope = when (sealed) {
-                is EnvelopeResult.Ok -> sealed.value
-                is EnvelopeResult.Refused -> {
-                    // A key the server stored but that is not a usable point: the same refusal as a mismatch.
-                    _state.value = TvSignerState.KeyMismatch
-                    return@launch
-                }
-            }
-            val delivered = BoundedLoad.run(LoadSurface.ASSISTANT_SIGNER) { relay.deliver(pairing.id, envelope) }
-            _state.value = when (val r = (delivered as? LoadOutcome.Loaded)?.value) {
-                is RelayResult.Ok -> when (r.value) {
-                    DeliverStatus.DELIVERED, DeliverStatus.ALREADY_DELIVERED -> TvSignerState.Sent(pairing.tvLabel)
-                    DeliverStatus.NOT_FOUND -> TvSignerState.Expired
-                    DeliverStatus.INVALID_ENVELOPE -> TvSignerState.Failed(pairing, SignerFailure.SEND_FAILED)
-                }
-                is RelayResult.Failed -> TvSignerState.Failed(
+            _state.value = when (result) {
+                TvConnectOutcome.Delivered -> TvSignerState.Sent(pairing.tvLabel)
+                TvConnectOutcome.KeyMismatch -> TvSignerState.KeyMismatch
+                TvConnectOutcome.PairingGone -> TvSignerState.Expired
+                TvConnectOutcome.NotSignedIn -> TvSignerState.Failed(pairing, SignerFailure.NOT_SIGNED_IN, viaQr)
+                TvConnectOutcome.DeliveryFailed -> TvSignerState.Failed(pairing, SignerFailure.SEND_FAILED, viaQr)
+                is TvConnectOutcome.AuthorizationFailed -> TvSignerState.Failed(pairing, signInFailure(result.error), viaQr)
+                null -> TvSignerState.Failed(
                     pairing,
-                    if (r.reason == RelayFailure.NOT_SIGNED_IN) SignerFailure.NOT_SIGNED_IN else SignerFailure.SEND_FAILED,
+                    if ((outcome as? LoadOutcome.Failed)?.timedOut == true) SignerFailure.TIMED_OUT else SignerFailure.SIGN_IN_FAILED,
+                    viaQr,
                 )
-                null -> TvSignerState.Failed(pairing, SignerFailure.SEND_FAILED)
             }
         }
     }
@@ -241,7 +206,7 @@ class TvSignerController(
             val result = (outcome as? LoadOutcome.Loaded)?.value
             if (result !is RelayResult.Ok) {
                 _state.value = TvSignerState.ListFailed(
-                    reason = (result as? RelayResult.Failed)?.reason,
+                    notSignedIn = result is RelayResult.NotSignedIn,
                     timedOut = (outcome as? LoadOutcome.Failed)?.timedOut == true,
                 )
                 return@launch
@@ -266,6 +231,13 @@ class TvSignerController(
     private fun confirmOrExpired(pairing: OpenPairing, viaQr: Boolean): TvSignerState =
         if (nowMs() >= pairing.expiresAtMs) TvSignerState.Expired else TvSignerState.Confirm(pairing, viaQr)
 
+    private fun signInFailure(error: ConnectionError): SignerFailure = when (error) {
+        is ConnectionError.SignIn.Denied -> SignerFailure.CANCELLED
+        is ConnectionError.SignIn.TimedOut -> SignerFailure.TIMED_OUT
+        is ConnectionError.SignIn.PlanScopeMissing, is ConnectionError.NotEligible -> SignerFailure.NOT_ELIGIBLE
+        else -> SignerFailure.SIGN_IN_FAILED
+    }
+
     companion object {
         /** A pasted code with spaces or a dash ("4F 7K", "4F-7K") still fits; anything longer is cut. */
         const val TYPED_MAX = 9
@@ -274,3 +246,6 @@ class TvSignerController(
         const val SIGN_IN_GRACE_MS = 10_000L
     }
 }
+
+/** The pairing's deadline in this controller's clock (epoch ms). */
+internal val OpenPairing.expiresAtMs: Long get() = expiresAt.toEpochMilliseconds()

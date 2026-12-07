@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.contracts.AskSurfaceHost
 import com.nuvio.app.features.assistant.api.PhoneAskDependencies
+import com.nuvio.app.features.assistant.internal.TurnContextPolicy
 import com.nuvio.app.features.assistant.internal.chat.AssistantChatController
+import com.nuvio.app.features.assistant.internal.device.DeviceToolRunner
 import com.nuvio.app.features.assistant.internal.phone.ui.AskSurface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,19 +49,28 @@ internal class AskSurfaceHostImpl(private val deps: PhoneAskDependencies) : AskS
             nowMs = nowMs,
             hourOfDay = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour },
             newChatId = { Uuid.random().toString() },
+            deviceTools = deps.deviceData?.let { data ->
+                DeviceToolRunner(
+                    data = data,
+                    nowMs = nowMs,
+                    zone = { TimeZone.currentSystemDefault() },
+                    currentYear = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).year },
+                    today = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString() },
+                    region = { TurnContextPolicy.regionFromLocale(deps.host.regionCode()) },
+                )
+            },
             prefs = deps.prefs,
         )
     }
 
-    /** Null when this device cannot sign for a TV (no relay, authorization or crypto wired): no row, never a fake. */
+    /** Null when this device cannot sign for a TV (no relay or authorization wired): no row, never a fake. */
     val signer: TvSignerController? by lazy {
         val relay = deps.pairingRelay ?: return@lazy null
         val auth = deps.signerAuthorization ?: return@lazy null
-        val crypto = deps.pairingCrypto ?: return@lazy null
-        TvSignerController(relay, auth, crypto, scope, nowMs)
+        TvSignerController(relay, auth, scope, nowMs)
     }
 
-    val canConnectTv: Boolean get() = deps.pairingRelay != null && deps.signerAuthorization != null && deps.pairingCrypto != null
+    val canConnectTv: Boolean get() = deps.pairingRelay != null && deps.signerAuthorization != null
 
     private val _nav = MutableStateFlow(AskNav())
     val nav: StateFlow<AskNav> = _nav.asStateFlow()
