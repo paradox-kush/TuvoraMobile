@@ -35,8 +35,14 @@ object TvGuidePreviewPolicy {
         error: String?,
         hint: String? = null,
         reconnecting: String? = null,
+        /**
+         * The session's TvPlayerState.isStalled: a channel that played and then froze shows the
+         * spinner again (P9: the strip kept a frozen frame with no indicator). Its end is the session's own stall deadline.
+         */
+        stalled: Boolean = false,
     ): TvGuidePreviewStatus = when {
         error != null -> TvGuidePreviewStatus(TvGuidePhase.Failed, listOfNotNull(error, hint?.takeIf { it != error }).joinToString("\n"))
+        started && stalled -> TvGuidePreviewStatus(TvGuidePhase.Loading, reconnecting)
         started -> TvGuidePreviewStatus(TvGuidePhase.Playing, null)
         elapsedMs >= STALL_MS + (if (reconnecting != null) RECONNECT_BUDGET_MS else 0L) ->
             TvGuidePreviewStatus(TvGuidePhase.Failed, STALLED_MESSAGE)

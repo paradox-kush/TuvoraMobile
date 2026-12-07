@@ -112,6 +112,12 @@ data class TvPlayerState(
      * ([TvLiveStatusText]). Null once a frame renders, on the viewer's Retry, and on the give-up (the error card owns it).
      */
     val reconnectStatus: String? = null,
+    /**
+     * Live only: the picture has not moved for [com.nuvio.app.core.analytics.LiveStallWatch.INDICATOR_AFTER_MS] (lane A,
+     * B315 / P4-T3b): the player and the guide preview show their spinner even while the engine claims to be playing.
+     * False the moment a frame moves again (UX396), and on Failed (the error card owns the screen).
+     */
+    val isStalled: Boolean = false,
     /** Series only: the next episode, and whether its card is due (PlayerNextEpisodeRules thresholds). */
     val nextEpisode: com.nuvio.app.features.details.MetaVideo? = null,
     val showNextEpisode: Boolean = false,
@@ -268,6 +274,8 @@ class TvPlayerSession(
     private val playbackSession = launch.externalPlaybackSession()
     private val gate = TvProgressGate()
     private var monitor = TvLiveMonitor()
+    /** Lane A: the two live stall deadlines shared with the phone (shown at 2 s, Failed at 60 s). One per session = per tune. */
+    private val stall = com.nuvio.app.core.analytics.LiveStallCounters()
     /** Decode-health telemetry for this live tune (reporting only; shared policy, fed by the libmpv bridge's observed facts). */
     private val decodeHealth = com.nuvio.app.core.analytics.DecodeHealthReporter(platform = "tvos")
     /** The bounded retry of a live channel whose first open failed with a 5xx / unreachable (the phone's onOpenFailed). */
@@ -744,6 +752,8 @@ class TvPlayerSession(
             // The reconnect itself goes through the monitor (sampled now), so it counts as the
             // ladder's first attempt and the next poll cannot mint a second link on top of it.
             monitor.onUserRetry()
+            stall.reset()
+            _state.value = _state.value.copy(isStalled = false)
             identityFallback?.reset()
             openRetry.reset()
             openRetryJob?.cancel()
@@ -1148,6 +1158,8 @@ class TvPlayerSession(
     private fun poll() {
         // The old engine still reports its previous failure while a replacement link is minted.
         if (vodRetry.isResolving || vodRetryFailure != null || vodDeadlineFailed) return
+        // Lane A: the live stall deadline failed this tune; nothing re-asks the provider until the viewer's Retry.
+        if (isLive && stall.hasFailed) return
         val b = bridge ?: run { enforceVodStartDeadline(); return }
         val error = b.getErrorMessage().takeIf { it.isNotBlank() }
         snapshot = PlayerPlaybackSnapshot(
@@ -1250,6 +1262,28 @@ class TvPlayerSession(
                     surface = "player",
                 )
             }
+            // The stall deadlines run before the ladder, on every sample: a frozen picture says so within seconds, and an
+            // incident no reconnect cures ends in the error card with Retry (B309/B272). A display-mode switch idles the
+            // video on purpose, so it reads like a pause. Failed is final until Retry: poll() stops at its top.
+            val stallVerdict = stall.sample(
+                nowMs = now,
+                wantsToPlay = wantsToPlay && !displayModeSwitching,
+                hasVideoTrack = snapshot.videoProgressTicks >= 0L,
+                videoTicks = snapshot.videoProgressTicks,
+                positionMs = snapshot.positionMs,
+            )
+            if (stallVerdict == com.nuvio.app.core.analytics.LiveStallWatch.Verdict.Failed) {
+                log.w { "live stall deadline: failing with Retry" }
+                remintJob?.cancel()
+                openRetryJob?.cancel()
+                _state.value = _state.value.copy(
+                    errorMessage = TvLiveRelinkPolicy.viewerMessage(null), failureHint = lastFailureHint,
+                    reconnectStatus = null, isStalled = false, isLoading = false, isPlaying = false,
+                )
+                return
+            }
+            val stalledNow = stallVerdict is com.nuvio.app.core.analytics.LiveStallWatch.Verdict.Stalled
+            if (_state.value.isStalled != stalledNow) _state.value = _state.value.copy(isStalled = stalledNow)
             if (!displayModeSwitching) when (monitor.sample(now, sampled, wantsToPlay)) {
                 TvLiveAction.None -> Unit
                 TvLiveAction.Reconnect -> { log.i { "live freeze: reconnecting" }; publishReconnectAttempt(); reconnectLive() }

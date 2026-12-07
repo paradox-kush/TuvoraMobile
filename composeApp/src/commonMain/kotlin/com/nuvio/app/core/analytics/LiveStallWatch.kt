@@ -148,6 +148,35 @@ class LiveStallWatch(
     }
 }
 
+/**
+ * [LiveStallWatch] fed straight from an engine's raw counters, so a surface keeps no progress state of its own. The
+ * video counter (ignored without a picture) and the playhead count only when they move FORWARD: a reconnect's new
+ * engine starts both again from zero, which rebases them and is never progress.
+ */
+class LiveStallCounters(private val watch: LiveStallWatch = LiveStallWatch()) {
+    private var lastTicks = -1L
+    private var lastPositionMs = -1L
+
+    val isArmed: Boolean get() = watch.isArmed
+    val hasFailed: Boolean get() = watch.hasFailed
+
+    fun sample(nowMs: Long, wantsToPlay: Boolean, hasVideoTrack: Boolean, videoTicks: Long, positionMs: Long): LiveStallWatch.Verdict {
+        val videoAdvanced = if (!hasVideoTrack || videoTicks < 0L) null else lastTicks in 0 until videoTicks
+        val playheadAdvanced = lastPositionMs in 0 until positionMs
+        lastTicks = videoTicks
+        lastPositionMs = positionMs
+        return watch.onSample(nowMs, wantsToPlay, videoAdvanced, playheadAdvanced)
+    }
+
+    fun tick(nowMs: Long): LiveStallWatch.Verdict = watch.onTick(nowMs)
+
+    fun reset() {
+        watch.reset()
+        lastTicks = -1L
+        lastPositionMs = -1L
+    }
+}
+
 /** What a live surface shows for the picture, from [LiveStallWatch]. */
 enum class LiveStallIndicator {
     /** Not started on this tune yet (the open's own spinner applies), or Failed (the error owns the screen). */

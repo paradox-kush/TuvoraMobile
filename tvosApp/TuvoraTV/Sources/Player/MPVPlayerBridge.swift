@@ -1406,7 +1406,9 @@ final class MPVPlayerViewController: UIViewController {
         }
         durationMs = Int64(duration * 1000)
         positionMs = Int64(max(position, 0) * 1000)
-        bufferedMs = Int64(max(position + cached, 0) * 1000)
+        // B258: demuxer-cache-time is the LAST buffered timestamp (mpv manual: "returns the last timestamp of buffered
+        // data"), not a duration, so adding the position doubled it and the freeze policy always took its 2 s fast path.
+        bufferedMs = Int64(max(cached, position, 0) * 1000)
         currentSpeed = Float(speed > 0 ? speed : 1.0)
 
         // PiP frame capture reads position and frame rate for every CMSampleBuffer it enqueues.

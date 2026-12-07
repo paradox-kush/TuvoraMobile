@@ -36,9 +36,7 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
     val status: StateFlow<LiveReconnectStatus?> = _status.asStateFlow()
 
     /** The two live-stall deadlines (shown at 2 s, Failed at 60 s): see [LiveStallWatch]. Lives as long as the ladder's tune. */
-    private val stallWatch = LiveStallWatch()
-    private var stallLastTicks = -1L
-    private var stallLastPositionMs = -1L
+    private val stallWatch = LiveStallCounters()
     private val _stall = MutableStateFlow(LiveStallIndicator.UNKNOWN)
 
     /**
@@ -66,8 +64,6 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
         lastReason = LiveReconnectReason.STREAM_STOPPED
         _status.value = null
         stallWatch.reset()
-        stallLastTicks = -1L
-        stallLastPositionMs = -1L
         _stall.value = LiveStallIndicator.UNKNOWN
     }
 
@@ -84,18 +80,14 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
         videoTicks: Long,
         positionMs: Long,
     ): Boolean {
-        val videoAdvanced = if (!hasVideoTrack) null else stallLastTicks in 0 until videoTicks
-        val playheadAdvanced = stallLastPositionMs in 0 until positionMs
-        stallLastTicks = videoTicks
-        stallLastPositionMs = positionMs
-        return applyStall(nowMs, stallWatch.onSample(nowMs, wantsToPlay, videoAdvanced, playheadAdvanced))
+        return applyStall(nowMs, stallWatch.sample(nowMs, wantsToPlay, hasVideoTrack, videoTicks, positionMs))
     }
 
     /**
      * The surface's once-a-second backstop while [stall] is [LiveStallIndicator.STALLED]: no engine sample arrives
      * while a re-mint waits out its backoff, and the incident clock must keep running. Returns true on Failed.
      */
-    fun onStallTick(nowMs: Long): Boolean = applyStall(nowMs, stallWatch.onTick(nowMs))
+    fun onStallTick(nowMs: Long): Boolean = applyStall(nowMs, stallWatch.tick(nowMs))
 
     private fun applyStall(nowMs: Long, verdict: LiveStallWatch.Verdict): Boolean {
         when (verdict) {
@@ -151,8 +143,9 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
         attemptsWithoutPlayback = 0
         lastReason = LiveReconnectReason.STREAM_STOPPED
         _status.value = null
-        // Playing again (e.g. after the viewer's Retry) re-opens the ladder for later drops.
-        gaveUp = false
+        // Playing again (e.g. after the viewer's Retry) re-opens the ladder for later drops. Not after the stall
+        // deadline's Failed: a frozen engine can still claim to be playing, and only a zap or Retry clears that.
+        if (!stallWatch.hasFailed) gaveUp = false
     }
 
     /**
