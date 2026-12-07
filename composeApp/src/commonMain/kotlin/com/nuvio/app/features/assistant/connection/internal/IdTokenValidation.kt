@@ -88,6 +88,30 @@ internal class IdTokenValidator(
         expectedIssuer: String,
         keys: List<Jwk>,
         nowEpochSeconds: Long,
+    ): Pair<IdTokenFacts?, ConnectionError.SignIn?> = check(idToken, expectedNonce, clientId, expectedIssuer, keys, nowEpochSeconds)
+
+    /**
+     * The same checks for an ID token that another device's sign-in obtained and handed over (TV pairing,
+     * PAIRING_CONTRACT §3): signature, issuer, audience and expiry exactly as [validate]. The nonce belonged to the
+     * signer's own authorize attempt and never reaches the receiver, so it is the one check left out; what binds the
+     * record to this TV is the end-to-end envelope opened with the TV's own key.
+     */
+    fun validateHandedOver(
+        idToken: String?,
+        clientId: String,
+        expectedIssuer: String,
+        keys: List<Jwk>,
+        nowEpochSeconds: Long,
+    ): Pair<IdTokenFacts?, ConnectionError.SignIn?> = check(idToken, null, clientId, expectedIssuer, keys, nowEpochSeconds)
+
+    /** [expectedNonce] null = a handed-over token (see [validateHandedOver]); every other check is shared. */
+    private fun check(
+        idToken: String?,
+        expectedNonce: String?,
+        clientId: String,
+        expectedIssuer: String,
+        keys: List<Jwk>,
+        nowEpochSeconds: Long,
     ): Pair<IdTokenFacts?, ConnectionError.SignIn?> {
         val jwt = idToken?.let(Jwt::parse) ?: return null to ConnectionError.SignIn.MissingIdToken
         val alg = (jwt.header["alg"] as? JsonPrimitive)?.contentOrNull
@@ -102,9 +126,11 @@ internal class IdTokenValidator(
         if (clientId !in jwt.audiences()) return null to ConnectionError.SignIn.AudienceMismatch
         val exp = jwt.longClaim("exp") ?: return null to ConnectionError.SignIn.IdTokenExpired
         if (exp + clockSkewSeconds < nowEpochSeconds) return null to ConnectionError.SignIn.IdTokenExpired
-        val nonce = jwt.claim("nonce")
-        if (nonce == null || !CallbackValidator.constantTimeEquals(nonce, expectedNonce)) {
-            return null to ConnectionError.SignIn.NonceMismatch
+        if (expectedNonce != null) {
+            val nonce = jwt.claim("nonce")
+            if (nonce == null || !CallbackValidator.constantTimeEquals(nonce, expectedNonce)) {
+                return null to ConnectionError.SignIn.NonceMismatch
+            }
         }
         return IdTokenFacts(jwt.claim("email"), jwt.claim("sub"), jwt.claim("iss")) to null
     }
