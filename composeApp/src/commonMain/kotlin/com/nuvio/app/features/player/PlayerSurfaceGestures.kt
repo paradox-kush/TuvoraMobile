@@ -49,6 +49,8 @@ internal fun Modifier.playerSurfaceDragGestures(
     playbackGesturesEnabled: Boolean,
     sideGestureSystemEdgeExclusionPx: Float,
     horizontalSeekSystemEdgeExclusionPx: Float = 0f,
+    /** False = only the side volume/brightness swipes (the trailer player has no swipe-to-seek). */
+    horizontalSeekEnabled: Boolean = true,
     playerControlsLockedState: State<Boolean>,
     touchGesturesEnabledState: State<Boolean>,
     isHoldToSpeedGestureActiveState: State<Boolean>,
@@ -68,6 +70,7 @@ internal fun Modifier.playerSurfaceDragGestures(
         sideGestureSystemEdgeExclusionPx,
         horizontalSeekSystemEdgeExclusionPx,
         playbackGesturesEnabled,
+        horizontalSeekEnabled,
     ) {
         if (!playbackGesturesEnabled) return@pointerInput
         awaitEachGesture {
@@ -133,7 +136,8 @@ internal fun Modifier.playerSurfaceDragGestures(
                         height * PlayerVerticalGestureMinHeightFraction,
                     )
                     val horizontalDominant =
-                        !holdToSpeedActive &&
+                        horizontalSeekEnabled &&
+                            !holdToSpeedActive &&
                             !isInBackGestureEdge &&
                             abs(totalDx) > viewConfiguration.touchSlop &&
                             abs(totalDx) > abs(totalDy)
