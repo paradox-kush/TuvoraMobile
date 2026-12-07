@@ -30,7 +30,9 @@ import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.trailer_stalled
 import nuvio.composeapp.generated.resources.trailer_unable_to_play
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -45,6 +47,22 @@ internal fun TrailerPlayer(
     onExitFullscreen: (() -> Unit)? = null,
 ) {
     val error = errorMessage ?: state.error
+    // Fork (UX438): the spinner always ends - a stalled stream (or a resolve that never returns) becomes
+    // "Unable to play trailer" with Retry instead of spinning for good (TrailerLoadDeadline).
+    val stalledMessage = stringResource(Res.string.trailer_stalled)
+    val waitDeadlineMs = TrailerLoadDeadline.deadlineMs(
+        resolving = isLoading,
+        hasSource = source != null,
+        hasError = error != null,
+        streamLoading = state.snapshot.isLoading,
+    )
+    LaunchedEffect(waitDeadlineMs, source, state.presentationId, TrailerLoadDeadline.progressKey(state.snapshot.positionMs)) {
+        if (waitDeadlineMs != null) {
+            delay(waitDeadlineMs)
+            state.error = stalledMessage
+        }
+    }
+    val retry = onRetry?.let { retryLoad -> { state.error = null; retryLoad() } }
     EnterImmersivePlayerMode(
         keepScreenAwake = PlaybackKeepAwakePolicy.shouldHold(
             playIntent = true,
@@ -83,8 +101,8 @@ internal fun TrailerPlayer(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (onRetry != null) {
-                    TextButton(onClick = onRetry) { Text(stringResource(Res.string.action_retry)) }
+                if (retry != null) {
+                    TextButton(onClick = retry) { Text(stringResource(Res.string.action_retry)) }
                 }
             }
         }
