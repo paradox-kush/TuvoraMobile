@@ -236,7 +236,7 @@ class AskPhonePoliciesTest {
     }
 
     @Test
-    fun `the code path claims only what it can prove (PAIRING_CONTRACT 4)`() {
+    fun `the code path claims only what it can prove - PAIRING_CONTRACT 4`() {
         val lower = PhoneAskCopy.PAIRING_PRIVACY.lowercase()
         assertFalse("can't read" in lower || "cannot read" in lower, "the code path trusts our server")
     }

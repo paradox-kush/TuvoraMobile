@@ -64,3 +64,10 @@ fun registerAndroidStartup() {
     AndroidStartup.registerTask { com.nuvio.app.features.recordings.api.RecordingsAndroid.onAppStart(it) }
     AndroidStartup.registerBinder { M3UFilePicker.bindActivity(it) }
 }
+
+/**
+ * Process bootstrap for the feature registry on Android: the composition root names the phone Ask platform here so
+ * NuvioApplication (an upstream file) never references the fork feature (ArchitectureTest R2b).
+ */
+fun registerAndroidFeatureContributions(app: android.app.Application) =
+    registerFeatureContributions(com.nuvio.app.features.assistant.api.createAndroidPhoneAskPlatform(app))

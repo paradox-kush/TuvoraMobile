@@ -17,7 +17,7 @@ import com.nuvio.app.features.assistant.internal.phone.TvSignerState
 import com.nuvio.app.features.assistant.pairing.FakePairingCrypto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,7 +62,7 @@ class TvSignerControllerTest {
         val relay = FakeRelay(RelayResult.Ok(listOf(pairing(), pairing(id = ID2, code = "ABCD", expiresAt = now - 1))))
         val c = controller(relay, FakeSigner(TvConnectOutcome.Delivered))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         val s = assertIs<TvSignerState.Choose>(c.state.value)
         assertEquals(listOf(ID), s.pairings.map { it.id }, "an expired pairing is not offered")
     }
@@ -72,11 +72,11 @@ class TvSignerControllerTest {
         val relay = FakeRelay(RelayResult.Failed)
         val c = controller(relay, FakeSigner(TvConnectOutcome.Delivered))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.ListFailed(notSignedIn = false, timedOut = false), c.state.value)
         relay.open = RelayResult.Ok(listOf(pairing()))
         c.retry()
-        advanceUntilIdle()
+        runCurrent()
         assertIs<TvSignerState.Choose>(c.state.value, "Retry reads the list again")
         assertEquals(2, relay.listCalls)
     }
@@ -85,7 +85,7 @@ class TvSignerControllerTest {
     fun `not signed in to Tuvora says so instead of an empty list`() = runTest {
         val c = controller(FakeRelay(RelayResult.NotSignedIn), FakeSigner(TvConnectOutcome.Delivered))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.ListFailed(notSignedIn = true, timedOut = false), c.state.value)
     }
 
@@ -93,7 +93,7 @@ class TvSignerControllerTest {
     fun `a typed code is folded and matched against the open pairings`() = runTest {
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), FakeSigner(TvConnectOutcome.Delivered))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.typeCode("12")
         c.submitCode()
         assertEquals(CodeError.NOT_A_CODE, (c.state.value as TvSignerState.Choose).codeError)
@@ -112,10 +112,10 @@ class TvSignerControllerTest {
         val signer = FakeSigner(TvConnectOutcome.Delivered)
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), signer)
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.Sent("Living-room TV"), c.state.value)
         assertEquals(listOf(Triple(ID, tvPublic, PairingKeySource.Server as PairingKeySource)), signer.calls)
     }
@@ -125,10 +125,10 @@ class TvSignerControllerTest {
         val signer = FakeSigner(TvConnectOutcome.Delivered)
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), signer)
         c.openLink("https://tuvora.co/pair?p=$ID&k=${Base64Url.encode(otherKey.publicKey)}")
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.KeyMismatch, c.state.value)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(0, signer.calls.size)
     }
 
@@ -137,10 +137,10 @@ class TvSignerControllerTest {
         val signer = FakeSigner(TvConnectOutcome.Delivered)
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), signer)
         c.openLink("https://tuvora.co/pair?p=$ID&k=$tvPublic")
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(true, assertIs<TvSignerState.Confirm>(c.state.value).viaQr)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(PairingKeySource.Qr(tvPublic), signer.calls.single().third)
     }
 
@@ -149,7 +149,7 @@ class TvSignerControllerTest {
         val relay = FakeRelay(RelayResult.Ok(listOf(pairing())))
         val c = controller(relay, FakeSigner(TvConnectOutcome.Delivered))
         c.openLink("https://example.com/pair?p=$ID&k=$tvPublic")
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.KeyMismatch, c.state.value)
         assertEquals(0, relay.listCalls)
     }
@@ -159,14 +159,14 @@ class TvSignerControllerTest {
         val signer = FakeSigner(TvConnectOutcome.AuthorizationFailed(ConnectionError.SignIn.Denied("access_denied")))
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), signer)
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(SignerFailure.CANCELLED, assertIs<TvSignerState.Failed>(c.state.value).reason)
         signer.answer = TvConnectOutcome.Delivered
         c.retry()
-        advanceUntilIdle()
+        runCurrent()
         assertIs<TvSignerState.Sent>(c.state.value)
         assertEquals(2, signer.calls.size)
     }
@@ -175,10 +175,10 @@ class TvSignerControllerTest {
     fun `a pairing that is gone means the code ran out`() = runTest {
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), FakeSigner(TvConnectOutcome.PairingGone))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.Expired, c.state.value)
     }
 
@@ -188,11 +188,11 @@ class TvSignerControllerTest {
         val signer = FakeSigner(TvConnectOutcome.Delivered)
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing(expiresAt = now + 60_000L)))), signer) { clock }
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         clock = now + 61_000L
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(TvSignerState.Expired, c.state.value)
         assertEquals(0, signer.calls.size)
     }
@@ -201,10 +201,10 @@ class TvSignerControllerTest {
     fun `a failed delivery says so and keeps the TV for Retry`() = runTest {
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), FakeSigner(TvConnectOutcome.DeliveryFailed))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         c.continueWithChatGpt()
-        advanceUntilIdle()
+        runCurrent()
         val failed = assertIs<TvSignerState.Failed>(c.state.value)
         assertEquals(SignerFailure.SEND_FAILED, failed.reason)
         assertEquals(ID, failed.pairing.id)
@@ -214,10 +214,10 @@ class TvSignerControllerTest {
     fun `cancel before sending goes back to the list`() = runTest {
         val c = controller(FakeRelay(RelayResult.Ok(listOf(pairing()))), FakeSigner(TvConnectOutcome.Delivered))
         c.start()
-        advanceUntilIdle()
+        runCurrent()
         c.pick(ID)
         c.cancel()
-        advanceUntilIdle()
+        runCurrent()
         assertIs<TvSignerState.Choose>(c.state.value)
     }
 

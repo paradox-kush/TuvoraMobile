@@ -127,6 +127,7 @@ val tvosExcludedIos = listOf(
     "com/nuvio/app/features/updater/**",                              // in-app APK updater
     "com/nuvio/app/core/storage/AppleDataDirectory.ios.kt",          // tvOS writes only to Caches
     "com/nuvio/app/features/assistant/api/IosPhoneAskPlatform.kt",   // the phone Ask surface (Apple TV has its own)
+    "com/nuvio/app/IosFeatureWiring.kt",                              // names the phone Ask platform (excluded above)
     "com/nuvio/app/features/autosync/AutoSyncMpvPlatform.ios.kt",    // iPhone libmpv AutoSync glue (Apple TV: AutoSync gap)
     "com/nuvio/app/features/audiosync/IosAudioSyncFallback.kt",      // iPhone libmpv audio-sync glue (AutoSync platform + bridge)
     "com/nuvio/app/features/audiosync/IosAudioSyncAdapters.kt",      // its spot reader/recognizers implement SpotAudioSyncEngine types (excluded); only the fallback uses them
