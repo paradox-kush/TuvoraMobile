@@ -158,6 +158,9 @@ struct MPVPlaybackProperties: Equatable {
     var videoHeight: Int64 = 0
     var videoBitrate: Double = 0
     var audioBitrate: Double = 0
+    /// `video-params/gamma` and `current-tracks/video/codec`: Apple TV's live display-criteria format (B191).
+    var videoGamma: String?
+    var videoCodec: String?
     var path: String?
     var aid: String?
     var subtitleText: String?
@@ -210,6 +213,8 @@ struct MPVPlaybackProperties: Equatable {
         case "video-params/h": videoHeight = max(value.int64Value ?? 0, 0)
         case "video-bitrate": videoBitrate = value.doubleValue ?? 0
         case "audio-bitrate": audioBitrate = value.doubleValue ?? 0
+        case "video-params/gamma": videoGamma = value.stringValue
+        case "current-tracks/video/codec": videoCodec = value.stringValue
         case "path": path = value.stringValue
         case "aid": aid = value.stringValue
         case "sid": break  // observed only to refresh Main on a subtitle-track change
@@ -242,6 +247,7 @@ struct MPVPlaybackProperties: Equatable {
         ("video-format", .string), ("frame-drop-count", .int64), ("vo-delayed-frame-count", .int64),
         ("video-params/w", .int64), ("video-params/h", .int64),
         ("video-bitrate", .double), ("audio-bitrate", .double), ("path", .string),
+        ("video-params/gamma", .string), ("current-tracks/video/codec", .string),
     ]
 
     enum Format { case flag, int64, double, string, node }
