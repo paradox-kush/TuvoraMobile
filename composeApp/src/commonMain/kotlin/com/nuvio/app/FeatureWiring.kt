@@ -113,6 +113,24 @@ fun registerFeatureContributions() {
     SportsAlerts.installWatch(gameWatch)
     SportsAlertsHostAccess.register(SportsAlertBannerHostImpl)
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
+    // Ask (the assistant) on phone and tablet: one surface, rendered by the shell (MainAppContent) and opened from the
+    // nav's "Ask" item and Settings › Integrations › Assistant. Until it is registered nothing shows (no nav item, no row).
+    // TODO(P2): register once the platform implementations exist — nothing here is faked in the meantime:
+    //   AskSurfaceAccess.register(
+    //       com.nuvio.app.features.assistant.api.PhoneAskFeature.createSurface(
+    //           com.nuvio.app.features.assistant.api.PhoneAskDependencies(
+    //               connection = /* TODO(P2): ChatGptConnection over the phone's sign-in (Custom Tabs / ASWebAuthenticationSession) + Keystore/Keychain */,
+    //               tools = /* TODO(P2): KtorAssistantTools over the signed-in Tuvora session */,
+    //               history = /* TODO(P2): on-device ChatHistoryStore */,
+    //               host = /* TODO(P2): AssistantHostPort (open in browser, active profile, device tools) */,
+    //               prefs = /* TODO(P2): persisted AssistantPrefsPort (watch-history sharing) */,
+    //               entry = /* TODO(P2): AskEntryPort — active profile is kids? + on the Tuvora backend? */,
+    //               pairingRelay = /* TODO(P2): PairingRelayPort over the pairing RPCs */,
+    //               signerAuthorization = /* TODO(P2): SignerAuthorizationPort (the TV's separate ChatGPT sign-in) */,
+    //               pairingCrypto = /* TODO(P2): platform PairingCrypto (X25519 + AES-GCM) */,
+    //           ),
+    //       ),
+    //   )
     FeatureRegistry.markInitialized()
 }
 

@@ -51,6 +51,9 @@ val tvosExcludedCommon = listOf(
     "com/nuvio/app/features/calendar/api/CalendarUiSlots.kt", "com/nuvio/app/features/calendar/internal/CalendarUiText.kt",
     // Game screen: the Compose locals (Apple TV draws its own game screen in SwiftUI over the shared core).
     "com/nuvio/app/features/sportsdetail/api/SportsDetailLocals.kt",
+    // Ask on phone and tablet: the factory names the Compose sheet host. Apple TV draws Ask in SwiftUI; the shared
+    // signer, card and copy policies under features/assistant/internal/phone compile here.
+    "com/nuvio/app/features/assistant/api/PhoneAskFeature.kt",
     // Phone/desktop long-press channel menu (sheet + toast); Apple TV has its own SwiftUI context menu.
     "com/nuvio/app/features/iptv/IptvLiveChannelMenu.kt",
     // Phone/desktop shell hook for setup links and the empty-screen button; it opens the Add Playlist page

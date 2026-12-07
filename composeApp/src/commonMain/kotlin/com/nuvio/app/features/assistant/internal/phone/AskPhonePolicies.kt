@@ -1,0 +1,63 @@
+package com.nuvio.app.features.assistant.internal.phone
+
+import com.nuvio.app.features.assistant.internal.ui.ThreadScrollPolicy
+
+/**
+ * Whether this phone or tablet offers "Ask" right now (mirrors NuvioTV's `AssistantEntryPolicy`). Kids profiles have
+ * no assistant (D52); a self-hosted backend has none either, because the assistant's tools and the TV pairing relay
+ * exist only on Tuvora's own backend. An unknown profile (null: before one is chosen) offers nothing. Pure.
+ */
+internal object AskEntryPolicy {
+    fun available(activeProfileIsKids: Boolean?, onTuvoraBackend: Boolean): Boolean =
+        onTuvoraBackend && activeProfileIsKids == false
+}
+
+/**
+ * The "New reply below" line (PATTERN §4.1): its OWN ROW between the thread and the composer, never an overlay
+ * (Desktop's overlay covered the card buttons, live check 12-06b). This decides only when it shows. Pure.
+ */
+internal object NewReplyLinePolicy {
+    sealed interface OnNewContent {
+        /** Scroll to the newest content; the line stays hidden. */
+        data object Follow : OnNewContent
+        /** The reader scrolled up: leave them there and show the line. */
+        data object ShowLine : OnNewContent
+    }
+
+    /** New content arrived (a reply, a card, a status change). [newMessage]: the person just sent something. */
+    fun onNewContent(atBottom: Boolean, working: Boolean, newMessage: Boolean): OnNewContent =
+        if (ThreadScrollPolicy.followNewContent(atBottom, working, newMessage)) OnNewContent.Follow else OnNewContent.ShowLine
+
+    /** The line goes once the reader is back at the bottom (by scrolling or by tapping the line). */
+    fun visibleAfterScroll(visible: Boolean, atBottom: Boolean): Boolean = visible && !atBottom
+}
+
+/** The pages of the Ask sheet on a phone. The chat is the root; everything else opens over it. */
+enum class AskPage { Chat, RecentChats, Settings, ConnectTv }
+
+/** The E2 confirm dialogs, drawn over the page they came from (K3, PATTERN §7). */
+enum class AskDialog { DeleteChats, Disconnect }
+
+/** The sheet's own navigation: which page shows and which confirm is open. Pure, so Back is tested. */
+data class AskNav(val open: Boolean = false, val page: AskPage = AskPage.Chat, val dialog: AskDialog? = null) {
+    fun openAt(page: AskPage = AskPage.Chat): AskNav = AskNav(open = true, page = page, dialog = null)
+
+    fun show(page: AskPage): AskNav = copy(page = page, dialog = null)
+
+    fun ask(dialog: AskDialog): AskNav = copy(dialog = dialog)
+
+    fun dismissDialog(): AskNav = copy(dialog = null)
+
+    /**
+     * One step per Back (PATTERN §2.3): a confirm closes; a page returns to the chat; the chat closes the sheet. The
+     * chat and its draft are kept; nothing is applied or discarded; a working turn keeps running in its deadlines.
+     */
+    fun back(): AskNav = when {
+        dialog != null -> copy(dialog = null)
+        page != AskPage.Chat -> copy(page = AskPage.Chat)
+        else -> copy(open = false)
+    }
+
+    /** Swiping the sheet down or the close button: the sheet closes, and next time it opens on the chat. */
+    fun close(): AskNav = AskNav(open = false)
+}
