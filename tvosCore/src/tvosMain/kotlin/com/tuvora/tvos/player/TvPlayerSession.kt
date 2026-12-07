@@ -280,6 +280,10 @@ class TvPlayerSession(
     private val decodeHealth = com.nuvio.app.core.analytics.DecodeHealthReporter(platform = "tvos")
     /** The bounded retry of a live channel whose first open failed with a 5xx / unreachable (the phone's onOpenFailed). */
     private val openRetry = TvLiveOpenRetry()
+    // S7c / B298 (the phone's LiveTvScreen twin): an unreadable `.m3u8` is opened once at its `.ts` form on a fresh
+    // link before the open retry. Per session = per channel; the viewer's Retry starts it over.
+    private var formatStep: com.nuvio.app.features.player.LiveFormatStepPolicy.Step? = null
+    private var formatTried = emptySet<com.nuvio.app.features.player.LiveFormatStepPolicy.Step>()
     private var openRetryJob: kotlinx.coroutines.Job? = null
     /** Why the live stream last failed (reason code only, never the engine text); words the reconnect line. */
     private var lastReconnectReason = com.nuvio.app.core.analytics.LiveReconnectReason.STREAM_STOPPED
@@ -757,6 +761,8 @@ class TvPlayerSession(
             identityFallback?.reset()
             openRetry.reset()
             openRetryJob?.cancel()
+            formatStep = null
+            formatTried = emptySet()
             clearReconnectStatus()
             poll()
         } else {
@@ -1310,6 +1316,7 @@ class TvPlayerSession(
         // Before the lane switch: a provider's 5xx is not an engine problem, and another engine is one more request.
         if (isLive && !closed) {
             if (openRetryJob?.isActive == true) return true   // already scheduled; the same failure, polled again
+            if (tryFormatStep(error)) return true
             val retryIn = openRetry.next(playbackStarted, error)
             val reason = com.nuvio.app.core.analytics.LiveReconnectReasonPolicy.fromFailureText(error)
             if (retryIn != null) {
@@ -1458,17 +1465,44 @@ class TvPlayerSession(
         }
     }
 
+    /**
+     * S7c / B298: a first open that failed on the format (mpv "unrecognized file format") or with libmpv's bare
+     * "loading failed" tries the `.ts` form ONCE ([com.nuvio.app.features.player.LiveFormatStepPolicy]): a spent
+     * single-use link is re-minted first (never re-requested), a reusable one re-opened at its `.ts` address.
+     */
+    private fun tryFormatStep(error: String): Boolean {
+        if (playbackStarted || !liveChannel || launch.liveReplay != null) return false
+        if (spentLinkAfterOpen && liveReresolve == null) return false
+        val formatFailure = com.nuvio.app.features.livetv.LiveTvFailureReasonPolicy.classify(null, error) ==
+            com.nuvio.app.features.livetv.LiveTvFailureReasonPolicy.Reason.UNSUPPORTED
+        val step = com.nuvio.app.features.player.LiveFormatStepPolicy.next(
+            url = activeSourceUrl,
+            singleUse = singleUseLink,
+            formatFailure = formatFailure,
+            openFailedWithoutText = error.contains("loading failed", ignoreCase = true),
+            tried = formatTried,
+        ) ?: return false
+        formatTried = formatTried + step
+        formatStep = step
+        log.i { "live open failed on the format: trying ${step.name}" }
+        _state.value = _state.value.copy(isLoading = true)
+        retryLiveOpen()
+        return true
+    }
+
     /** Plays [fresh] on the current engine; any later engine open (a lane switch) uses it too. */
     private fun openFreshLiveLink(fresh: TvResolvedSource) {
         if (closed) return
-        activeSourceUrl = fresh.url
+        // S7c: while the format step applies, every fresh link (a re-mint included) opens at its `.ts` form.
+        val url = formatStep?.let { com.nuvio.app.features.player.LiveFormatStepPolicy.apply(it, fresh.url, singleUseLink) } ?: fresh.url
+        activeSourceUrl = url
         activeSourceHeaders = fresh.headers
         val b = bridge ?: return
         freshOpenedAtMs = clock.elapsedNow().inWholeMilliseconds
         val headers = TvPlaybackHeaders.sanitize(fresh.headers)
         applyLinkReconnectPolicy(b)
         b.loadFileWithAudio(
-            videoUrl = fresh.url,
+            videoUrl = url,
             audioUrl = null,
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = null,

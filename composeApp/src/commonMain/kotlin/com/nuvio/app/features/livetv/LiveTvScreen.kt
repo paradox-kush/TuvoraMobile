@@ -111,6 +111,7 @@ import com.nuvio.app.core.analytics.LivePlaybackFreezeReporter
 import com.nuvio.app.core.analytics.LivePlaybackReconnector
 import com.nuvio.app.core.analytics.LiveStallIndicator
 import androidx.compose.ui.unit.IntSize
+import com.nuvio.app.features.player.LiveFormatStepPolicy
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.HidePlayerSystemBars
 import com.nuvio.app.features.player.ManagePlayerPictureInPicture
@@ -281,6 +282,10 @@ fun LiveTvScreen(
     var retriedInsideConnectionWindow by remember { mutableStateOf(false) }
     // The automatic re-mint waiting out the window (cancelled by a zap, the viewer's Retry or a manual retune).
     var pendingRemint by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // S7c / B298: the channel's format step (LiveFormatStepPolicy) — an unreadable `.m3u8` is opened once at its `.ts`
+    // form on a fresh link before the reconnect ladder. Per channel: a zap starts it over (keyed remember).
+    var formatStep by remember(currentContentId) { mutableStateOf<LiveFormatStepPolicy.Step?>(null) }
+    var formatTried by remember(currentContentId) { mutableStateOf(emptySet<LiveFormatStepPolicy.Step>()) }
 
     // Live channels can wedge with no error at all, which no existing report path can see.
     // Survives channel switches (this composable stays alive), so the reporter is re-armed
@@ -626,7 +631,9 @@ fun LiveTvScreen(
             stalkerFallback.onOpened(resolved.profileFallback)
             // B275: the failure report names this source's Stalker identity / link / host categories (empty clears).
             com.nuvio.app.core.telemetry.api.PlaybackFailureContext.setLive(resolved.failureFacts)
-            source = resolved
+            source = formatStep?.let { step ->
+                resolved.copy(url = LiveFormatStepPolicy.apply(step, resolved.url, resolved.singleUseLink))
+            } ?: resolved
             sourceContentId = currentContentId
             connectionEndedAtMs = null
         }
@@ -736,7 +743,25 @@ fun LiveTvScreen(
             if (sourceOwnership.mayFire(ticket, currentContentId)) spacedAutomaticReMint(mint = reResolve)
         }
     }
+    // S7c / B298: a first open that failed on the format (or ended with no text) tries the `.ts` form once, on a
+    // FRESH link (an automatic re-mint: a spent single-use link is never re-requested). True when it took the step.
+    fun tryFormatStep(message: String?, openFailedWithoutText: Boolean): Boolean {
+        if (isCatchUp) return false
+        val formatFailure = message != null &&
+            LiveTvFailureReasonPolicy.classify(null, message) == LiveTvFailureReasonPolicy.Reason.UNSUPPORTED
+        val step = LiveFormatStepPolicy.next(
+            source?.url, source?.singleUseLink == true, formatFailure, openFailedWithoutText, formatTried,
+        ) ?: return false
+        formatTried = formatTried + step
+        formatStep = step
+        connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
+        spacedAutomaticReMint(mint = reResolve)
+        return true
+    }
     val onRetry: () -> Unit = {
+        // The viewer's Retry starts the channel over at the link as the provider gives it.
+        formatStep = null
+        formatTried = emptySet()
         // The viewer asked for it now: never delayed, but remembered for the reason line if it lands in the window.
         retriedInsideConnectionWindow = LiveRemintSpacingPolicy.userRetryInsideWindow(
             source?.singleUseLink == true, connectionEndedAtMs, TraktPlatformClock.nowEpochMs(),
@@ -1320,7 +1345,8 @@ fun LiveTvScreen(
                 StalkerOpenFailureGate.Step.Proceed -> {
                     // The open ended and no text named why (Android libmpv: END_FILE "loading failed", and no
                     // status line landed within the grace). Unknown is not final: the bounded reconnect first,
-                    // then the give-up error + Retry.
+                    // then the give-up error + Retry. An unreadable `.m3u8` first tries its `.ts` form once (S7c).
+                    if (tryFormatStep(null, openFailedWithoutText = true)) return@LaunchedEffect
                     freezeReconnector.onOpenFailed(null)?.let { delayMs ->
                         retryOpenAfter(delayMs)
                         return@LaunchedEffect
@@ -1705,6 +1731,8 @@ fun LiveTvScreen(
                                 switchStalkerProfile()
                                 return@PlayerSurfaceErrors
                             }
+                            // S7c / B298: an unreadable `.m3u8` tries its `.ts` form once before any reconnect.
+                            if (tryFormatStep(message, openFailedWithoutText = false)) return@PlayerSurfaceErrors
                             // A 5xx / unreachable open gets the bounded reconnect a mid-stream drop gets.
                             freezeReconnector.onOpenFailed(message)?.let { delayMs ->
                                 retryOpenAfter(delayMs)
