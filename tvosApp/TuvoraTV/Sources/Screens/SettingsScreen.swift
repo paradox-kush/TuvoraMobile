@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TuvoraCore
 
 /// NuvioTV's Settings, CLASSIC style (ui/screens/settings/SettingsScreen.kt + SettingsDesignSystem.kt):
@@ -166,16 +167,25 @@ struct SettingsScreen: View {
             .focusSection()
             .defaultFocus($railFocus, selected)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                detail
-                    .id(selected)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: dp(40))), removal: .opacity))
-                    .frame(maxWidth: dp(880), alignment: .topLeading)
-                    .padding(.vertical, dp(4))
-                    .padding(.horizontal, dp(6))
+            ScrollViewReader { scroll in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.detailTop)
+                        detail
+                            .id(selected)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: dp(40))), removal: .opacity))
+                            .frame(maxWidth: dp(880), alignment: .topLeading)
+                            .padding(.vertical, dp(4))
+                            .padding(.horizontal, dp(6))
+                    }
+                }
+                // Simulator smoke hook: `-smokeScrollBottom` opens the pane scrolled to its end.
+                .defaultScrollAnchor(AppArguments.list.contains("-smokeScrollBottom") ? .bottom : .top)
+                .accessibilityIdentifier("settings.detail")
+                // An Integrations page replaces the hub inside the same scroll view, which kept the hub's offset
+                // and cut the page title at the card's top edge: start each page at its top.
+                .onChange(of: integrationsNav.section) { _, _ in scroll.scrollTo(Self.detailTop, anchor: .top) }
             }
-            // Simulator smoke hook: `-smokeScrollBottom` opens the pane scrolled to its end.
-            .defaultScrollAnchor(AppArguments.list.contains("-smokeScrollBottom") ? .bottom : .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .focusSection()
             // Menu in the detail goes back to its rail item (the detail's parent), as NuvioTV's Back.
@@ -205,6 +215,8 @@ struct SettingsScreen: View {
             }
         }
     }
+
+    private static let detailTop = "settings.detail.top"
 
     private func select(_ category: Category) {
         guard selected != category else { return }
@@ -957,6 +969,7 @@ private struct AddonsSettingsDetail: View {
 /// Not ported: Content & Categories and the catch-up / guide-offset pickers.
 struct IptvSettingsDetail: View {
     @ObservedObject var model: SettingsModel
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @EnvironmentObject private var dialogs: SettingsDialogs
     @Environment(\.nuvio) private var colors
     @State private var regionSummary = "—"
@@ -970,10 +983,12 @@ struct IptvSettingsDetail: View {
         VStack(alignment: .leading, spacing: dp(12)) {
             SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: PlaylistCopy.settingsSubtitle)
             SettingsGroupCard {
-                SettingsActionRow(title: PlaylistCopy.addRowTitle, subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
+                SettingsActionRow(title: PlaylistCopy.addRowTitle, subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add",
+                                  initialFocus: focusFirst) {
                     TvPlaylists.shared.clearError()
                     dialogs.push(.playlistForm(PlaylistFormModel(editing: nil)))
                 }
+                .accessibilityIdentifier("iptv.addPlaylist")
                 // Pair from a phone: typing on a TV remote is painful, so a QR + code lets the viewer enter
                 // the playlist on their phone (NuvioTV P5).
                 SettingsActionRow(title: "Add from phone", subtitle: "Scan a QR on your phone and enter a playlist — no typing on the TV",
@@ -1258,6 +1273,12 @@ private struct PlaylistFormDialog: View {
     /// The backup row (or "Add backup server") that opened the row editor: focus goes back to it when the
     /// editor closes, instead of to the top of this long form.
     @FocusState private var backupFocus: BackupFocus?
+    /// The focused text field (a PlaylistFormField raw value), so Next can move to the following one.
+    @FocusState private var fieldFocus: String?
+    /// The field the keyboard's Next moved on to. tvOS carries the open keyboard to it, but when the keyboard
+    /// closes the focus engine returns to the field that first opened it; this puts focus where typing ended.
+    @State private var keyboardMovedTo: String?
+    @State private var editingSession = 0
     @State private var returnFocus: BackupFocus?
     @State private var depth = 0
 
@@ -1283,7 +1304,7 @@ private struct PlaylistFormDialog: View {
                 if TvBackupServers.shared.supports(sourceType: form.sourceType) { backupServers }
 
                 label("EPG URL (optional)")
-                SettingsTextField(label: "EPG URL", hint: "http://host:port/xmltv.php?username=…&password=…", text: $form.epgUrl)
+                field(.epgUrl, label: "EPG URL", hint: "http://host:port/xmltv.php?username=…&password=…", text: $form.epgUrl)
 
                 label("Auto-Refresh")
                 SettingsActionRow(title: "Auto-Refresh", value: TvPlaylistFormPolicy.shared.autoRefreshLabel(hours: form.autoRefreshHours)) {
@@ -1309,6 +1330,8 @@ private struct PlaylistFormDialog: View {
             }
         }
         .defaultFocus($sourceFocus, form.sourceType)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in editingSession += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in keyboardMayHaveClosed() }
         .onAppear {
             depth = dialogs.stack.count
             let type = form.sourceType; DispatchQueue.main.async { sourceFocus = type }
@@ -1367,15 +1390,15 @@ private struct PlaylistFormDialog: View {
     private var sourceFields: some View {
         switch form.sourceType {
         case "m3u_url":
-            SettingsTextField(label: "M3U URL", hint: "(http://host/get.php?…&type=m3u_plus  or  …/playlist.m3u)", text: $form.m3uUrl, onSubmit: submit)
-            SettingsTextField(label: "User-Agent (optional)", text: $form.userAgent, onSubmit: submit)
-            SettingsTextField(label: "Name (optional)", text: $form.name, onSubmit: submit)
+            field(.m3uUrl, label: "M3U URL", hint: "(http://host/get.php?…&type=m3u_plus  or  …/playlist.m3u)", text: $form.m3uUrl)
+            field(.userAgent, label: "User-Agent (optional)", text: $form.userAgent)
+            field(.name, label: "Name (optional)", text: $form.name)
             SettingsHelperText(text: "Paste the playlist URL. The whole list is downloaded and indexed once so it browses fast; large lists take a moment after saving.")
         case "m3u_file":
             SettingsHelperText(text: "No file picker on this device — add the file by URL or from your phone (it syncs).")
         case "stalker":
-            SettingsTextField(label: "Portal URL", hint: "(http://host:port)", text: $form.portalUrl, onSubmit: submit)
-            SettingsTextField(label: "MAC Address", hint: "(00:1A:79:xx:xx:xx)", text: $form.macAddress, onSubmit: submit)
+            field(.portalUrl, label: "Portal URL", hint: "(http://host:port)", text: $form.portalUrl)
+            field(.macAddress, label: "MAC Address", hint: "(00:1A:79:xx:xx:xx)", text: $form.macAddress)
             SettingsActionRow(title: "Randomize MAC", subtitle: "Generate a virtual STB MAC (Infomir range)") {
                 form.macAddress = TvPlaylistFormPolicy.shared.randomStbMac()
             }
@@ -1385,9 +1408,9 @@ private struct PlaylistFormDialog: View {
             }
             .accessibilityIdentifier("stalker.advanced")
             if form.showIdentityOptions {
-                SettingsTextField(label: "Username (optional)", text: $form.stalkerUsername, onSubmit: submit)
-                SettingsTextField(label: "Password (optional)", text: $form.stalkerPassword, secure: true, onSubmit: submit)
-                SettingsTextField(label: "Serial Number (optional)", text: $form.serialNumber, onSubmit: submit)
+                field(.stalkerUsername, label: "Username (optional)", text: $form.stalkerUsername)
+                field(.stalkerPassword, label: "Password (optional)", text: $form.stalkerPassword, secure: true)
+                field(.serialNumber, label: "Serial Number (optional)", text: $form.serialNumber)
                 // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
                 SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
                 HStack(spacing: dp(8)) {
@@ -1400,12 +1423,12 @@ private struct PlaylistFormDialog: View {
                 .focusSection()
                 SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
                 if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
-                    SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
-                    SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
+                    field(.deviceId, label: "Device ID (optional)", text: $form.deviceId)
+                    field(.deviceId2, label: "Device ID 2 (optional)", text: $form.deviceId2)
                 }
-                SettingsTextField(label: "Signature (optional)", text: $form.signature, onSubmit: submit)
-                SettingsTextField(label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel, onSubmit: submit)
-                SettingsTextField(label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion, onSubmit: submit)
+                field(.signature, label: "Signature (optional)", text: $form.signature)
+                field(.stbModel, label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel)
+                field(.hwVersion, label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion)
                 // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
                 // choice above now says what happens to the ids, so the old name would contradict it.
                 SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
@@ -1420,19 +1443,55 @@ private struct PlaylistFormDialog: View {
             .focusSection()
             .padding(.top, dp(4))
             if form.pasteLink {
-                SettingsTextField(label: "Playlist URL", hint: "http://host:port/get.php?username=…&password=…", text: $form.playlistUrl, onSubmit: submit)
+                field(.playlistUrl, label: "Playlist URL", hint: "http://host:port/get.php?username=…&password=…", text: $form.playlistUrl)
             } else {
-                SettingsTextField(label: "Server URL", hint: "(portal, e.g. http://host:port)", text: $form.server, onSubmit: submit)
-                SettingsTextField(label: "Username", text: $form.username, onSubmit: submit)
-                SettingsTextField(label: "Password", text: $form.password, secure: true, onSubmit: submit)
-                SettingsTextField(label: "Name (optional)", text: $form.name, onSubmit: submit)
-                SettingsTextField(label: "User-Agent (optional)", text: $form.userAgent, onSubmit: submit)
+                field(.server, label: "Server URL", hint: "(portal, e.g. http://host:port)", text: $form.server)
+                field(.username, label: "Username", text: $form.username)
+                field(.password, label: "Password", text: $form.password, secure: true)
+                field(.name, label: "Name (optional)", text: $form.name)
+                field(.userAgent, label: "User-Agent (optional)", text: $form.userAgent)
             }
         }
     }
 
     private func label(_ text: String) -> some View {
         Text(ui: text).font(NuvioType.labelLarge).foregroundStyle(colors.textPrimary)
+    }
+
+    /// The text fields this source shows, in order (what Next walks through).
+    private var fieldOrder: [PlaylistFormField] {
+        PlaylistFormFieldOrder.fields(sourceType: form.sourceType, pasteLink: form.pasteLink,
+                                      identityOpen: form.showIdentityOptions,
+                                      showsDeviceIdFields: TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode))
+    }
+
+    /// One of the form's text fields: the keyboard's Next moves to the following field, and only the last
+    /// one submits (the Add Playlist button always does).
+    private func field(_ key: PlaylistFormField, label: String, hint: String = "", text: Binding<String>, secure: Bool = false) -> some View {
+        let next = PlaylistFormFieldOrder.afterReturn(on: key, in: fieldOrder)
+        return SettingsTextField(label: label, hint: hint, text: text, secure: secure,
+                                 onSubmit: { onReturn(next) }, id: key.accessibilityId,
+                                 formFocus: $fieldFocus, focusKey: key.rawValue,
+                                 submitLabel: next == .submit ? .done : .next)
+    }
+
+    private func onReturn(_ action: PlaylistFormFieldOrder.ReturnAction) {
+        switch action {
+        case .submit: submit()
+        case .focus(let next):
+            keyboardMovedTo = next.rawValue
+            fieldFocus = next.rawValue
+        }
+    }
+
+    /// The keyboard closed (no field began editing right after): land focus on the last field it moved to.
+    private func keyboardMayHaveClosed() {
+        let session = editingSession
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard session == editingSession, let target = keyboardMovedTo else { return }
+            keyboardMovedTo = nil
+            fieldFocus = target
+        }
     }
 
     private func submit() {
