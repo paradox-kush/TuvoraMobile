@@ -2829,7 +2829,7 @@
     <string name="compose_livetv_error_reason_connections">Your provider allows fewer connections than you are using. Close another device and retry.</string>
     <string name="compose_livetv_error_reason_provider_down">The provider's server had a problem. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_link">The provider did not give a stream link for this channel.</string>
-    <string name="compose_livetv_error_reason_network">Couldn't reach the provider. Check your connection.</string>
+    <string name="compose_livetv_error_reason_network">Can’t reach this playlist’s server. Check your connection, then retry.</string>
     <string name="compose_livetv_error_reason_unsupported">This device can't read this stream.</string>
     <string name="compose_livetv_error_reason_not_started">The stream did not start, even after a few tries. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_provider_no_data">The provider's server sent no video. Try again later, or check with your provider.</string>
@@ -2953,6 +2953,8 @@
     <string name="provider_source_resolve_failed">Could not open this source. Try again or choose another source.</string>
     <string name="provider_source_session_limit">Your provider says too many screens are in use</string>
     <string name="provider_source_nothing_to_play">The portal has nothing to play for this title</string>
+    <string name="provider_source_unreachable">Can’t reach this playlist’s server. Check your connection, then retry.</string>
+    <string name="streams_empty_playlist_item_failed">Couldn’t get this from your playlist. Check your connection, then retry.</string>
     <string name="provider_source_access_denied">The portal refused this title for your account</string>
     <!-- Recordings (wave 3) -->
     <string name="recordings_title">Recordings</string>

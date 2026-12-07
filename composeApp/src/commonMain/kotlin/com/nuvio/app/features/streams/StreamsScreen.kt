@@ -1253,7 +1253,8 @@ private fun EmptyStateBlock(
             }
             StreamsEmptyCopy.ProviderSourceUnavailable -> {
                 title = stringResource(Res.string.playback_unavailable)
-                message = stringResource(Res.string.provider_source_resolve_failed)
+                // UX189: a playlist item with no other source to choose; the list offers Retry.
+                message = stringResource(Res.string.streams_empty_playlist_item_failed)
             }
             StreamsEmptyCopy.NoStreamsFromAddons -> {
                 title = stringResource(Res.string.compose_player_no_streams_found)
