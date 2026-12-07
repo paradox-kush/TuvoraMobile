@@ -253,9 +253,7 @@ object AuthRepository {
                 put("terms_version", TUVORA_TERMS_VERSION)
             }
         }
-        // Clear any lingering anonymous id so the sessionStatus collector honors the real session.
-        AuthStorage.clearAnonymousUserId()
-        Unit
+        adoptSignedInAccount()
     }.onFailure { e ->
         log.e(e) { "Email sign-up failed" }
         _error.value = e.safeAuthErrorDescription()
@@ -268,8 +266,7 @@ object AuthRepository {
             this.email = email
             this.password = password
         }
-        // Clear any lingering anonymous id so the sessionStatus collector honors the real session.
-        AuthStorage.clearAnonymousUserId()
+        adoptSignedInAccount()
     }.onFailure { e ->
         log.e(e) { "Email sign-in failed" }
         _error.value = e.safeAuthErrorDescription()
@@ -320,6 +317,23 @@ object AuthRepository {
             }.getOrDefault("Sign out failed")
             Result.failure(failure)
         }
+    }
+
+    /**
+     * An explicit account sign-in (email, or the QR/device link) just landed: it replaces a local
+     * "continue without account" identity. Clearing that marker is not enough on its own, because the
+     * sessionStatus collector already skipped the Authenticated it saw while the marker was set, and
+     * a StateFlow does not re-emit the same session. So the account is published here.
+     */
+    internal suspend fun adoptSignedInAccount() {
+        adoptAccountSession(
+            clearAnonymousId = AuthStorage::clearAnonymousUserId,
+            signedInUser = {
+                SupabaseProvider.client.auth.currentUserOrNull()?.let { SignedInAccount(it.id, it.email) }
+            },
+            validate = ::validateRemoteSession,
+            publish = ::publishAuthState,
+        )
     }
 
     suspend fun signOutIfSessionInvalid(error: Throwable, source: String): Boolean {
@@ -626,4 +640,23 @@ object AuthRepository {
                 ?.description
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
+}
+
+internal data class SignedInAccount(val userId: String, val email: String?)
+
+/**
+ * Makes a just-signed-in account the app's auth state, over any local anonymous identity. Pure
+ * orchestration over its ports so it is tested without Supabase (DeviceLinkSignInAdoptionTest).
+ * No session (an email sign-up awaiting confirmation) only drops the local identity, as before.
+ */
+internal suspend fun adoptAccountSession(
+    clearAnonymousId: () -> Unit,
+    signedInUser: () -> SignedInAccount?,
+    validate: suspend (String) -> Boolean,
+    publish: (AuthState) -> Unit,
+) {
+    clearAnonymousId()
+    val account = signedInUser()?.takeIf { it.userId.isNotBlank() } ?: return
+    if (!validate(account.userId)) return
+    publish(AuthState.Authenticated(userId = account.userId, email = account.email, isAnonymous = false))
 }
