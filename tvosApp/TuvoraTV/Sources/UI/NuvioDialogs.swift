@@ -26,13 +26,22 @@ struct NuvioDialog<Content: View>: View {
             }
             .frame(height: min(contentHeight, max(dp(80), UIScreen.main.bounds.height - dp(subtitle == nil ? 160 : 220))))
             .scrollBounceBehavior(.basedOnSize)
+            // Unclipped so a focused field's lift and shadow aren't cut at the sides, but clipped top and
+            // bottom: scrolled fields drew over the title and subtitle, and past the dialog (filming pass 2026-12-07).
             .scrollClipDisabled()
+            .clipShape(VerticalOnlyClip(sideOverflow: dp(48)))
         }
         .padding(dp(24))
         .frame(width: width)
         .background(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).fill(colors.backgroundElevated))
         .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
     }
+}
+
+/// A clip that cuts the top and bottom edges only; [sideOverflow] points spill past each side.
+struct VerticalOnlyClip: Shape {
+    var sideOverflow: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -sideOverflow, dy: 0)) }
 }
 
 /// SettingsActionRow (SettingsDesignSystem.kt:780-910, CLASSIC): pill on Background, min height 62,
@@ -50,6 +59,8 @@ struct SettingsActionRow: View {
     var enabled = true
     /** NuvioTV `valueColor` (TextSecondary by default; tracking status uses its own). */
     var valueColor: Color? = nil
+    /// Take focus when the row appears (the first row of a page the remote just opened).
+    var initialFocus = false
     let action: () -> Void
     @Environment(\.nuvio) private var colors
     @FocusState private var focused: Bool
@@ -83,6 +94,7 @@ struct SettingsActionRow: View {
         .focused($focused)
         .reportsFocus(focused)
         .remembersFocus(title, focused: $focused)
+        .onAppear { if initialFocus { DispatchQueue.main.async { focused = true } } }
     }
 }
 
