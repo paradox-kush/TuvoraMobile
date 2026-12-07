@@ -205,7 +205,11 @@ object DeviceLinkAuthRepository {
             // Account > Sign in, DR-44; the phone's Settings sign-in). That marker makes AuthRepository
             // ignore every Supabase session, so the import alone never reached the app: the screen sat
             // on "Finishing sign in…" and the next launch was still local. Adopt the account explicitly.
-            AuthRepository.adoptSignedInAccount()
+            // An imported session that cannot be adopted (no user, or rejected on validation) must end
+            // as a failure: the screen only leaves on an account, so returning quietly would hang it.
+            if (!AuthRepository.adoptSignedInAccount()) {
+                throw DeviceLinkAuthException(DeviceLinkAuthFailure.Complete)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

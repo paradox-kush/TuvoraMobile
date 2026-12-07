@@ -36,12 +36,14 @@ class DeviceLinkSignInCompletionTest {
         var anonymousId: String? = "local-anon"
         val published = mutableListOf<AuthState>()
 
-        adoptAccountSession(
+        val adopted = adoptAccountSession(
             clearAnonymousId = { anonymousId = null },
             signedInUser = { SignedInAccount(userId = "user-1", email = "a@example.com") },
             validate = { true },
             publish = { published += it },
         )
+
+        assertTrue(adopted, "an adopted account is reported, so the device link can finish")
 
         assertNull(anonymousId, "the local identity must not outlive an account sign-in")
         assertEquals(
@@ -55,13 +57,14 @@ class DeviceLinkSignInCompletionTest {
         var anonymousId: String? = "local-anon"
         val published = mutableListOf<AuthState>()
 
-        adoptAccountSession(
+        val adopted = adoptAccountSession(
             clearAnonymousId = { anonymousId = null },
             signedInUser = { null },
             validate = { true },
             publish = { published += it },
         )
 
+        assertFalse(adopted, "no session is not an adopted account: the device link must fail, not wait")
         assertNull(anonymousId)
         assertTrue(published.isEmpty())
     }
@@ -70,13 +73,14 @@ class DeviceLinkSignInCompletionTest {
     fun `a session the server rejects is not published`() = runTest {
         val published = mutableListOf<AuthState>()
 
-        adoptAccountSession(
+        val adopted = adoptAccountSession(
             clearAnonymousId = {},
             signedInUser = { SignedInAccount(userId = "user-1", email = null) },
             validate = { false },
             publish = { published += it },
         )
 
+        assertFalse(adopted, "a rejected session is reported as not adopted")
         assertTrue(published.isEmpty())
     }
 

@@ -254,6 +254,7 @@ object AuthRepository {
             }
         }
         adoptSignedInAccount()
+        Unit
     }.onFailure { e ->
         log.e(e) { "Email sign-up failed" }
         _error.value = e.safeAuthErrorDescription()
@@ -267,6 +268,7 @@ object AuthRepository {
             this.password = password
         }
         adoptSignedInAccount()
+        Unit
     }.onFailure { e ->
         log.e(e) { "Email sign-in failed" }
         _error.value = e.safeAuthErrorDescription()
@@ -325,7 +327,8 @@ object AuthRepository {
      * sessionStatus collector already skipped the Authenticated it saw while the marker was set, and
      * a StateFlow does not re-emit the same session. So the account is published here.
      */
-    internal suspend fun adoptSignedInAccount() {
+    /** True when the account became the app's auth state; false when there was no usable session to adopt. */
+    internal suspend fun adoptSignedInAccount(): Boolean =
         adoptAccountSession(
             clearAnonymousId = AuthStorage::clearAnonymousUserId,
             signedInUser = {
@@ -334,7 +337,6 @@ object AuthRepository {
             validate = ::validateRemoteSession,
             publish = ::publishAuthState,
         )
-    }
 
     suspend fun signOutIfSessionInvalid(error: Throwable, source: String): Boolean {
         if (!couldBeInvalidSessionError(error.restStatusCode(), error.authErrorText())) return false
@@ -648,15 +650,18 @@ internal data class SignedInAccount(val userId: String, val email: String?)
  * Makes a just-signed-in account the app's auth state, over any local anonymous identity. Pure
  * orchestration over its ports so it is tested without Supabase (DeviceLinkSignInAdoptionTest).
  * No session (an email sign-up awaiting confirmation) only drops the local identity, as before.
+ * Returns true only when an account was published, so a caller that needs one (the device link) can
+ * fail visibly instead of waiting for a state change that will never come.
  */
 internal suspend fun adoptAccountSession(
     clearAnonymousId: () -> Unit,
     signedInUser: () -> SignedInAccount?,
     validate: suspend (String) -> Boolean,
     publish: (AuthState) -> Unit,
-) {
+): Boolean {
     clearAnonymousId()
-    val account = signedInUser()?.takeIf { it.userId.isNotBlank() } ?: return
-    if (!validate(account.userId)) return
+    val account = signedInUser()?.takeIf { it.userId.isNotBlank() } ?: return false
+    if (!validate(account.userId)) return false
     publish(AuthState.Authenticated(userId = account.userId, email = account.email, isAnonymous = false))
+    return true
 }
