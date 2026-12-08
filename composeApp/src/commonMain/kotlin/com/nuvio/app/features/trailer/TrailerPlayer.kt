@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.trailer_stalled
@@ -63,6 +65,9 @@ internal fun TrailerPlayer(
         }
     }
     val retry = onRetry?.let { retryLoad -> { state.error = null; retryLoad() } }
+    val canControlPlayback = source != null && !isLoading && error == null
+    val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
+    val sideGestureFeedback = remember { TrailerSideGestureFeedback() }
     EnterImmersivePlayerMode(
         keepScreenAwake = PlaybackKeepAwakePolicy.shouldHold(
             playIntent = true,
@@ -72,7 +77,19 @@ internal fun TrailerPlayer(
             inBackground = false,
         ),
     )
-    Box(modifier = modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .trailerSideGestures(
+                enabled = TrailerGesturePolicy.sideGesturesEnabled(
+                    fullscreen = onExitFullscreen != null,
+                    touchGesturesSetting = playerSettings.touchGesturesEnabled,
+                    canControlPlayback = canControlPlayback,
+                ),
+                feedback = sideGestureFeedback,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         if (source != null && !isLoading && error == null) {
             TrailerPlaybackSurface(
                 source = source,
@@ -108,10 +125,11 @@ internal fun TrailerPlayer(
         }
         TrailerPlayerControls(
             state = state,
-            canControlPlayback = source != null && !isLoading && error == null,
+            canControlPlayback = canControlPlayback,
             title = title,
             onExitFullscreen = onExitFullscreen,
         )
+        TrailerSideGestureLevel(sideGestureFeedback, useLegacyLayout = playerSettings.useLegacyPlayerLayout)
     }
 }
 
