@@ -1,5 +1,6 @@
 package com.nuvio.app.features.assistant.internal.phone
 
+import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
 import com.nuvio.app.features.assistant.internal.ui.ThreadScrollPolicy
 
 /**
@@ -30,6 +31,30 @@ internal object AskVisibilityPolicy {
      * switch is deliberately not an input: hiding Ask must never hide the place that brings it back.
      */
     fun settingsReachable(available: Boolean): Boolean = available
+}
+
+/** What the chat page of the Ask sheet shows (DR-56 F17). */
+internal enum class AskChatPage {
+    /** "Ask needs a Tuvora account": no composer, no connect page, nothing sent anywhere. */
+    Gate,
+    /** The ChatGPT connect page (first run, connecting, failed, expired). */
+    Connect,
+    /** The chat. */
+    Chat,
+}
+
+/**
+ * Owner decision A (ASK_SHEET_POLISH_DESIGN.md §4.4): a profile with no Tuvora account is still offered Ask, and the
+ * sheet says so at the door, before the ChatGPT connect page and before any request. Without a Tuvora session the
+ * tools cannot be reached, so a request would spend the viewer's ChatGPT plan on a question that cannot be answered.
+ * Pure.
+ */
+internal object AskAccountGatePolicy {
+    fun page(signedInToTuvora: Boolean, connection: ConnectionUi): AskChatPage = when {
+        !signedInToTuvora -> AskChatPage.Gate
+        connection is ConnectionUi.SignedIn -> AskChatPage.Chat
+        else -> AskChatPage.Connect
+    }
 }
 
 /**

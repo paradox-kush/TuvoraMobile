@@ -13,6 +13,12 @@ interface AskEntryPort {
 
     /** The app talks to Tuvora's own backend (not a self-hosted one): the tools and the pairing relay exist only there. */
     val onTuvoraBackend: StateFlow<Boolean>
+
+    /**
+     * This device holds a real (non-anonymous) Tuvora session. False means no account on this profile (local-only):
+     * Ask is still offered, and the sheet shows the sign-in gate (DR-56 F17, owner decision A).
+     */
+    val signedInToTuvora: StateFlow<Boolean>
 }
 
 /**

@@ -35,6 +35,13 @@ enum class FailureCopy {
     T7_NOT_IN_REGION,
     T8_TITLE_DATABASE,
     G1_SCRAMBLED,
+    /**
+     * The Tuvora session is gone (no account on this profile, or it ended mid-chat): the tools cannot be reached, and
+     * nothing ChatGPT does can fix that. It is NOT [T2_TUVORA_DOWN] ("That's on us"): nothing is wrong on our side
+     * (DR-56 F17). One action, [FailureAction.SIGN_IN_TO_TUVORA]; never Retry.
+     */
+    T9_NEEDS_TUVORA_ACCOUNT,
+
     /** Undo found the thing changed since the apply (or already gone): putting it back would undo more than this. */
     U1_UNDO_CHANGED,
 
@@ -56,6 +63,8 @@ enum class FailureAction {
     CONTINUE_WITH_CHATGPT,
     OPEN_PLAYLIST_SETTINGS,
     PICK_ANOTHER_COUNTRY,
+    /** F17: opens Settings › Account (the surface hosting it decides how; a TV shows its own sign-in). */
+    SIGN_IN_TO_TUVORA,
     OK,
 }
 

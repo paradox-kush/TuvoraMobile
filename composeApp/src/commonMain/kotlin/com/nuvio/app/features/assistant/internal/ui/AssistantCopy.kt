@@ -151,6 +151,15 @@ internal object AssistantCopy {
     const val STALE_BODY = "This was edited after the first preview was made — maybe on another device. Here's the fresh version. Nothing has been saved yet."
     const val COVERS_ON_APPLY = "Cover appears once saved"
 
+    // F17 (ASK_SHEET_POLISH_DESIGN.md §4.4, owner decision A): Ask is offered without a Tuvora account and says so at the door.
+    const val NEEDS_ACCOUNT_TITLE = "Ask needs a Tuvora account"
+    const val NEEDS_ACCOUNT_BODY =
+        "Ask works on what's saved to your Tuvora account: your collections, Home rows and playlists. This device isn't signed in to one."
+    const val NEEDS_ACCOUNT_MIDCHAT_BODY =
+        "You're signed out of Tuvora on this device, so Ask can't reach your collections, Home rows or playlists. " +
+            "Nothing was changed; your request is still here."
+    const val SIGN_IN_TO_TUVORA = "Sign in to Tuvora"
+
     // Connect a TV (PAIRING_CONTRACT §1, §4, §5; wording as the contract gives it)
     const val CONNECT_A_TV = "Connect a TV"
     const val PAIRING_CHECK_CODE = "Check it matches your TV"
@@ -170,6 +179,7 @@ internal object AssistantCopy {
         FailureCopy.E7_TOO_BIG -> "That request was too big"
         FailureCopy.T1_RATE_LIMITED -> "Too many requests"
         FailureCopy.T2_TUVORA_DOWN -> "Tuvora's server didn't answer"
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_TITLE
         FailureCopy.T3_PROVIDER_UNREACHABLE -> "Couldn't reach your playlist or add-on"
         FailureCopy.T4_PROVIDER_REFUSED -> "Your playlist refused the sign-in"
         FailureCopy.T5_NOT_EDITABLE -> "These collections can't be edited here"
@@ -190,6 +200,7 @@ internal object AssistantCopy {
         FailureCopy.E7_TOO_BIG -> "It took more steps than one request is allowed. Nothing was changed. Try asking for a smaller piece."
         FailureCopy.T1_RATE_LIMITED -> "Tuvora got a lot of requests in a short time. Nothing was changed. Retry works again in ${failure?.retryAfterSeconds ?: 30} seconds."
         FailureCopy.T2_TUVORA_DOWN -> "ChatGPT is fine; the problem is on our side. Nothing was changed."
+        FailureCopy.T9_NEEDS_TUVORA_ACCOUNT -> NEEDS_ACCOUNT_MIDCHAT_BODY
         FailureCopy.T3_PROVIDER_UNREACHABLE -> "It didn't answer when we asked for its list, so there was nothing to work from. Nothing was changed."
         FailureCopy.T4_PROVIDER_REFUSED -> "It refused the sign-in details saved for it. Nothing was changed. Check the playlist in IPTV settings."
         FailureCopy.T5_NOT_EDITABLE -> "They're managed somewhere else, so nothing here can change them."
@@ -209,6 +220,7 @@ internal object AssistantCopy {
         FailureAction.CONTINUE_WITH_CHATGPT -> CONTINUE_WITH_CHATGPT
         FailureAction.OPEN_PLAYLIST_SETTINGS -> "Edit request"
         FailureAction.PICK_ANOTHER_COUNTRY -> "Pick another country"
+        FailureAction.SIGN_IN_TO_TUVORA -> SIGN_IN_TO_TUVORA
         FailureAction.OK -> "OK"
     }
 }

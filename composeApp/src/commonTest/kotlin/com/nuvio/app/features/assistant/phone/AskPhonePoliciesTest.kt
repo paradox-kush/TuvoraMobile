@@ -11,7 +11,12 @@ import com.nuvio.app.features.assistant.api.PreviewStatus
 import com.nuvio.app.features.assistant.api.Reply
 import com.nuvio.app.features.assistant.api.RetryRule
 import com.nuvio.app.features.assistant.internal.PreviewCardPolicy
+import com.nuvio.app.features.assistant.api.ToolsError
+import com.nuvio.app.features.assistant.internal.ConnectionFailurePolicy
 import com.nuvio.app.features.assistant.internal.chat.ConnectFailure
+import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
+import com.nuvio.app.features.assistant.internal.phone.AskAccountGatePolicy
+import com.nuvio.app.features.assistant.internal.phone.AskChatPage
 import com.nuvio.app.features.assistant.internal.phone.AskCardPolicy
 import com.nuvio.app.features.assistant.internal.phone.AskDialog
 import com.nuvio.app.features.assistant.internal.phone.AskEntryPolicy
@@ -254,5 +259,27 @@ class AskPhonePoliciesTest {
     fun `the code path claims only what it can prove - PAIRING_CONTRACT 4`() {
         val lower = PhoneAskCopy.PAIRING_PRIVACY.lowercase()
         assertFalse("can't read" in lower || "cannot read" in lower, "the code path trusts our server")
+    }
+
+    // ---- DR-56 F17: Ask is offered without a Tuvora account, and says what is needed before it spends a request
+
+    @Test
+    fun `no Tuvora session shows the gate whatever the ChatGPT connection is`() {
+        assertEquals(AskChatPage.Gate, AskAccountGatePolicy.page(false, ConnectionUi.SignedOut))
+        assertEquals(AskChatPage.Gate, AskAccountGatePolicy.page(false, ConnectionUi.SignedIn("me@example.com")))
+    }
+
+    @Test
+    fun `a Tuvora session goes on to connect or chat as before`() {
+        assertEquals(AskChatPage.Connect, AskAccountGatePolicy.page(true, ConnectionUi.SignedOut))
+        assertEquals(AskChatPage.Chat, AskAccountGatePolicy.page(true, ConnectionUi.SignedIn("me@example.com")))
+    }
+
+    @Test
+    fun `a missing Tuvora session is its own failure - not Tuvora being down and never Retry`() {
+        val failure = ConnectionFailurePolicy.tools(ToolsError.NotSignedInToTuvora)
+        assertEquals(FailureCopy.T9_NEEDS_TUVORA_ACCOUNT, failure.copy, "the old mapping said T2 Tuvora is down")
+        assertEquals(listOf(FailureAction.SIGN_IN_TO_TUVORA), failure.actions)
+        assertEquals(RetryRule.Never, failure.retry)
     }
 }

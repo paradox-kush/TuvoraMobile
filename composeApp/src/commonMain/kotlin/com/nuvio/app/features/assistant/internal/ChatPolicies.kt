@@ -143,10 +143,9 @@ object ConnectionFailurePolicy {
     fun tools(error: ToolsError): AssistantFailure = when (error) {
         is ToolsError.RateLimited -> AssistantErrorPolicy.onToolError("rate_limited", error.retryAfterSeconds)
         ToolsError.Network -> AssistantErrorPolicy.offline()
-        // Signed out of Tuvora is not something ChatGPT can fix; T2's words ("That's on us") are the honest ones
-        // until the owner gives this its own copy (reported).
+        // DR-56 F17: no Tuvora session is not Tuvora being down. It has its own words and one action; Retry cannot help.
         ToolsError.NotSignedInToTuvora -> AssistantFailure(
-            FailureCopy.T2_TUVORA_DOWN, listOf(FailureAction.RETRY), RetryRule.Manual, reason = "tuvora_signed_out",
+            FailureCopy.T9_NEEDS_TUVORA_ACCOUNT, listOf(FailureAction.SIGN_IN_TO_TUVORA), RetryRule.Never, reason = "tuvora_signed_out",
         )
         is ToolsError.Unavailable, is ToolsError.BadRequest, is ToolsError.ConfirmRefused ->
             AssistantErrorPolicy.onToolError("backend_unavailable")

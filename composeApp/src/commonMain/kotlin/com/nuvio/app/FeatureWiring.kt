@@ -3,6 +3,7 @@ package com.nuvio.app
 import kotlinx.coroutines.flow.map
 import com.nuvio.app.core.network.hasSameConnectionIdentity
 import kotlinx.coroutines.flow.stateIn
+import com.nuvio.app.core.auth.isLocalOnly
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import androidx.compose.runtime.Composable
@@ -206,6 +207,13 @@ private object AssistantWiring {
         override val onTuvoraBackend: kotlinx.coroutines.flow.StateFlow<Boolean> =
             com.nuvio.app.core.network.SyncBackendRepository.state.map { hosted() }
                 .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, hosted())
+        // DR-56 F17: no Tuvora account on this profile still offers Ask; the sheet shows the sign-in gate. While the
+        // session is still being read (Loading) it counts as signed in, so the gate never flashes at launch.
+        private fun signedIn(state: com.nuvio.app.core.auth.AuthState): Boolean =
+            state is com.nuvio.app.core.auth.AuthState.Loading || !state.isLocalOnly
+        override val signedInToTuvora: kotlinx.coroutines.flow.StateFlow<Boolean> =
+            com.nuvio.app.core.auth.AuthRepository.state.map { signedIn(it) }
+                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, signedIn(com.nuvio.app.core.auth.AuthRepository.state.value))
     }
 
     fun phoneSurface(platform: com.nuvio.app.features.assistant.api.PhoneAskPlatform): com.nuvio.app.core.contracts.AskSurfaceHost {

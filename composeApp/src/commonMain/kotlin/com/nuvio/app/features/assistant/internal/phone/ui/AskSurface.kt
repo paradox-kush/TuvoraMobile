@@ -47,6 +47,8 @@ import com.nuvio.app.features.assistant.api.StoredChat
 import com.nuvio.app.features.assistant.internal.chat.AssistantPanelState
 import com.nuvio.app.features.assistant.internal.chat.ConnectionUi
 import com.nuvio.app.features.assistant.internal.chat.RecentChatsUi
+import com.nuvio.app.features.assistant.internal.phone.AskAccountGatePolicy
+import com.nuvio.app.features.assistant.internal.phone.AskChatPage
 import com.nuvio.app.features.assistant.internal.phone.AskDialog
 import com.nuvio.app.features.assistant.internal.phone.AskNav
 import com.nuvio.app.features.assistant.internal.phone.AskPage
@@ -83,7 +85,7 @@ internal fun AskSurface(host: AskSurfaceHostImpl, onOpenTitle: (type: String, id
                 Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                     // The panel lies over the screen, so a pick closes it before its details page opens.
                     CompositionLocalProvider(LocalAskOpenPick provides { id -> host.openPick(id, openTitle) }) {
-                        AskBody(host, nav, state, isTablet = true, onClose = host::close)
+                        AskBody(host, nav, state, isTablet = true, onClose = host::close, onSignIn = host::requestSignIn)
                     }
                 }
             }
@@ -109,6 +111,8 @@ internal fun AskSurface(host: AskSurfaceHostImpl, onOpenTitle: (type: String, id
                             state = state,
                             isTablet = false,
                             onClose = { scope.launch { dismissNuvioBottomSheet(sheetState) { host.close() } } },
+                            // F17: the sheet slides away, then the shell opens Settings › Account.
+                            onSignIn = { scope.launch { dismissNuvioBottomSheet(sheetState) { host.requestSignIn() } } },
                         )
                     }
                 }
@@ -124,8 +128,12 @@ private fun ColumnScope.AskBody(
     state: AssistantPanelState,
     isTablet: Boolean,
     onClose: () -> Unit,
+    onSignIn: () -> Unit,
 ) {
-    val connected = state.connection is ConnectionUi.SignedIn
+    // F17: with no Tuvora session the chat page is the sign-in gate, before the connect page and before any request.
+    val signedInToTuvora by host.signedInToTuvora.collectAsStateWithLifecycle()
+    val chatPage = AskAccountGatePolicy.page(signedInToTuvora, state.connection)
+    val connected = chatPage == AskChatPage.Chat
     val shownOnDevice by host.shownOnDevice.collectAsStateWithLifecycle()
     AskHeader(
         title = when (nav.page) {
@@ -143,10 +151,16 @@ private fun ColumnScope.AskBody(
     )
     Box(Modifier.fillMaxWidth().weight(1f)) {
         when (nav.page) {
-            AskPage.Chat -> if (connected) {
-                AskChat(host.chat, state)
-            } else {
-                AskConnect(host.chat, state.connection, onNotNow = onClose)
+            AskPage.Chat -> when (chatPage) {
+                AskChatPage.Gate -> AskAccountGate(
+                    chatGptConnected = state.connection is ConnectionUi.SignedIn,
+                    onSignIn = onSignIn,
+                    // The draft is kept for the next open in this session (S7).
+                    onNotNow = onClose,
+                )
+                AskChatPage.Chat -> AskChat(host.chat, state)
+                // Declining to connect keeps nothing a Search row handed in (S6).
+                AskChatPage.Connect -> AskConnect(host.chat, state.connection, onNotNow = { host.chat.dropSeededDraft(); onClose() })
             }
             AskPage.RecentChats -> AskRecentChats(
                 recent = state.recent,
