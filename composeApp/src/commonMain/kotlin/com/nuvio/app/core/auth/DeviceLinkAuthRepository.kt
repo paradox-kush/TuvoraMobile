@@ -19,13 +19,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -54,6 +60,8 @@ enum class DeviceLinkAuthFailure {
 object DeviceLinkAuthRepository {
     private const val maxConsecutivePollFailures = 3
     private const val maxPollAttempts = 120
+    /** How long "Login approved. Finishing sign in…" may last before the screen shows the failure. */
+    internal val completionDeadline: Duration = 30.seconds
     // Tuvora serves the approval page (nuvio-web /link -> /tv-login); upstream uses nuvio.tv/link.
     internal const val officialLinkUrl = "https://tuvora.co/link"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,7 +73,7 @@ object DeviceLinkAuthRepository {
 
     @OptIn(ExperimentalUuidApi::class)
     fun start() {
-        if (_state.value is DeviceLinkAuthState.Starting || _state.value is DeviceLinkAuthState.Waiting) return
+        if (deviceLinkKeepsRunningSession(_state.value, sessionJobActive = activeJob?.isActive == true)) return
 
         activeJob?.cancel()
         activeJob = scope.launch {
@@ -154,7 +162,17 @@ object DeviceLinkAuthRepository {
                         verificationUrl = session.verificationUriComplete,
                         isCompleting = true,
                     )
-                    completeSession(session.deviceCode, nonce)
+                    val failure = completeDeviceLinkWithin(
+                        deadline = completionDeadline,
+                        workScope = scope,
+                        onFailure = { error -> log.w(error) { "Device link sign-in could not finish" } },
+                    ) {
+                        completeSession(session.deviceCode, nonce)
+                    }
+                    if (failure != null) throw DeviceLinkAuthException(failure)
+                    // Signed in: AuthRepository's state has moved and the screen leaves on that. The
+                    // job ends here, so a later start() (after a sign-out) gets a fresh code
+                    // (deviceLinkKeepsRunningSession) instead of this finished one.
                     return
                 }
                 else -> throw DeviceLinkAuthException(DeviceLinkAuthFailure.Expired)
@@ -183,6 +201,15 @@ object DeviceLinkAuthRepository {
                     user = user,
                 ),
             )
+            // The device may be on a local "continue without account" identity (Apple TV Settings >
+            // Account > Sign in, DR-44; the phone's Settings sign-in). That marker makes AuthRepository
+            // ignore every Supabase session, so the import alone never reached the app: the screen sat
+            // on "Finishing sign in…" and the next launch was still local. Adopt the account explicitly.
+            // An imported session that cannot be adopted (no user, or rejected on validation) must end
+            // as a failure: the screen only leaves on an account, so returning quietly would hang it.
+            if (!AuthRepository.adoptSignedInAccount()) {
+                throw DeviceLinkAuthException(DeviceLinkAuthFailure.Complete)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -192,6 +219,48 @@ object DeviceLinkAuthRepository {
 
     private fun ServerConfiguration.deviceLinkUrl(): String =
         if (isCustom) "${backendUrl.trimEnd('/')}/link" else officialLinkUrl
+}
+
+/**
+ * Whether [DeviceLinkAuthRepository.start] keeps the current session rather than starting a new code:
+ * only while that session's work is still running. A Starting/Waiting left behind by work that ended
+ * (or was never cancelled after success) must not block a fresh start, or reopening the screen shows
+ * the dead code forever.
+ */
+internal fun deviceLinkKeepsRunningSession(state: DeviceLinkAuthState, sessionJobActive: Boolean): Boolean =
+    sessionJobActive && (state is DeviceLinkAuthState.Starting || state is DeviceLinkAuthState.Waiting)
+
+/**
+ * Runs the approved session's exchange + import within [deadline] (bounded-load rule): null when it
+ * signed in, [DeviceLinkAuthFailure.Complete] when it failed or ran out of time. The work runs in
+ * [workScope] and is awaited, so the deadline ends the wait even if the work ignores cancellation.
+ * Cancellation of the caller is rethrown, never reported as a failure.
+ */
+internal suspend fun completeDeviceLinkWithin(
+    deadline: Duration,
+    workScope: CoroutineScope,
+    onFailure: (Throwable) -> Unit = {},
+    work: suspend () -> Unit,
+): DeviceLinkAuthFailure? {
+    val running = workScope.async { work() }
+    return try {
+        withTimeout(deadline) { running.await() }
+        null
+    } catch (timeout: TimeoutCancellationException) {
+        running.cancel()
+        onFailure(timeout)
+        DeviceLinkAuthFailure.Complete
+    } catch (cancelled: CancellationException) {
+        running.cancel()
+        // The caller left (Refresh QR, screen gone): not a failure. Anything else cancelled only the
+        // work (an engine tearing its call down) and must still end the wait as a failure.
+        currentCoroutineContext().ensureActive()
+        onFailure(cancelled)
+        DeviceLinkAuthFailure.Complete
+    } catch (error: Throwable) {
+        onFailure(error)
+        DeviceLinkAuthFailure.Complete
+    }
 }
 
 internal fun formatDeviceLinkCode(value: String): String {
