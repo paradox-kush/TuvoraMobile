@@ -1,5 +1,6 @@
 package com.nuvio.app.features.assistant
 
+import com.nuvio.app.core.contracts.AskEducationState
 import com.nuvio.app.features.assistant.api.StoredCard
 import com.nuvio.app.features.assistant.api.StoredCardKind
 import com.nuvio.app.features.assistant.api.StoredChat
@@ -94,5 +95,22 @@ class FileBackedStoresTest {
         assertEquals(null, prefs.dataNoticeVersion())
         assertTrue(prefs.watchSharingOn())
         assertTrue(prefs.askShownOnDevice())
+    }
+
+    @Test
+    fun `what a profile was told about Ask is per profile and survives other writes`() = runTest {
+        var profile: String? = "p1"
+        val files = MemoryFiles()
+        val prefs = FileBackedAssistantPrefs(files) { profile }
+        assertEquals(AskEducationState(), prefs.educationState(), "nothing shown by default")
+        val told = AskEducationState(tipShown = true, examplesVisits = 2, examplesDismissed = false, askOpenedEver = true)
+        prefs.setEducationState(told)
+        profile = "p2"
+        assertEquals(AskEducationState(), prefs.educationState(), "another profile is told afresh")
+        prefs.setWatchSharingOn(false)
+        prefs.recordDataNotice(3)
+        prefs.setAskShownOnDevice(false)
+        profile = "p1"
+        assertEquals(told, FileBackedAssistantPrefs(files) { "p1" }.educationState(), "stored, and kept by the other writes")
     }
 }

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.assistant.internal
 
+import com.nuvio.app.core.contracts.AskEducationPolicy
+import com.nuvio.app.core.contracts.AskEducationState
 import com.nuvio.app.features.assistant.api.AssistantPrefsPort
 import com.nuvio.app.features.assistant.api.ChatHistoryStore
 import com.nuvio.app.features.assistant.api.StoredChat
@@ -67,7 +69,7 @@ internal class FileBackedChatHistoryStore(private val files: PrivateTextFiles) :
 
 /**
  * The assistant's choices on THIS device, one small JSON file:
- * `{"data_notice": 1, "ask_shown": true, "watch_sharing.<profile>": true}`.
+ * `{"data_notice": 1, "ask_shown": true, "watch_sharing.<profile>": true, "ask_education.<profile>": {…}}`.
  * The data-use notice belongs to the ChatGPT connection (one per device); the watch-history switch belongs to a
  * profile ([profileId] is read at every call, so a profile switch needs no new instance). Never synced. A file that
  * cannot be read counts as "notice not shown" and the switch as on, its default.
@@ -96,12 +98,37 @@ internal class FileBackedAssistantPrefs(
 
     override suspend fun setAskShownOnDevice(on: Boolean) = write { it + (ASK_SHOWN to JsonPrimitive(on)) }
 
+    override suspend fun educationState(): AskEducationState {
+        val o = read()[educationKey()] as? JsonObject ?: return AskEducationState()
+        return AskEducationState(
+            tipShown = (o["tip"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            examplesVisits = ((o["visits"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, AskEducationPolicy.EXAMPLE_VISITS),
+            examplesDismissed = (o["dismissed"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            askOpenedEver = (o["opened"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        )
+    }
+
+    override suspend fun setEducationState(state: AskEducationState) {
+        val key = educationKey()
+        val value = JsonObject(
+            mapOf(
+                "tip" to JsonPrimitive(state.tipShown),
+                "visits" to JsonPrimitive(state.examplesVisits),
+                "dismissed" to JsonPrimitive(state.examplesDismissed),
+                "opened" to JsonPrimitive(state.askOpenedEver),
+            ),
+        )
+        write { it + (key to value) }
+    }
+
+    private fun educationKey() = EDUCATION_PREFIX + FileBackedNames.safe(profileId() ?: "none")
+
     private fun sharingKey() = SHARING_PREFIX + FileBackedNames.safe(profileId() ?: "none")
 
     private suspend fun write(change: (Map<String, JsonElement>) -> Map<String, JsonElement>) = lock.withLock {
         withContext(Dispatchers.IO) {
             // Only the keys this class owns survive a write; a new key must be listed here or the next write drops it.
-            val current = readUnlocked().filterKeys { it == NOTICE || it == ASK_SHOWN || it.startsWith(SHARING_PREFIX) }
+            val current = readUnlocked().filterKeys { it == NOTICE || it == ASK_SHOWN || it.startsWith(SHARING_PREFIX) || it.startsWith(EDUCATION_PREFIX) }
             files.write(FileBackedNames.PREFS, JsonObject(change(current)).toString())
         }
     }
@@ -116,6 +143,8 @@ internal class FileBackedAssistantPrefs(
     private companion object {
         const val NOTICE = "data_notice"
         const val SHARING_PREFIX = "watch_sharing."
+        /** Per profile (DR-56 §4): `{"tip": bool, "visits": 0-3, "dismissed": bool, "opened": bool}`. */
+        const val EDUCATION_PREFIX = "ask_education."
         /** Device-level, like the notice: one switch for every profile on this device. */
         const val ASK_SHOWN = "ask_shown"
     }

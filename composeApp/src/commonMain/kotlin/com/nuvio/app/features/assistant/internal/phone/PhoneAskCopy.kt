@@ -63,6 +63,14 @@ internal object PhoneAskCopy {
     /** OWNER TO CONFIRM: "In the assistant's words." → name who wrote it without the word "assistant" (DR-51). */
     const val IN_MODEL_WORDS = "In ChatGPT's words."
 
+    /** DR-56 E1, owner-approved wording (OPTION_B §10 question 4): the one-time tip over the phone bar. */
+    const val TIP_TITLE = "New: Ask"
+    const val TIP_BODY = "Tell Tuvora what you're in the mood for. It lives in Search."
+
+    /** F17 gate (ASK_SHEET_POLISH_DESIGN.md §4.4): the read-only ChatGPT line, shown only while ChatGPT is connected. */
+    const val GATE_CHATGPT_CONNECTED = "ChatGPT: connected. It stays connected."
+    const val GATE_NOTE = "Signing in takes you to Settings › Account. Your chats stay on this device."
+
     /** The settings page in the sheet: "Assistant" is allowed in Settings (DR-51). */
     const val SETTINGS_TITLE = "Assistant"
     const val SETTINGS_OPEN = "Assistant settings"

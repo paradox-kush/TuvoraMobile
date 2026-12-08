@@ -97,4 +97,11 @@ interface AssistantPrefsPort {
      */
     suspend fun askShownOnDevice(): Boolean
     suspend fun setAskShownOnDevice(on: Boolean)
+
+    /**
+     * What this profile has been told about Ask on this device (DR-56 §4: the bar tip, the example chips). Per profile,
+     * local, never synced; a new device may show the tip once more. Defaults to nothing shown.
+     */
+    suspend fun educationState(): com.nuvio.app.core.contracts.AskEducationState
+    suspend fun setEducationState(state: com.nuvio.app.core.contracts.AskEducationState)
 }
