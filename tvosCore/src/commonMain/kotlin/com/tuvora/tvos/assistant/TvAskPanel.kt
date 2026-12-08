@@ -37,10 +37,10 @@ import com.nuvio.app.features.assistant.internal.ui.AssistantCopy
  *  - Links are QR hand-offs: a link action goes to the host's `openInBrowser`, which the TV draws as a QR.
  *  - Destructive previews: Keep it first, then Delete (DR-48). Failures say what happened and offer Retry (DR-46).
  */
-enum class TvAskScreen { CHECKING, INTRO, PAIRING, PLAN_NOTICE, CONNECT_FAILED, EXPIRED, CHAT, RECENT_CHATS, CONFIRM_DELETE_CHATS, CONFIRM_DISCONNECT, SETTINGS }
+enum class TvAskScreen { NEEDS_ACCOUNT, CHECKING, INTRO, PAIRING, PLAN_NOTICE, CONNECT_FAILED, EXPIRED, CHAT, RECENT_CHATS, CONFIRM_DELETE_CHATS, CONFIRM_DISCONNECT, SETTINGS }
 
 enum class TvAskActionKind {
-    CONNECT, CLOSE_PANEL, DISMISS_PLAN_NOTICE, BACK_TO_CONNECT,
+    CONNECT, CLOSE_PANEL, SIGN_IN_TO_TUVORA, DISMISS_PLAN_NOTICE, BACK_TO_CONNECT,
     SEND, CHIP, STOP, TRY_AGAIN, FAILURE_ACTION, ASK_AGAIN, APPLY, KEEP, UNDO, SAVE_AS_COLLECTION, OPEN_SOURCE,
     NEW_CHAT, SHOW_RECENT_CHATS, OPEN_CHAT, DELETE_CHAT, RETRY_RECENT_CHATS, ASK_DELETE_CHATS, CONFIRM_DELETE_CHATS,
     ASK_DISCONNECT, CONFIRM_DISCONNECT, BACK_TO_CHAT, SHOW_SETTINGS, SET_WATCH_SHARING, MANAGE_USAGE, DISMISS_DATA_NOTICE,
@@ -165,9 +165,20 @@ data class TvAskUi(
 )
 
 object TvAskProjection {
-    fun project(s: AssistantPanelState, nowMs: Long, latchedNotice: String? = null): TvAskUi {
-        val screen = screenOf(s)
+    fun project(s: AssistantPanelState, nowMs: Long, latchedNotice: String? = null, signedInToTuvora: Boolean = true): TvAskUi {
+        val screen = screenOf(s, signedInToTuvora)
         return when (screen) {
+            TvAskScreen.NEEDS_ACCOUNT -> TvAskUi(
+                screen,
+                sheet = TvAskSheet(
+                    TvAskCopy.NEEDS_ACCOUNT_TITLE,
+                    TvAskCopy.NEEDS_ACCOUNT_BODY,
+                    buttons = listOf(
+                        TvAskButton(TvAskCopy.NOT_NOW, TvAskAction(TvAskActionKind.CLOSE_PANEL)),
+                        TvAskButton(TvAskCopy.SIGN_IN_TO_TUVORA, TvAskAction(TvAskActionKind.SIGN_IN_TO_TUVORA), TvAskButtonStyle.PRIMARY, focusFirst = true),
+                    ),
+                ),
+            )
             TvAskScreen.CHECKING -> TvAskUi(screen)
             TvAskScreen.INTRO -> TvAskUi(screen, sheet = intro())
             TvAskScreen.PAIRING -> TvAskUi(screen)
@@ -212,7 +223,10 @@ object TvAskProjection {
         }
     }
 
-    fun screenOf(s: AssistantPanelState): TvAskScreen = when (s.connection) {
+    fun screenOf(s: AssistantPanelState, signedInToTuvora: Boolean = true): TvAskScreen =
+        if (TvAskGatePolicy.needsAccount(signedInToTuvora)) TvAskScreen.NEEDS_ACCOUNT else connectionScreen(s)
+
+    private fun connectionScreen(s: AssistantPanelState): TvAskScreen = when (s.connection) {
         ConnectionUi.Checking -> TvAskScreen.CHECKING
         ConnectionUi.SignedOut -> TvAskScreen.INTRO
         is ConnectionUi.Connecting -> TvAskScreen.PAIRING
@@ -607,6 +621,8 @@ interface TvAskTarget {
     fun stop()
     fun tryAgain(turnId: String)
     fun failureAction(turnId: String, action: FailureAction)
+    /** F17: leave Ask and open the TV's Tuvora sign-in. */
+    fun signInToTuvora()
     fun askAgain(turnId: String)
     fun apply(turnId: String)
     fun keep(turnId: String)
@@ -633,6 +649,7 @@ object TvAskDispatch {
         when (a.kind) {
             TvAskActionKind.CONNECT -> t.connect()
             TvAskActionKind.CLOSE_PANEL -> t.close()
+            TvAskActionKind.SIGN_IN_TO_TUVORA -> t.signInToTuvora()
             TvAskActionKind.DISMISS_PLAN_NOTICE -> t.dismissPlanNotice()
             TvAskActionKind.BACK_TO_CONNECT -> t.backToConnect()
             TvAskActionKind.SEND -> a.text?.let(t::send)

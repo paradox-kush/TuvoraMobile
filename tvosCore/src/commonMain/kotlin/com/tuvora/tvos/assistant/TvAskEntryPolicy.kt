@@ -7,13 +7,18 @@ package com.tuvora.tvos.assistant
  *  - a Kids profile gets no Ask (the assistant edits the account's data and talks to an outside model);
  *  - a self-hosted backend gets no Ask: the pairing relay and `/api/assistant/tools` exist only on Tuvora's own
  *    backend, so every request there would fail;
- *  - a TV with no Tuvora account (signed out, or a local-only guest) gets no Ask: `assistant_pairing_create` is
- *    `authenticated`-only, so the Connect screen could only ever fail. Hiding the entry replaces the error line
- *    Android TV had to invent for that case (its UX note suggested exactly this).
+ *
+ * A TV with no Tuvora account (signed out, or a local-only guest) IS offered Ask (DR-56 F17, owner decision A): the
+ * panel opens on [TvAskGatePolicy]'s "Ask needs a Tuvora account" page instead of a Connect screen that could only
+ * fail (`assistant_pairing_create` is `authenticated`-only). Before this the entry was hidden for that case.
  */
 object TvAskEntryPolicy {
-    fun visible(kidsProfile: Boolean, hostedBackend: Boolean, signedInToTuvora: Boolean): Boolean =
-        !kidsProfile && hostedBackend && signedInToTuvora
+    fun visible(kidsProfile: Boolean, hostedBackend: Boolean): Boolean = !kidsProfile && hostedBackend
+}
+
+/** F17: the panel opens on the account gate, before the ChatGPT connect page and before any request. Pure. */
+object TvAskGatePolicy {
+    fun needsAccount(signedInToTuvora: Boolean): Boolean = !signedInToTuvora
 }
 
 /**

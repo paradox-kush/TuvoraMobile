@@ -233,6 +233,32 @@ class TvAskPanelTest {
         assertEquals("Deleted.", latch.notice, "the same text latches again after a clear")
     }
 
+    // ---------------------------------------------------------------- DR-56 F17: the account gate
+
+    @Test
+    fun aTvWithNoTuvoraAccountOpensOnTheGateWhateverChatGptIs() {
+        assertEquals(TvAskScreen.NEEDS_ACCOUNT, TvAskProjection.screenOf(AssistantPanelState(connection = ConnectionUi.SignedOut), signedInToTuvora = false), "signed out of ChatGPT")
+        assertEquals(TvAskScreen.NEEDS_ACCOUNT, TvAskProjection.screenOf(signedIn, signedInToTuvora = false), "connected to ChatGPT")
+        assertEquals(TvAskScreen.INTRO, TvAskProjection.screenOf(AssistantPanelState(connection = ConnectionUi.SignedOut), signedInToTuvora = true), "with an account it is the connect page")
+    }
+
+    @Test
+    fun theGateSaysWhatIsNeededAndOffersSignInFirstFocusedAndNotNow() {
+        val sheet = TvAskProjection.project(signedIn, now, signedInToTuvora = false).sheet!!
+        assertEquals("Ask needs a Tuvora account", sheet.title, "title")
+        assertEquals(listOf(TvAskCopy.NOT_NOW, TvAskCopy.SIGN_IN_TO_TUVORA), sheet.buttons.map { it.label }, "two buttons, no Retry")
+        val primary = sheet.buttons.single { it.focusFirst }
+        assertEquals(TvAskActionKind.SIGN_IN_TO_TUVORA, primary.action.kind, "Sign in is focused")
+        assertEquals(TvAskActionKind.CLOSE_PANEL, sheet.buttons.first().action.kind, "Not now closes")
+    }
+
+    @Test
+    fun signInReachesTheTarget() {
+        val t = Recording()
+        TvAskDispatch.perform(TvAskAction(TvAskActionKind.SIGN_IN_TO_TUVORA), t)
+        assertEquals(listOf("signIn"), t.calls, "dispatch")
+    }
+
     private class Recording : TvAskTarget {
         val calls = mutableListOf<String>()
         override fun connect() { calls += "connect" }
@@ -263,6 +289,7 @@ class TvAskPanelTest {
         override fun setWatchSharing(on: Boolean) { calls += "watch:$on" }
         override fun openManageUsage() { calls += "manageUsage" }
         override fun dismissDataNotice() { calls += "dismissDataNotice" }
+        override fun signInToTuvora() { calls += "signIn" }
     }
 
     @Test

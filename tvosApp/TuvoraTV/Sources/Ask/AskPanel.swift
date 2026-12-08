@@ -24,6 +24,8 @@ struct AskPanel: View {
     let dismiss: () -> Void
     /// A pick in an answer: the shell opens that title's details once the panel has gone.
     var openTitle: (OpenTitle) -> Void = { _ in }
+    /// "Sign in to Tuvora" (the account gate, or the mid-chat card): the panel has gone; the shell opens Settings.
+    var openSignIn: () -> Void = {}
     @StateObject private var model = AskModel()
     @State private var fullScreen = false
     @State private var moreOpen = false
@@ -42,6 +44,12 @@ struct AskPanel: View {
         .ignoresSafeArea()
         .overlay { overlays }
         .task { await model.observe() }
+        .task {
+            for await _ in TvAsk.shared.signInRequests {
+                dismiss()
+                openSignIn()
+            }
+        }
         .onAppear { TvAsk.shared.open() }
         .onExitCommand { back() }
         .animation(NuvioTokens.Motion.fast, value: fullScreen)
@@ -128,7 +136,7 @@ struct AskScreenView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .pairing:
             AskPairingView()
-        case .intro, .planNotice, .connectFailed, .expired:
+        case .needsAccount, .intro, .planNotice, .connectFailed, .expired:
             if let sheet = ui.sheet { AskSheetView(sheet: sheet, perform: perform) }
         case .chat:
             AskChatView(ui: ui, perform: perform, openTitle: openTitle)

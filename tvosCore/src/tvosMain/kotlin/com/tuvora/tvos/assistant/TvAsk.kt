@@ -28,9 +28,12 @@ import io.ktor.client.plugins.HttpTimeoutConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -117,6 +120,7 @@ object TvAsk {
             // Named gap: no device tools on Apple TV yet (title database, watch progress, guide) — as Android TV.
             deviceTools = null,
             prefs = TvAskPlatform.prefs { host.activeProfile.value?.id },
+            onSignInToTuvora = { requestSignIn() },
         ).also { c ->
             scope.launch {
                 c.state.collect { s ->
@@ -130,21 +134,31 @@ object TvAsk {
     // ---------------------------------------------------------------- what Swift reads
 
     /** DR-47 entry 1 (the sidebar "Ask"): adult profile, Tuvora's own backend, a real Tuvora account. */
-    val visible: StateFlow<Boolean> = combine(AuthRepository.state, ProfileRepository.state) { auth, profiles ->
+    val visible: StateFlow<Boolean> = combine(AuthRepository.state, ProfileRepository.state) { _, profiles ->
         TvAskEntryPolicy.visible(
             kidsProfile = profiles.activeProfile?.isKids == true,
             hostedBackend = SyncBackendDefaults.hosted().hasSameConnectionIdentity(SyncBackendRepository.selectedBackend),
-            signedInToTuvora = accountKindOf(auth) == AccountKind.REAL,
         )
     }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** F17: this TV holds a real Tuvora account. False opens the panel on the account gate (no request is made). */
+    val signedInToTuvora: StateFlow<Boolean> = AuthRepository.state
+        .map { accountKindOf(it) == AccountKind.REAL }
+        .stateIn(scope, SharingStarted.Eagerly, accountKindOf(AuthRepository.state.value) == AccountKind.REAL)
+
+    private val _signInRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** "Sign in to Tuvora" (the gate, or the mid-chat card): the panel closes and the shell opens Settings. */
+    val signInRequests: SharedFlow<Unit> = _signInRequests.asSharedFlow()
 
     private val latch = TvAskNoticeLatch()
     private val _notice = MutableStateFlow<String?>(null)
     private val clock = MutableStateFlow(nowMs())
 
     val ui: StateFlow<TvAskUi> by lazy {
-        combine(controller.state, clock, _notice) { s, now, notice -> TvAskProjection.project(s, now, notice) }
-            .stateIn(scope, SharingStarted.Eagerly, TvAskProjection.project(controller.state.value, nowMs(), null))
+        combine(controller.state, clock, _notice, signedInToTuvora) { s, now, notice, signedIn ->
+            TvAskProjection.project(s, now, notice, signedIn)
+        }.stateIn(scope, SharingStarted.Eagerly, TvAskProjection.project(controller.state.value, nowMs(), null, signedInToTuvora.value))
     }
 
     private val _qrLink = MutableStateFlow<String?>(null)
@@ -158,6 +172,11 @@ object TvAsk {
     }
 
     // ---------------------------------------------------------------- what Swift calls
+
+    private fun requestSignIn() {
+        close()
+        _signInRequests.tryEmit(Unit)
+    }
 
     fun open() {
         opened = true
@@ -247,6 +266,7 @@ object TvAsk {
     private val target = object : TvAskTarget {
         override fun connect() { controller.connect() }
         override fun close() { this@TvAsk.close() }
+        override fun signInToTuvora() { requestSignIn() }
         override fun dismissPlanNotice() { controller.dismissPlanNotice() }
         override fun backToConnect() { controller.backToConnect() }
         override fun send(text: String) { controller.send(text) }

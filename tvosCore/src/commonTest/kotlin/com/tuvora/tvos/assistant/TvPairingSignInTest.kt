@@ -113,11 +113,16 @@ class TvPairingSignInTest {
     }
 
     @Test
-    fun askShowsOnlyForASignedInAdultProfileOnTuvorasBackend() {
-        assertTrue(TvAskEntryPolicy.visible(kidsProfile = false, hostedBackend = true, signedInToTuvora = true), "shown")
-        assertFalse(TvAskEntryPolicy.visible(kidsProfile = true, hostedBackend = true, signedInToTuvora = true), "kids")
-        assertFalse(TvAskEntryPolicy.visible(kidsProfile = false, hostedBackend = false, signedInToTuvora = true), "self-hosted")
-        assertFalse(TvAskEntryPolicy.visible(kidsProfile = false, hostedBackend = true, signedInToTuvora = false), "signed out")
+    fun askShowsForAnAdultProfileOnTuvorasBackendWhetherOrNotSignedIn() {
+        assertTrue(TvAskEntryPolicy.visible(kidsProfile = false, hostedBackend = true), "shown, with the account gate when signed out")
+        assertFalse(TvAskEntryPolicy.visible(kidsProfile = true, hostedBackend = true), "kids")
+        assertFalse(TvAskEntryPolicy.visible(kidsProfile = false, hostedBackend = false), "self-hosted")
+    }
+
+    @Test
+    fun aTvWithNoTuvoraAccountOpensOnTheGate() {
+        assertTrue(TvAskGatePolicy.needsAccount(signedInToTuvora = false), "gate")
+        assertFalse(TvAskGatePolicy.needsAccount(signedInToTuvora = true), "no gate")
     }
 
     @Test

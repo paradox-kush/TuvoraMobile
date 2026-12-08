@@ -240,6 +240,10 @@ struct MainShell: View {
                                                           rawPosterUrl: nil, landscapePoster: nil, rawLandscapePosterUrl: nil,
                                                           runtime: nil, status: nil, ageRating: nil, language: nil, externalRatings: []))
                 askOpen = false
+            }, openSignIn: {
+                // F17: Settings is where Account (and its QR sign-in) lives.
+                contentFocus.expectContentFocus()
+                destination = .settings
             })
                 .environment(\.nuvio, colors)
                 .presentationBackground(.clear)
@@ -247,7 +251,7 @@ struct MainShell: View {
         .task {
             for await visible in TvAsk.shared.visible {
                 askVisible = visible.boolValue
-                if !askVisible { askOpen = false }   // a Kids profile, a sign-out or a self-hosted backend: no Ask
+                if !askVisible { askOpen = false }   // a Kids profile or a self-hosted backend: no Ask (a signed-out TV still gets Ask, on its account gate)
             }
         }
         .fullScreenCover(item: $smokeDetails) { box in

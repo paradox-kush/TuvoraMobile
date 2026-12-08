@@ -29,6 +29,9 @@ object TvAskCopy {
     const val RETRY = AssistantCopy.RETRY
     const val CANCEL = AssistantCopy.CANCEL
     const val NOT_NOW = AssistantCopy.NOT_NOW
+    const val NEEDS_ACCOUNT_TITLE = AssistantCopy.NEEDS_ACCOUNT_TITLE
+    const val NEEDS_ACCOUNT_BODY = AssistantCopy.NEEDS_ACCOUNT_BODY
+    const val SIGN_IN_TO_TUVORA = AssistantCopy.SIGN_IN_TO_TUVORA
     const val GOT_IT = AssistantCopy.GOT_IT
     const val CONNECT_TITLE = AssistantCopy.CONNECT_TITLE
     const val CONNECT_BODY = AssistantCopy.CONNECT_BODY
