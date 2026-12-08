@@ -1,5 +1,5 @@
 import XCTest
-@testable import Nuvio
+@testable import Tuvora
 
 /// DR-40: a playlist added in the Settings cover lands on the IPTV tab; closing the cover must not restore the old tab.
 final class TabActivationPolicyTests: XCTestCase {
