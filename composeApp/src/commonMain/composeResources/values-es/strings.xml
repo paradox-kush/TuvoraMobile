@@ -2548,4 +2548,27 @@
     <string name="settings_playback_remember_audio_delay">Recordar el retraso de audio por dispositivo</string>
     <string name="settings_playback_remember_audio_delay_description">Restaura el retraso de audio ajustado en el reproductor cada vez que vuelve a sonar la misma salida, como la bocina del teléfono, los audífonos con cable o cada dispositivo Bluetooth</string>
     <string name="subtitle_outline_width">Grosor del contorno</string>
+    <string name="notifications_alert_title_batch">%1$d episodios nuevos emitidos</string>
+    <string name="notifications_alert_body_same_show">%1$d episodios nuevos emitidos hoy</string>
+    <string name="notifications_alert_body_list">Emitido hoy: %1$s</string>
+    <string name="notifications_alert_body_list_more">Emitido hoy: %1$s y %2$d más</string>
+    <string name="notifications_alert_less_often">Te saltaste los últimos, así que enviamos menos. Justo. Cámbialo en Configuración</string>
+    <string name="notifications_away_title_one">Mientras no estabas: una serie que ves emitió un episodio nuevo</string>
+    <string name="notifications_away_title_many">Mientras no estabas: %1$d de tus series emitieron episodios nuevos</string>
+    <string name="notifications_away_body_names">%1$s. Es el único aviso que recibes. Desactívalo en Configuración › Notificaciones.</string>
+    <string name="notifications_away_body_count">Abre Tuvora para verlos. Es el único aviso que recibes. Desactívalo en Configuración › Notificaciones.</string>
+    <string name="notifications_private_show_name">Una serie que sigues</string>
+    <string name="settings_notifications_pause_all_title">Pausar todo</string>
+    <string name="settings_notifications_pause_all_description">Sin alertas, sin recordatorios, sin excepciones. Tus ajustes de abajo se guardan para cuando vuelvas.</string>
+    <string name="settings_notifications_private_names_title">Mantener privados los nombres de las series</string>
+    <string name="settings_notifications_private_names_description">Las notificaciones dicen «una serie que sigues» en lugar del nombre. Para cuando tu pantalla de bloqueo tiene público.</string>
+    <string name="settings_continue_watching_order_resume_first">Retomar donde lo dejé</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Primero lo que dejaste a medias, luego los siguientes episodios. Nosotros adivinamos; tú decides.</string>
+    <string name="settings_continue_watching_order_recent">Más reciente primero</string>
+    <string name="settings_continue_watching_order_recent_desc">Ordena todo por la última vez que lo viste</string>
+    <string name="alert_prompt_title">¿Avisarte cuando se emita el próximo episodio?</string>
+    <string name="settings_alerts_prompt_description">Cuando estés casi al día con una serie, te ofrecemos avisarte cuando se emita el próximo episodio.</string>
+    <string name="calendar_reminder_card_title">Episodios nuevos emitidos</string>
+    <string name="calendar_reminder_note_one">Episodio nuevo de %1$s emitido</string>
+    <string name="calendar_reminder_note_many">%1$d episodios nuevos emitidos</string>
 </resources>

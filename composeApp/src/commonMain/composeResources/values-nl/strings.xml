@@ -2554,4 +2554,27 @@
     <string name="subtitle_shadow_opacity">Dekking van de schaduw</string>
     <string name="subtitle_shadow_size">Grootte van de schaduw</string>
     <string name="subtitle_reset_appearance">Uiterlijk herstellen</string>
+    <string name="notifications_alert_title_batch">%1$d nieuwe afleveringen uitgezonden</string>
+    <string name="notifications_alert_body_same_show">%1$d nieuwe afleveringen vandaag uitgezonden</string>
+    <string name="notifications_alert_body_list">Vandaag uitgezonden: %1$s</string>
+    <string name="notifications_alert_body_list_more">Vandaag uitgezonden: %1$s en nog %2$d</string>
+    <string name="notifications_alert_less_often">Je hebt de laatste overgeslagen, dus we sturen er minder. Eerlijk is eerlijk. Wijzig in Instellingen</string>
+    <string name="notifications_away_title_one">Terwijl je weg was: een serie die je kijkt heeft een nieuwe aflevering uitgezonden</string>
+    <string name="notifications_away_title_many">Terwijl je weg was: %1$d van je series hebben nieuwe afleveringen uitgezonden</string>
+    <string name="notifications_away_body_names">%1$s. Dat is de enige por die je krijgt. Zet hem uit in Instellingen › Meldingen.</string>
+    <string name="notifications_away_body_count">Open Tuvora om ze te zien. Dat is de enige por die je krijgt. Zet hem uit in Instellingen › Meldingen.</string>
+    <string name="notifications_private_show_name">Een serie die je volgt</string>
+    <string name="settings_notifications_pause_all_title">Alles pauzeren</string>
+    <string name="settings_notifications_pause_all_description">Geen meldingen, geen herinneringen, geen uitzonderingen. Je keuzes hieronder blijven bewaard voor als je terugkomt.</string>
+    <string name="settings_notifications_private_names_title">Seriënamen privé houden</string>
+    <string name="settings_notifications_private_names_description">Meldingen zeggen “een serie die je volgt” in plaats van de naam. Voor als je vergrendelscherm publiek heeft.</string>
+    <string name="settings_continue_watching_order_resume_first">Verdergaan waar ik was gebleven</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Eerst wat half bekeken is, dan de volgende afleveringen. Wij gokken; jij beslist.</string>
+    <string name="settings_continue_watching_order_recent">Meest recent eerst</string>
+    <string name="settings_continue_watching_order_recent_desc">Sorteer alles op wanneer je het voor het laatst hebt bekeken</string>
+    <string name="alert_prompt_title">Een melding als de volgende aflevering wordt uitgezonden?</string>
+    <string name="settings_alerts_prompt_description">Als je bijna bent bijgepraat met een serie, bieden we aan je te melden wanneer de volgende aflevering wordt uitgezonden.</string>
+    <string name="calendar_reminder_card_title">Nieuwe afleveringen uitgezonden</string>
+    <string name="calendar_reminder_note_one">Nieuwe aflevering van %1$s uitgezonden</string>
+    <string name="calendar_reminder_note_many">%1$d nieuwe afleveringen uitgezonden</string>
 </resources>

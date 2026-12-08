@@ -2582,4 +2582,27 @@
     <string name="settings_playback_page_up_next">A seguir</string>
     <string name="compose_settings_page_layout">Layout</string>
     <string name="settings_group_you">Você</string>
+    <string name="notifications_alert_title_batch">%1$d novos episódios foram ao ar</string>
+    <string name="notifications_alert_body_same_show">%1$d novos episódios foram ao ar hoje</string>
+    <string name="notifications_alert_body_list">Foi ao ar hoje: %1$s</string>
+    <string name="notifications_alert_body_list_more">Foi ao ar hoje: %1$s e mais %2$d</string>
+    <string name="notifications_alert_less_often">Você ignorou os últimos, então vamos mandar menos. Justo. Mude em Configurações</string>
+    <string name="notifications_away_title_one">Enquanto você estava fora: uma série que você assiste foi ao ar com um novo episódio</string>
+    <string name="notifications_away_title_many">Enquanto você estava fora: %1$d das suas séries foram ao ar com novos episódios</string>
+    <string name="notifications_away_body_names">%1$s. É o único aviso que você recebe. Desative em Configurações › Notificações.</string>
+    <string name="notifications_away_body_count">Abra o Tuvora para ver. É o único aviso que você recebe. Desative em Configurações › Notificações.</string>
+    <string name="notifications_private_show_name">Uma série que você segue</string>
+    <string name="settings_notifications_pause_all_title">Pausar tudo</string>
+    <string name="settings_notifications_pause_all_description">Sem alertas, sem lembretes, sem exceções. Suas escolhas abaixo ficam guardadas para quando você voltar.</string>
+    <string name="settings_notifications_private_names_title">Manter nomes de séries privados</string>
+    <string name="settings_notifications_private_names_description">As notificações dizem “uma série que você segue” em vez do nome. Para quando sua tela de bloqueio tem plateia.</string>
+    <string name="settings_continue_watching_order_resume_first">Continuar de onde parei</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Primeiro o que está pela metade, depois os próximos episódios. A gente chuta; você decide.</string>
+    <string name="settings_continue_watching_order_recent">Mais recentes primeiro</string>
+    <string name="settings_continue_watching_order_recent_desc">Ordena tudo pela última vez que você assistiu</string>
+    <string name="alert_prompt_title">Avisar quando o próximo episódio for ao ar?</string>
+    <string name="settings_alerts_prompt_description">Quando você estiver quase em dia com uma série, oferecer um aviso quando o próximo episódio for ao ar.</string>
+    <string name="calendar_reminder_card_title">Novos episódios foram ao ar</string>
+    <string name="calendar_reminder_note_one">Novo episódio de %1$s foi ao ar</string>
+    <string name="calendar_reminder_note_many">%1$d novos episódios foram ao ar</string>
 </resources>

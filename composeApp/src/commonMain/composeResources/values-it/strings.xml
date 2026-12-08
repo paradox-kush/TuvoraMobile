@@ -2595,4 +2595,27 @@
     <string name="settings_p2p_cache_memory_only_description">I dati torrent restano nella RAM e non vengono mai scritti in memoria di archiviazione. Tornando indietro vengono scaricati di nuovo.</string>
     <string name="subtitle_customize_ass">Personalizza lo stile ASS/SSA</string>
     <string name="subtitle_outline_width">Spessore bordo</string>
+    <string name="notifications_alert_title_batch">%1$d nuovi episodi andati in onda</string>
+    <string name="notifications_alert_body_same_show">%1$d nuovi episodi andati in onda oggi</string>
+    <string name="notifications_alert_body_list">In onda oggi: %1$s</string>
+    <string name="notifications_alert_body_list_more">In onda oggi: %1$s e altri %2$d</string>
+    <string name="notifications_alert_less_often">Hai saltato gli ultimi, quindi ne mandiamo meno. Giusto così. Cambia in Impostazioni</string>
+    <string name="notifications_away_title_one">Mentre eri via: una serie che guardi ha mandato in onda un nuovo episodio</string>
+    <string name="notifications_away_title_many">Mentre eri via: %1$d delle tue serie hanno mandato in onda nuovi episodi</string>
+    <string name="notifications_away_body_names">%1$s. È l’unico avviso che ricevi. Disattivalo in Impostazioni › Notifiche.</string>
+    <string name="notifications_away_body_count">Apri Tuvora per vederli. È l’unico avviso che ricevi. Disattivalo in Impostazioni › Notifiche.</string>
+    <string name="notifications_private_show_name">Una serie che segui</string>
+    <string name="settings_notifications_pause_all_title">Metti tutto in pausa</string>
+    <string name="settings_notifications_pause_all_description">Niente avvisi, niente promemoria, nessuna eccezione. Le tue scelte qui sotto restano per quando torni.</string>
+    <string name="settings_notifications_private_names_title">Tieni privati i nomi delle serie</string>
+    <string name="settings_notifications_private_names_description">Le notifiche dicono «una serie che segui» al posto del nome. Per quando la schermata di blocco ha un pubblico.</string>
+    <string name="settings_continue_watching_order_resume_first">Riprendi da dove ho lasciato</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Prima le cose a metà, poi i prossimi episodi. Noi tiriamo a indovinare; tu decidi.</string>
+    <string name="settings_continue_watching_order_recent">Più recenti prima</string>
+    <string name="settings_continue_watching_order_recent_desc">Ordina tutto in base a quando l’hai guardato l’ultima volta</string>
+    <string name="alert_prompt_title">Avvisarti quando va in onda il prossimo episodio?</string>
+    <string name="settings_alerts_prompt_description">Quando sei quasi in pari con una serie, ti proponiamo di avvisarti quando va in onda il prossimo episodio.</string>
+    <string name="calendar_reminder_card_title">Nuovi episodi andati in onda</string>
+    <string name="calendar_reminder_note_one">Nuovo episodio di %1$s andato in onda</string>
+    <string name="calendar_reminder_note_many">%1$d nuovi episodi andati in onda</string>
 </resources>
