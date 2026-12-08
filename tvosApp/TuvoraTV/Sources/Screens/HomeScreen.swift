@@ -391,7 +391,7 @@ private struct RecentChannelsRow: View {
     var body: some View {
         let size = ModernCardSize.landscape
         VStack(alignment: .leading, spacing: 0) {
-            NuvioShelfHeader(title: LK("home_section_recent_channels", "Recent Channels")) { EmptyView() }
+            NuvioShelfHeader(title: LK("home_section_recent_channels", "Recent channels")) { EmptyView() }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: NuvioTokens.Layout.itemGap) {
                     ForEach(channels, id: \.id) { channel in
