@@ -2625,9 +2625,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Phim xem dở lên trước, rồi đến các tập tiếp theo. Chúng tôi đoán; bạn quyết định.</string>
     <string name="settings_continue_watching_order_recent">Mới nhất trước</string>
     <string name="settings_continue_watching_order_recent_desc">Sắp xếp mọi mục theo lần xem gần nhất</string>
-    <string name="alert_prompt_title">Báo cho bạn khi tập tiếp theo phát sóng?</string>
-    <string name="settings_alerts_prompt_description">Khi bạn gần theo kịp một chương trình, đề nghị báo khi tập tiếp theo phát sóng.</string>
-    <string name="calendar_reminder_card_title">Tập mới đã phát sóng</string>
-    <string name="calendar_reminder_note_one">Tập mới của %1$s đã phát sóng</string>
-    <string name="calendar_reminder_note_many">%1$d tập mới đã phát sóng</string>
+    <string name="alert_prompt_title">Báo cho bạn khi tập tiếp theo phát hành?</string>
+    <string name="settings_alerts_prompt_description">Khi bạn gần theo kịp một chương trình, đề nghị báo khi tập tiếp theo phát hành.</string>
+    <string name="calendar_reminder_card_title">Tập mới đã phát hành</string>
+    <string name="calendar_reminder_note_one">Tập mới của %1$s đã phát hành</string>
+    <string name="calendar_reminder_note_many">%1$d tập mới đã phát hành</string>
 </resources>

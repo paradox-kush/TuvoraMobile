@@ -412,6 +412,6 @@
 "tv:settings_top_shelf_new_episodes" = "Nove epizode";
 "tv:settings_top_shelf_title" = "TOP SHELF";
 "tv:topshelf_channel_unavailable" = "Ta kanal trenutno ni na voljo.";
-"New episodes aired" = "Predvajane so nove epizode";
-"New episode of %@ aired" = "Predvajana je nova epizoda serije %@";
-"%d new episodes aired" = "Predvajanih je %d novih epizod";
+"New episodes are out" = "Nove epizode so na voljo";
+"New episode of %@ is out" = "Nova epizoda serije %@ je na voljo";
+"%d new episodes are out" = "Novih epizod na voljo: %d";

@@ -1279,9 +1279,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Angefangenes zuerst, dann die nächsten Episoden. Wir raten; du entscheidest.</string>
     <string name="settings_continue_watching_order_recent">Neueste zuerst</string>
     <string name="settings_continue_watching_order_recent_desc">Alle Einträge danach sortieren, wann du sie zuletzt geschaut hast</string>
-    <string name="alert_prompt_title">Benachrichtigen, wenn die nächste Episode ausgestrahlt wird?</string>
-    <string name="settings_alerts_prompt_description">Wenn du bei einer Serie fast auf dem neuesten Stand bist, biete an, dich zu benachrichtigen, sobald die nächste Episode ausgestrahlt wird.</string>
-    <string name="calendar_reminder_card_title">Neue Episoden ausgestrahlt</string>
-    <string name="calendar_reminder_note_one">Neue Episode von %1$s ausgestrahlt</string>
-    <string name="calendar_reminder_note_many">%1$d neue Episoden ausgestrahlt</string>
+    <string name="alert_prompt_title">Benachrichtigen, wenn die nächste Episode verfügbar ist?</string>
+    <string name="settings_alerts_prompt_description">Wenn du bei einer Serie fast auf dem neuesten Stand bist, biete an, dich zu benachrichtigen, sobald die nächste Episode verfügbar ist.</string>
+    <string name="calendar_reminder_card_title">Neue Episoden verfügbar</string>
+    <string name="calendar_reminder_note_one">Neue Episode von %1$s verfügbar</string>
+    <string name="calendar_reminder_note_many">%1$d neue Episoden verfügbar</string>
 </resources>

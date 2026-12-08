@@ -2625,9 +2625,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">D’abord ce que vous avez commencé, puis les épisodes suivants. On devine ; vous tranchez.</string>
     <string name="settings_continue_watching_order_recent">Plus récent d’abord</string>
     <string name="settings_continue_watching_order_recent_desc">Trier tous les éléments selon la dernière fois que vous les avez regardés</string>
-    <string name="alert_prompt_title">Vous alerter quand le prochain épisode sera diffusé ?</string>
-    <string name="settings_alerts_prompt_description">Quand vous êtes presque à jour sur une série, proposer de vous alerter à la diffusion du prochain épisode.</string>
-    <string name="calendar_reminder_card_title">Nouveaux épisodes diffusés</string>
-    <string name="calendar_reminder_note_one">Nouvel épisode de %1$s diffusé</string>
-    <string name="calendar_reminder_note_many">%1$d nouveaux épisodes diffusés</string>
+    <string name="alert_prompt_title">Vous alerter quand le prochain épisode sera disponible ?</string>
+    <string name="settings_alerts_prompt_description">Quand vous êtes presque à jour sur une série, proposer de vous alerter quand le prochain épisode sera disponible.</string>
+    <string name="calendar_reminder_card_title">Nouveaux épisodes disponibles</string>
+    <string name="calendar_reminder_note_one">Nouvel épisode de %1$s disponible</string>
+    <string name="calendar_reminder_note_many">%1$d nouveaux épisodes disponibles</string>
 </resources>

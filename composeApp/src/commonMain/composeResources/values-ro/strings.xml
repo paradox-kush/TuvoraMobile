@@ -1955,9 +1955,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Mai întâi ce ai început, apoi episoadele următoare. Noi ghicim; tu decizi.</string>
     <string name="settings_continue_watching_order_recent">Cele mai recente primele</string>
     <string name="settings_continue_watching_order_recent_desc">Sortează totul după ultima vizionare</string>
-    <string name="alert_prompt_title">Te anunțăm când se difuzează următorul episod?</string>
-    <string name="settings_alerts_prompt_description">Când ești aproape la zi cu un serial, îți propunem să te anunțăm când se difuzează următorul episod.</string>
-    <string name="calendar_reminder_card_title">Episoade noi difuzate</string>
-    <string name="calendar_reminder_note_one">Episod nou difuzat: %1$s</string>
-    <string name="calendar_reminder_note_many">Episoade noi difuzate: %1$d</string>
+    <string name="alert_prompt_title">Te anunțăm când următorul episod e disponibil?</string>
+    <string name="settings_alerts_prompt_description">Când ești aproape la zi cu un serial, îți propunem să te anunțăm când următorul episod e disponibil.</string>
+    <string name="calendar_reminder_card_title">Episoade noi disponibile</string>
+    <string name="calendar_reminder_note_one">Episod nou disponibil: %1$s</string>
+    <string name="calendar_reminder_note_many">Episoade noi disponibile: %1$d</string>
 </resources>

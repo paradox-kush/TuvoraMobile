@@ -2,7 +2,7 @@ import SwiftUI
 import TuvoraCore
 
 // Home's Calendar presence (design ported from the Arc fork, ysosrs123/NuvioTV-Fork, GPL-3.0): the bell reminders
-// card ("New episodes aired") and the opt-in "Coming up" row, plus the in-app note when a belled episode lands.
+// card ("New episodes are out") and the opt-in "Coming up" row, plus the in-app note when a belled episode lands.
 // No background job: the reminder check runs only while Home is on screen and the app is active, reads local data
 // only, and sleeps until the next release is due (1 min – 6 h, TvCalendar.reminderCheckDelayMs).
 struct CalendarHomeSection: View {
@@ -35,9 +35,9 @@ struct CalendarHomeSection: View {
             while !Task.isCancelled {
                 let names = TvCalendar.shared.nextReminderNote()
                 if names.count == 1 {
-                    playback.notify(String(format: L("New episode of %@ aired"), names[0]))
+                    playback.notify(String(format: L("New episode of %@ is out"), names[0]))
                 } else if names.count > 1 {
-                    playback.notify(String(format: L("%d new episodes aired"), Int32(names.count)))
+                    playback.notify(String(format: L("%d new episodes are out"), Int32(names.count)))
                 }
                 let wait = TvCalendar.shared.reminderCheckDelayMs(nowMs: TvCalendar.shared.nowMs())
                 try? await Task.sleep(nanoseconds: UInt64(max(wait, 60_000)) * 1_000_000)
@@ -50,7 +50,7 @@ struct CalendarHomeSection: View {
             HStack(spacing: dp(10)) {
                 Image("md_notifications_active").renderingMode(.template).resizable().frame(width: dp(22), height: dp(22))
                     .foregroundStyle(colors.secondary)
-                Text(ui: "New episodes aired").font(NuvioType.titleMediumSemi).foregroundStyle(colors.textPrimary)
+                Text(ui: "New episodes are out").font(NuvioType.titleMediumSemi).foregroundStyle(colors.textPrimary)
             }
             ForEach(reminders.rows, id: \.id) { row in
                 CalendarRowButton(row: row) { onOpen(preview(row)) }

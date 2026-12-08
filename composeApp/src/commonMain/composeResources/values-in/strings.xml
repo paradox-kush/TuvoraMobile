@@ -1500,9 +1500,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Yang setengah ditonton dulu, lalu episode berikutnya. Kami menebak; kamu yang menentukan.</string>
     <string name="settings_continue_watching_order_recent">Terbaru dulu</string>
     <string name="settings_continue_watching_order_recent_desc">Urutkan semua item berdasarkan terakhir kali kamu menontonnya</string>
-    <string name="alert_prompt_title">Beri tahu saat episode berikutnya tayang?</string>
-    <string name="settings_alerts_prompt_description">Saat kamu hampir menyusul sebuah serial, kami tawarkan untuk memberi tahu saat episode berikutnya tayang.</string>
-    <string name="calendar_reminder_card_title">Episode baru telah tayang</string>
-    <string name="calendar_reminder_note_one">Episode baru %1$s telah tayang</string>
-    <string name="calendar_reminder_note_many">%1$d episode baru telah tayang</string>
+    <string name="alert_prompt_title">Beri tahu saat episode berikutnya tersedia?</string>
+    <string name="settings_alerts_prompt_description">Saat kamu hampir menyusul sebuah serial, kami tawarkan untuk memberi tahu saat episode berikutnya tersedia.</string>
+    <string name="calendar_reminder_card_title">Episode baru sudah tersedia</string>
+    <string name="calendar_reminder_note_one">Episode baru %1$s sudah tersedia</string>
+    <string name="calendar_reminder_note_many">%1$d episode baru sudah tersedia</string>
 </resources>

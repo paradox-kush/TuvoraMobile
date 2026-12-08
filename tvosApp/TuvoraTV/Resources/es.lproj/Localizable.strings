@@ -585,6 +585,6 @@
 "tv:settings_top_shelf_new_episodes" = "Episodios nuevos";
 "tv:settings_top_shelf_title" = "TOP SHELF";
 "tv:topshelf_channel_unavailable" = "Ese canal no está disponible ahora mismo.";
-"New episodes aired" = "Se han emitido episodios nuevos";
-"New episode of %@ aired" = "Se ha emitido un episodio nuevo de %@";
-"%d new episodes aired" = "Se han emitido %d episodios nuevos";
+"New episodes are out" = "Ya hay episodios nuevos";
+"New episode of %@ is out" = "Ya está disponible un episodio nuevo de %@";
+"%d new episodes are out" = "%d episodios nuevos disponibles";

@@ -2334,9 +2334,9 @@ Du bruker denne funksjonen helt på eget ansvar. P2P kan deaktiveres når som he
     <string name="settings_continue_watching_order_resume_first_desc">Det du har sett halvveis først, så neste episoder. Vi gjetter; du bestemmer.</string>
     <string name="settings_continue_watching_order_recent">Nyeste først</string>
     <string name="settings_continue_watching_order_recent_desc">Sorter alt etter når du sist så det</string>
-    <string name="alert_prompt_title">Si fra når neste episode sendes?</string>
-    <string name="settings_alerts_prompt_description">Når du nesten har tatt igjen en serie, tilbyr vi å si fra når neste episode sendes.</string>
-    <string name="calendar_reminder_card_title">Nye episoder sendt</string>
-    <string name="calendar_reminder_note_one">Ny episode av %1$s sendt</string>
-    <string name="calendar_reminder_note_many">%1$d nye episoder sendt</string>
+    <string name="alert_prompt_title">Si fra når neste episode er ute?</string>
+    <string name="settings_alerts_prompt_description">Når du nesten har tatt igjen en serie, tilbyr vi å si fra når neste episode er ute.</string>
+    <string name="calendar_reminder_card_title">Nye episoder er ute</string>
+    <string name="calendar_reminder_note_one">Ny episode av %1$s er ute</string>
+    <string name="calendar_reminder_note_many">%1$d nye episoder er ute</string>
 </resources>

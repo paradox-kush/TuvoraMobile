@@ -123,7 +123,7 @@ internal interface AlertTemplates {
     /** "A show you follow": stands in for a show's name when names are private. */
     suspend fun privateShowName(): String
 
-    /** "A new episode aired today": the body when nothing more specific may be said. */
+    /** "A new episode is out now": the body when nothing more specific may be said. */
     suspend fun genericBody(): String
 }
 

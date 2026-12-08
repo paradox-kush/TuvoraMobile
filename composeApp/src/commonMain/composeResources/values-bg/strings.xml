@@ -2484,9 +2484,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Първо недогледаното, после следващите епизоди. Ние гадаем; ти решаваш.</string>
     <string name="settings_continue_watching_order_recent">Най-новите първо</string>
     <string name="settings_continue_watching_order_recent_desc">Подреди всичко по последното гледане</string>
-    <string name="alert_prompt_title">Да те известим ли, когато се излъчи следващият епизод?</string>
-    <string name="settings_alerts_prompt_description">Когато почти настигнеш сериал, ще предложим да те известим, когато се излъчи следващият епизод.</string>
-    <string name="calendar_reminder_card_title">Излъчени нови епизоди</string>
-    <string name="calendar_reminder_note_one">Излъчен нов епизод: %1$s</string>
-    <string name="calendar_reminder_note_many">Излъчени нови епизоди: %1$d</string>
+    <string name="alert_prompt_title">Да те известим ли, когато следващият епизод стане наличен?</string>
+    <string name="settings_alerts_prompt_description">Когато почти настигнеш сериал, ще предложим да те известим, когато следващият епизод стане наличен.</string>
+    <string name="calendar_reminder_card_title">Нови епизоди вече са налични</string>
+    <string name="calendar_reminder_note_one">Нов епизод на %1$s вече е наличен</string>
+    <string name="calendar_reminder_note_many">Нови епизоди вече са налични: %1$d</string>
 </resources>

@@ -2581,9 +2581,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Πρώτα όσα είναι στη μέση, μετά τα επόμενα επεισόδια. Εμείς μαντεύουμε· εσύ αποφασίζεις.</string>
     <string name="settings_continue_watching_order_recent">Πρώτα τα πιο πρόσφατα</string>
     <string name="settings_continue_watching_order_recent_desc">Ταξινόμηση όλων με βάση το πότε τα είδες τελευταία φορά</string>
-    <string name="alert_prompt_title">Να σε ειδοποιήσουμε όταν προβληθεί το επόμενο επεισόδιο;</string>
-    <string name="settings_alerts_prompt_description">Όταν έχεις σχεδόν φτάσει μια σειρά, θα σου προτείνουμε να σε ειδοποιήσουμε όταν προβληθεί το επόμενο επεισόδιο.</string>
-    <string name="calendar_reminder_card_title">Προβλήθηκαν νέα επεισόδια</string>
-    <string name="calendar_reminder_note_one">Προβλήθηκε νέο επεισόδιο του %1$s</string>
-    <string name="calendar_reminder_note_many">Προβλήθηκαν %1$d νέα επεισόδια</string>
+    <string name="alert_prompt_title">Να σε ειδοποιήσουμε όταν το επόμενο επεισόδιο γίνει διαθέσιμο;</string>
+    <string name="settings_alerts_prompt_description">Όταν έχεις σχεδόν φτάσει μια σειρά, θα σου προτείνουμε να σε ειδοποιήσουμε όταν το επόμενο επεισόδιο γίνει διαθέσιμο.</string>
+    <string name="calendar_reminder_card_title">Νέα επεισόδια διαθέσιμα</string>
+    <string name="calendar_reminder_note_one">Νέο επεισόδιο του %1$s διαθέσιμο</string>
+    <string name="calendar_reminder_note_many">%1$d νέα επεισόδια διαθέσιμα</string>
 </resources>

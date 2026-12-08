@@ -2309,9 +2309,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Nejdřív rozkoukané, potom další epizody. My hádáme; ty rozhoduješ.</string>
     <string name="settings_continue_watching_order_recent">Nejnovější první</string>
     <string name="settings_continue_watching_order_recent_desc">Seřadit vše podle posledního sledování</string>
-    <string name="alert_prompt_title">Upozornit, až se odvysílá další epizoda?</string>
-    <string name="settings_alerts_prompt_description">Když seriál skoro dohoníš, nabídneme upozornění na odvysílání další epizody.</string>
-    <string name="calendar_reminder_card_title">Odvysílány nové epizody</string>
-    <string name="calendar_reminder_note_one">Odvysílána nová epizoda: %1$s</string>
-    <string name="calendar_reminder_note_many">Nové epizody odvysílány: %1$d</string>
+    <string name="alert_prompt_title">Upozornit, až bude další epizoda venku?</string>
+    <string name="settings_alerts_prompt_description">Když seriál skoro dohoníš, nabídneme upozornění, až bude další epizoda venku.</string>
+    <string name="calendar_reminder_card_title">Nové epizody jsou venku</string>
+    <string name="calendar_reminder_note_one">Nová epizoda %1$s je venku</string>
+    <string name="calendar_reminder_note_many">Nové epizody venku: %1$d</string>
 </resources>

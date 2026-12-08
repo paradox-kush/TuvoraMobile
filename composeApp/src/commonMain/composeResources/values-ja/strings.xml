@@ -2571,9 +2571,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">途中のものを先に、次にエピソードの続き。予想は私たち、決めるのはあなた。</string>
     <string name="settings_continue_watching_order_recent">新しい順</string>
     <string name="settings_continue_watching_order_recent_desc">最後に視聴した日時ですべてを並べ替え</string>
-    <string name="alert_prompt_title">次のエピソードが放送されたらお知らせしますか？</string>
-    <string name="settings_alerts_prompt_description">番組にほぼ追いついたら、次のエピソードの放送時にお知らせするかを尋ねます。</string>
-    <string name="calendar_reminder_card_title">新しいエピソードが放送されました</string>
-    <string name="calendar_reminder_note_one">%1$sの新しいエピソードが放送されました</string>
-    <string name="calendar_reminder_note_many">新エピソード%1$d件が放送されました</string>
+    <string name="alert_prompt_title">次のエピソードが配信されたらお知らせしますか？</string>
+    <string name="settings_alerts_prompt_description">番組にほぼ追いついたら、次のエピソードの配信時にお知らせするかを尋ねます。</string>
+    <string name="calendar_reminder_card_title">新しいエピソードが配信されました</string>
+    <string name="calendar_reminder_note_one">%1$sの新しいエピソードが配信されました</string>
+    <string name="calendar_reminder_note_many">新エピソード%1$d件が配信されました</string>
 </resources>

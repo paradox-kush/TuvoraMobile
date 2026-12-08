@@ -2572,9 +2572,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Eerst wat half bekeken is, dan de volgende afleveringen. Wij gokken; jij beslist.</string>
     <string name="settings_continue_watching_order_recent">Meest recent eerst</string>
     <string name="settings_continue_watching_order_recent_desc">Sorteer alles op wanneer je het voor het laatst hebt bekeken</string>
-    <string name="alert_prompt_title">Een melding als de volgende aflevering wordt uitgezonden?</string>
-    <string name="settings_alerts_prompt_description">Als je bijna bent bijgepraat met een serie, bieden we aan je te melden wanneer de volgende aflevering wordt uitgezonden.</string>
-    <string name="calendar_reminder_card_title">Nieuwe afleveringen uitgezonden</string>
-    <string name="calendar_reminder_note_one">Nieuwe aflevering van %1$s uitgezonden</string>
-    <string name="calendar_reminder_note_many">%1$d nieuwe afleveringen uitgezonden</string>
+    <string name="alert_prompt_title">Een melding als de volgende aflevering beschikbaar is?</string>
+    <string name="settings_alerts_prompt_description">Als je bijna bij bent met een serie, bieden we aan je te melden wanneer de volgende aflevering beschikbaar is.</string>
+    <string name="calendar_reminder_card_title">Nieuwe afleveringen beschikbaar</string>
+    <string name="calendar_reminder_note_one">Nieuwe aflevering van %1$s beschikbaar</string>
+    <string name="calendar_reminder_note_many">%1$d nieuwe afleveringen beschikbaar</string>
 </resources>

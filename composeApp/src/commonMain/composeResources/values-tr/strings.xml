@@ -2607,9 +2607,9 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="settings_continue_watching_order_resume_first_desc">Önce yarım kalanlar, sonra sıradaki bölümler. Biz tahmin ederiz; sen karar verirsin.</string>
     <string name="settings_continue_watching_order_recent">En yeni önce</string>
     <string name="settings_continue_watching_order_recent_desc">Her şeyi en son izlenme zamanına göre sırala</string>
-    <string name="alert_prompt_title">Sonraki bölüm yayınlanınca haber verelim mi?</string>
-    <string name="settings_alerts_prompt_description">Bir diziye neredeyse yetiştiğinde, sonraki bölüm yayınlandığında seni uyarmayı teklif ederiz.</string>
-    <string name="calendar_reminder_card_title">Yeni bölümler yayınlandı</string>
-    <string name="calendar_reminder_note_one">%1$s dizisinin yeni bölümü yayınlandı</string>
-    <string name="calendar_reminder_note_many">%1$d yeni bölüm yayınlandı</string>
+    <string name="alert_prompt_title">Sonraki bölüm yayına girince haber verelim mi?</string>
+    <string name="settings_alerts_prompt_description">Bir diziye neredeyse yetiştiğinde, sonraki bölüm yayına girince seni uyarmayı teklif ederiz.</string>
+    <string name="calendar_reminder_card_title">Yeni bölümler yayında</string>
+    <string name="calendar_reminder_note_one">%1$s dizisinin yeni bölümü yayında</string>
+    <string name="calendar_reminder_note_many">%1$d yeni bölüm yayında</string>
 </resources>

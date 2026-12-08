@@ -2628,9 +2628,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Először a félbehagyottak, aztán a következő epizódok. Mi tippelünk; te döntesz.</string>
     <string name="settings_continue_watching_order_recent">Legfrissebb elöl</string>
     <string name="settings_continue_watching_order_recent_desc">Minden elem rendezése az utolsó megtekintés ideje szerint</string>
-    <string name="alert_prompt_title">Szóljunk, amikor adásba kerül a következő epizód?</string>
-    <string name="settings_alerts_prompt_description">Ha már majdnem utolérted a sorozatot, felajánljuk, hogy szólunk, amikor a következő epizód adásba kerül.</string>
-    <string name="calendar_reminder_card_title">Új epizódok kerültek adásba</string>
-    <string name="calendar_reminder_note_one">%1$s új epizódja adásba került</string>
-    <string name="calendar_reminder_note_many">%1$d új epizód került adásba</string>
+    <string name="alert_prompt_title">Szóljunk, amikor a következő epizód megtekinthető lesz?</string>
+    <string name="settings_alerts_prompt_description">Ha már majdnem utolérted a sorozatot, felajánljuk, hogy szólunk, amikor a következő epizód megtekinthető lesz.</string>
+    <string name="calendar_reminder_card_title">Új epizódok már megtekinthetők</string>
+    <string name="calendar_reminder_note_one">%1$s új epizódja már megtekinthető</string>
+    <string name="calendar_reminder_note_many">%1$d új epizód már megtekinthető</string>
 </resources>

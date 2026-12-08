@@ -2621,9 +2621,9 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="settings_continue_watching_order_resume_first_desc">קודם מה שנצפה חלקית, אחר כך הפרקים הבאים. אנחנו מנחשים; אתה מחליט.</string>
     <string name="settings_continue_watching_order_recent">החדשים ראשונים</string>
     <string name="settings_continue_watching_order_recent_desc">מיון כל הפריטים לפי מועד הצפייה האחרון</string>
-    <string name="alert_prompt_title">להתריע כשהפרק הבא ישודר?</string>
-    <string name="settings_alerts_prompt_description">כשאתה כמעט מעודכן בסדרה, נציע להתריע לך כשהפרק הבא ישודר.</string>
-    <string name="calendar_reminder_card_title">פרקים חדשים שודרו</string>
-    <string name="calendar_reminder_note_one">פרק חדש של %1$s שודר</string>
-    <string name="calendar_reminder_note_many">פרקים חדשים ששודרו: %1$d</string>
+    <string name="alert_prompt_title">להתריע כשהפרק הבא יהיה זמין?</string>
+    <string name="settings_alerts_prompt_description">כשאתה כמעט מעודכן בסדרה, נציע להתריע לך כשהפרק הבא יהיה זמין.</string>
+    <string name="calendar_reminder_card_title">פרקים חדשים זמינים עכשיו</string>
+    <string name="calendar_reminder_note_one">פרק חדש של %1$s זמין עכשיו</string>
+    <string name="calendar_reminder_note_many">פרקים חדשים זמינים: %1$d</string>
 </resources>

@@ -2600,9 +2600,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">先看沒看完的，再看下一集。我們來猜，你說了算。</string>
     <string name="settings_continue_watching_order_recent">最近的優先</string>
     <string name="settings_continue_watching_order_recent_desc">依上次觀看時間排序所有項目</string>
-    <string name="alert_prompt_title">下一集播出時提醒我？</string>
-    <string name="settings_alerts_prompt_description">當你快追上一個節目時，主動提議在下一集播出時提醒你。</string>
-    <string name="calendar_reminder_card_title">新集數已播出</string>
-    <string name="calendar_reminder_note_one">%1$s 新集數已播出</string>
-    <string name="calendar_reminder_note_many">%1$d 集新內容已播出</string>
+    <string name="alert_prompt_title">下一集上線時提醒我？</string>
+    <string name="settings_alerts_prompt_description">當你快追上一個節目時，主動提議在下一集上線時提醒你。</string>
+    <string name="calendar_reminder_card_title">新集數已上線</string>
+    <string name="calendar_reminder_note_one">%1$s 新集數已上線</string>
+    <string name="calendar_reminder_note_many">%1$d 集新內容已上線</string>
 </resources>

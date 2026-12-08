@@ -2401,9 +2401,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">پہلے آدھے دیکھے ہوئے، پھر اگلی اقساط۔ اندازہ ہم لگاتے ہیں؛ فیصلہ آپ کا۔</string>
     <string name="settings_continue_watching_order_recent">تازہ ترین پہلے</string>
     <string name="settings_continue_watching_order_recent_desc">تمام آئٹمز کو آخری بار دیکھنے کے وقت کے مطابق ترتیب دیں</string>
-    <string name="alert_prompt_title">اگلی قسط نشر ہونے پر الرٹ کریں؟</string>
-    <string name="settings_alerts_prompt_description">جب آپ کسی شو کے تقریباً برابر پہنچ جائیں تو اگلی قسط نشر ہونے پر الرٹ کرنے کی پیشکش کی جائے۔</string>
-    <string name="calendar_reminder_card_title">نئی اقساط نشر ہوئیں</string>
-    <string name="calendar_reminder_note_one">%1$s کی نئی قسط نشر ہوئی</string>
-    <string name="calendar_reminder_note_many">نشر ہونے والی نئی اقساط: %1$d</string>
+    <string name="alert_prompt_title">اگلی قسط دستیاب ہونے پر الرٹ کریں؟</string>
+    <string name="settings_alerts_prompt_description">جب آپ کسی شو کے تقریباً برابر پہنچ جائیں تو اگلی قسط دستیاب ہونے پر الرٹ کرنے کی پیشکش کی جائے۔</string>
+    <string name="calendar_reminder_card_title">نئی اقساط اب دستیاب ہیں</string>
+    <string name="calendar_reminder_note_one">%1$s کی نئی قسط اب دستیاب ہے</string>
+    <string name="calendar_reminder_note_many">نئی اقساط اب دستیاب: %1$d</string>
 </resources>

@@ -2615,9 +2615,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Najprv rozpozerané, potom ďalšie epizódy. My hádame; ty rozhoduješ.</string>
     <string name="settings_continue_watching_order_recent">Najnovšie prvé</string>
     <string name="settings_continue_watching_order_recent_desc">Zoradiť všetko podľa posledného sledovania</string>
-    <string name="alert_prompt_title">Upozorniť, keď sa odvysiela ďalšia epizóda?</string>
-    <string name="settings_alerts_prompt_description">Keď seriál skoro dobehneš, ponúkneme upozornenie na odvysielanie ďalšej epizódy.</string>
-    <string name="calendar_reminder_card_title">Odvysielané nové epizódy</string>
-    <string name="calendar_reminder_note_one">Odvysielaná nová epizóda: %1$s</string>
-    <string name="calendar_reminder_note_many">Nové epizódy odvysielané: %1$d</string>
+    <string name="alert_prompt_title">Upozorniť, keď bude ďalšia epizóda dostupná?</string>
+    <string name="settings_alerts_prompt_description">Keď seriál skoro dobehneš, ponúkneme upozornenie, keď bude ďalšia epizóda dostupná.</string>
+    <string name="calendar_reminder_card_title">Nové epizódy sú dostupné</string>
+    <string name="calendar_reminder_note_one">Dostupná nová epizóda: %1$s</string>
+    <string name="calendar_reminder_note_many">Nové epizódy dostupné: %1$d</string>
 </resources>

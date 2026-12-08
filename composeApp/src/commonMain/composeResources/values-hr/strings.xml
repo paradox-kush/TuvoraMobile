@@ -2495,9 +2495,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Prvo napola odgledano, zatim sljedeće epizode. Mi nagađamo; ti odlučuješ.</string>
     <string name="settings_continue_watching_order_recent">Najnovije prvo</string>
     <string name="settings_continue_watching_order_recent_desc">Poredaj sve prema zadnjem gledanju</string>
-    <string name="alert_prompt_title">Upozoriti te kad se emitira sljedeća epizoda?</string>
-    <string name="settings_alerts_prompt_description">Kad gotovo sustigneš seriju, ponudit ćemo upozorenje kad se emitira sljedeća epizoda.</string>
-    <string name="calendar_reminder_card_title">Emitirane nove epizode</string>
-    <string name="calendar_reminder_note_one">Emitirana nova epizoda: %1$s</string>
-    <string name="calendar_reminder_note_many">Novih epizoda emitirano: %1$d</string>
+    <string name="alert_prompt_title">Upozoriti te kad sljedeća epizoda bude dostupna?</string>
+    <string name="settings_alerts_prompt_description">Kad gotovo sustigneš seriju, ponudit ćemo upozorenje kad sljedeća epizoda bude dostupna.</string>
+    <string name="calendar_reminder_card_title">Nove epizode su dostupne</string>
+    <string name="calendar_reminder_note_one">Dostupna nova epizoda: %1$s</string>
+    <string name="calendar_reminder_note_many">Novih epizoda dostupno: %1$d</string>
 </resources>

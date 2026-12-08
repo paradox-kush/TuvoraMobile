@@ -2542,9 +2542,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">الأعمال التي بدأت مشاهدتها أولًا، ثم الحلقات التالية. نحن نخمّن؛ وأنت تقرر.</string>
     <string name="settings_continue_watching_order_recent">الأحدث أولًا</string>
     <string name="settings_continue_watching_order_recent_desc">رتّب كل العناصر حسب آخر مرة شاهدتها فيها</string>
-    <string name="alert_prompt_title">تنبيهك عند عرض الحلقة التالية؟</string>
-    <string name="settings_alerts_prompt_description">عندما تكاد تلحق بمسلسل ما، سنعرض عليك تنبيهك عند عرض الحلقة التالية.</string>
-    <string name="calendar_reminder_card_title">عُرضت حلقات جديدة</string>
-    <string name="calendar_reminder_note_one">عُرضت حلقة جديدة من %1$s</string>
-    <string name="calendar_reminder_note_many">الحلقات الجديدة التي عُرضت: %1$d</string>
+    <string name="alert_prompt_title">تنبيهك عندما تصبح الحلقة التالية متاحة؟</string>
+    <string name="settings_alerts_prompt_description">عندما تكاد تلحق بمسلسل ما، سنعرض عليك تنبيهك عندما تصبح الحلقة التالية متاحة.</string>
+    <string name="calendar_reminder_card_title">حلقات جديدة متاحة الآن</string>
+    <string name="calendar_reminder_note_one">حلقة جديدة من %1$s متاحة الآن</string>
+    <string name="calendar_reminder_note_many">حلقات جديدة متاحة الآن: %1$d</string>
 </resources>

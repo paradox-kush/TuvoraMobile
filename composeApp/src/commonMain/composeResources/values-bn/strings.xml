@@ -2538,9 +2538,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">আগে অর্ধেক দেখা জিনিস, তারপর পরের পর্বগুলো। আমরা আন্দাজ করি; সিদ্ধান্ত তোমার।</string>
     <string name="settings_continue_watching_order_recent">সর্বশেষটি আগে</string>
     <string name="settings_continue_watching_order_recent_desc">সবকিছু শেষ কবে দেখেছ সেই অনুযায়ী সাজাও</string>
-    <string name="alert_prompt_title">পরের পর্ব সম্প্রচারিত হলে জানাব?</string>
-    <string name="settings_alerts_prompt_description">কোনো শো প্রায় ধরে ফেললে, পরের পর্ব সম্প্রচারিত হলে জানানোর প্রস্তাব দেওয়া হবে।</string>
-    <string name="calendar_reminder_card_title">নতুন পর্ব সম্প্রচারিত হয়েছে</string>
-    <string name="calendar_reminder_note_one">%1$s-এর নতুন পর্ব সম্প্রচারিত হয়েছে</string>
-    <string name="calendar_reminder_note_many">%1$dটি নতুন পর্ব সম্প্রচারিত হয়েছে</string>
+    <string name="alert_prompt_title">পরের পর্ব রিলিজ হলে জানাব?</string>
+    <string name="settings_alerts_prompt_description">কোনো শো প্রায় ধরে ফেললে, পরের পর্ব রিলিজ হলে জানানোর প্রস্তাব দেওয়া হবে।</string>
+    <string name="calendar_reminder_card_title">নতুন পর্ব রিলিজ হয়েছে</string>
+    <string name="calendar_reminder_note_one">%1$s-এর নতুন পর্ব রিলিজ হয়েছে</string>
+    <string name="calendar_reminder_note_many">%1$dটি নতুন পর্ব রিলিজ হয়েছে</string>
 </resources>

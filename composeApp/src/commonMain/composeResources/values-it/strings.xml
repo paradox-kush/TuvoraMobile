@@ -2613,9 +2613,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Prima le cose a metà, poi i prossimi episodi. Noi tiriamo a indovinare; tu decidi.</string>
     <string name="settings_continue_watching_order_recent">Più recenti prima</string>
     <string name="settings_continue_watching_order_recent_desc">Ordina tutto in base a quando l’hai guardato l’ultima volta</string>
-    <string name="alert_prompt_title">Avvisarti quando va in onda il prossimo episodio?</string>
-    <string name="settings_alerts_prompt_description">Quando sei quasi in pari con una serie, ti proponiamo di avvisarti quando va in onda il prossimo episodio.</string>
-    <string name="calendar_reminder_card_title">Nuovi episodi andati in onda</string>
-    <string name="calendar_reminder_note_one">Nuovo episodio di %1$s andato in onda</string>
-    <string name="calendar_reminder_note_many">%1$d nuovi episodi andati in onda</string>
+    <string name="alert_prompt_title">Avvisarti quando il prossimo episodio sarà disponibile?</string>
+    <string name="settings_alerts_prompt_description">Quando sei quasi in pari con una serie, ti proponiamo di avvisarti quando il prossimo episodio sarà disponibile.</string>
+    <string name="calendar_reminder_card_title">Nuovi episodi disponibili</string>
+    <string name="calendar_reminder_note_one">Nuovo episodio di %1$s disponibile</string>
+    <string name="calendar_reminder_note_many">%1$d nuovi episodi disponibili</string>
 </resources>

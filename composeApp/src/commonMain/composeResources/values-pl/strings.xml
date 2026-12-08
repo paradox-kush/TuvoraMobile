@@ -2577,9 +2577,9 @@
     <string name="settings_continue_watching_order_resume_first_desc">Najpierw to, co w połowie, potem kolejne odcinki. My zgadujemy, ty decydujesz.</string>
     <string name="settings_continue_watching_order_recent">Najnowsze najpierw</string>
     <string name="settings_continue_watching_order_recent_desc">Sortuj wszystko według ostatniego oglądania</string>
-    <string name="alert_prompt_title">Dać znać, gdy wyemitowany zostanie następny odcinek?</string>
-    <string name="settings_alerts_prompt_description">Gdy prawie nadrobisz serial, zaproponujemy alert o emisji następnego odcinka.</string>
-    <string name="calendar_reminder_card_title">Wyemitowano nowe odcinki</string>
-    <string name="calendar_reminder_note_one">Wyemitowano nowy odcinek: %1$s</string>
-    <string name="calendar_reminder_note_many">Nowe odcinki wyemitowane: %1$d</string>
+    <string name="alert_prompt_title">Dać znać, gdy następny odcinek będzie dostępny?</string>
+    <string name="settings_alerts_prompt_description">Gdy prawie nadrobisz serial, zaproponujemy alert, gdy następny odcinek będzie dostępny.</string>
+    <string name="calendar_reminder_card_title">Nowe odcinki są już dostępne</string>
+    <string name="calendar_reminder_note_one">Już dostępny nowy odcinek: %1$s</string>
+    <string name="calendar_reminder_note_many">Nowe odcinki dostępne: %1$d</string>
 </resources>

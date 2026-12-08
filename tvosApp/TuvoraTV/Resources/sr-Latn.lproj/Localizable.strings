@@ -554,6 +554,6 @@
 "tv:settings_top_shelf_new_episodes" = "Nove epizode";
 "tv:settings_top_shelf_title" = "TOP SHELF";
 "tv:topshelf_channel_unavailable" = "Taj kanal trenutno nije dostupan.";
-"New episodes aired" = "Emitovane su nove epizode";
-"New episode of %@ aired" = "Emitovana je nova epizoda serije %@";
-"%d new episodes aired" = "Emitovano je %d novih epizoda";
+"New episodes are out" = "Nove epizode su dostupne";
+"New episode of %@ is out" = "Dostupna je nova epizoda serije %@";
+"%d new episodes are out" = "Dostupno je %d novih epizoda";
