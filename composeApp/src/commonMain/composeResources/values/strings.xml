@@ -1052,7 +1052,7 @@
     <string name="settings_meta_trailers_description">Trailer rail and playback shortcuts.</string>
     <string name="settings_notifications_disabled_in_app">Notifications are currently disabled in Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Episode release alerts</string>
-    <string name="settings_notifications_episode_release_alerts_description">We'll tell you when a new episode has aired. Whether your sources have it yet is between you and them.</string>
+    <string name="settings_notifications_episode_release_alerts_description">Schedule local notifications when a new episode for a saved show becomes available.</string>
     <string name="settings_notifications_permission_disabled">System notifications are disabled for Tuvora. Enable them to receive alerts and test notifications.</string>
     <string name="settings_notifications_scheduled_count">%1$d release alerts are currently scheduled on this device.</string>
     <string name="settings_notifications_section_alerts">ALERTS</string>
@@ -1911,7 +1911,7 @@
     <string name="library_remove_message">Remove %1$s from your library?</string>
     <string name="library_remove_title">Remove from Library?</string>
     <string name="media_movie">Movie</string>
-    <string name="notifications_channel_episode_releases_description">Alerts when a show you follow airs a new episode.</string>
+    <string name="notifications_channel_episode_releases_description">Alerts when a saved show's new episode is released.</string>
     <string name="notifications_test_preview_body">Preview episode release alert.</string>
     <string name="notifications_test_send_failed">Failed to send a test notification.</string>
     <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
@@ -2155,10 +2155,10 @@
     <string name="media_movies">Movies</string>
     <string name="media_series">Series</string>
     <string name="media_tv">TV</string>
-    <string name="notifications_episode_release_body_code">%1$s aired today</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s aired today</string>
-    <string name="notifications_episode_release_body_generic">A new episode aired today</string>
-    <string name="notifications_episode_release_body_title">%1$s aired today</string>
+    <string name="notifications_episode_release_body_code">%1$s is out now</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s is out now</string>
+    <string name="notifications_episode_release_body_generic">A new episode is out now</string>
+    <string name="notifications_episode_release_body_title">%1$s is out now</string>
     <string name="notifications_channel_episode_releases_name">Episode Releases</string>
     <string name="parental_alcohol">Alcohol/Drugs</string>
     <string name="parental_frightening">Frightening</string>
