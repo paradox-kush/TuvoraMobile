@@ -78,8 +78,11 @@ object StalkerVodCommandPolicy {
     private val FILE_CMD = Regex("""/media/file_\d+""")
 }
 
-/** Why a Stalker `create_link` gave no link. Never empty: a refusal is shown with its reason. */
-enum class StalkerLinkRefusal { SESSION_LIMIT, NOTHING_TO_PLAY, ACCESS_DENIED, LINK_FAULT, PORTAL_ERROR, NO_LINK, REQUEST_FAILED }
+/**
+ * Why a Stalker `create_link` gave no link. Never empty: a refusal is shown with its reason.
+ * [UNREACHABLE] (UX189): the portal never answered (refused, DNS, timeout); [REQUEST_FAILED]: it answered an HTTP error.
+ */
+enum class StalkerLinkRefusal { SESSION_LIMIT, NOTHING_TO_PLAY, ACCESS_DENIED, LINK_FAULT, PORTAL_ERROR, NO_LINK, REQUEST_FAILED, UNREACHABLE }
 
 /** The answer of one create_link. */
 sealed interface StalkerLinkResult {
@@ -89,6 +92,10 @@ sealed interface StalkerLinkResult {
 
 /** Pure reading of a create_link `js` reply (`cmd` + `error`) against the portal origin. */
 object StalkerCreateLinkReply {
+
+    /** A create_link that threw: an HTTP answer is a failed request; no answer at all means the portal was unreachable. */
+    fun transportFailure(httpStatus: Int?): StalkerLinkRefusal =
+        if (httpStatus == null) StalkerLinkRefusal.UNREACHABLE else StalkerLinkRefusal.REQUEST_FAILED
 
     fun parse(cmd: String?, error: String?, portalOrigin: String): StalkerLinkResult {
         val url = urlOf(cmd, portalOrigin)

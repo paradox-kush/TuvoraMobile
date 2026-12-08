@@ -2607,4 +2607,27 @@
     <string name="subtitle_shadow_size">Kích thước bóng</string>
     <string name="subtitle_outline_width">Độ rộng viền</string>
     <string name="subtitle_reset_appearance">Đặt lại giao diện</string>
+    <string name="notifications_alert_title_batch">%1$d tập mới đã phát hành</string>
+    <string name="notifications_alert_body_same_show">%1$d tập mới vừa phát hành</string>
+    <string name="notifications_alert_body_list">Đã phát hành: %1$s</string>
+    <string name="notifications_alert_body_list_more">Đã phát hành: %1$s và %2$d mục khác</string>
+    <string name="notifications_alert_less_often">Bạn đã bỏ qua mấy thông báo gần đây, nên chúng tôi sẽ gửi ít hơn. Công bằng thôi. Thay đổi trong Cài đặt</string>
+    <string name="notifications_away_title_one">Trong lúc bạn vắng mặt: một chương trình bạn xem đã phát hành tập mới</string>
+    <string name="notifications_away_title_many">Trong lúc bạn vắng mặt: %1$d chương trình của bạn đã phát hành tập mới</string>
+    <string name="notifications_away_body_names">%1$s. Đây là lời nhắc duy nhất bạn nhận được. Tắt trong Cài đặt › Thông báo.</string>
+    <string name="notifications_away_body_count">Mở Tuvora để xem. Đây là lời nhắc duy nhất bạn nhận được. Tắt trong Cài đặt › Thông báo.</string>
+    <string name="notifications_private_show_name">Một chương trình bạn theo dõi</string>
+    <string name="settings_notifications_pause_all_title">Tạm dừng tất cả</string>
+    <string name="settings_notifications_pause_all_description">Không nhắc nhở, không thông báo, không ngoại lệ. Lựa chọn bên dưới của bạn được giữ nguyên cho đến khi bạn quay lại.</string>
+    <string name="settings_notifications_private_names_title">Ẩn tên chương trình</string>
+    <string name="settings_notifications_private_names_description">Thông báo sẽ hiện “một chương trình bạn theo dõi” thay vì tên. Dành cho lúc màn hình khóa của bạn có khán giả.</string>
+    <string name="settings_continue_watching_order_resume_first">Xem tiếp từ chỗ đang dở</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Phim xem dở lên trước, rồi đến các tập tiếp theo. Chúng tôi đoán; bạn quyết định.</string>
+    <string name="settings_continue_watching_order_recent">Mới nhất trước</string>
+    <string name="settings_continue_watching_order_recent_desc">Sắp xếp mọi mục theo lần xem gần nhất</string>
+    <string name="alert_prompt_title">Báo cho bạn khi tập tiếp theo phát sóng?</string>
+    <string name="settings_alerts_prompt_description">Khi bạn gần theo kịp một chương trình, đề nghị báo khi tập tiếp theo phát sóng.</string>
+    <string name="calendar_reminder_card_title">Tập mới đã phát sóng</string>
+    <string name="calendar_reminder_note_one">Tập mới của %1$s đã phát sóng</string>
+    <string name="calendar_reminder_note_many">%1$d tập mới đã phát sóng</string>
 </resources>

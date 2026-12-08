@@ -1052,7 +1052,7 @@
     <string name="settings_meta_trailers_description">Trailer rail and playback shortcuts.</string>
     <string name="settings_notifications_disabled_in_app">Notifications are currently disabled in Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Episode release alerts</string>
-    <string name="settings_notifications_episode_release_alerts_description">We'll tell you when a new episode has aired. Whether your sources have it yet is between you and them.</string>
+    <string name="settings_notifications_episode_release_alerts_description">Schedule local notifications when a new episode for a saved show becomes available.</string>
     <string name="settings_notifications_permission_disabled">System notifications are disabled for Tuvora. Enable them to receive alerts and test notifications.</string>
     <string name="settings_notifications_scheduled_count">%1$d release alerts are currently scheduled on this device.</string>
     <string name="settings_notifications_section_alerts">ALERTS</string>
@@ -1849,6 +1849,7 @@
     <string name="external_player_unavailable">No external player is available</string>
     <string name="trailer_close">Close trailer</string>
     <string name="trailer_unable_to_play">Unable to play trailer</string>
+    <string name="trailer_stalled">The trailer stopped loading.</string>
     <string name="trakt_lists_load_failed">Failed to load Trakt lists</string>
     <string name="trakt_lists_update_failed">Failed to update Trakt lists</string>
     <string name="tracking_lists_update_failed">Failed to update tracking lists</string>
@@ -1910,7 +1911,7 @@
     <string name="library_remove_message">Remove %1$s from your library?</string>
     <string name="library_remove_title">Remove from Library?</string>
     <string name="media_movie">Movie</string>
-    <string name="notifications_channel_episode_releases_description">Alerts when a show you follow airs a new episode.</string>
+    <string name="notifications_channel_episode_releases_description">Alerts when a saved show's new episode is released.</string>
     <string name="notifications_test_preview_body">Preview episode release alert.</string>
     <string name="notifications_test_send_failed">Failed to send a test notification.</string>
     <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
@@ -2154,10 +2155,10 @@
     <string name="media_movies">Movies</string>
     <string name="media_series">Series</string>
     <string name="media_tv">TV</string>
-    <string name="notifications_episode_release_body_code">%1$s aired today</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s aired today</string>
-    <string name="notifications_episode_release_body_generic">A new episode aired today</string>
-    <string name="notifications_episode_release_body_title">%1$s aired today</string>
+    <string name="notifications_episode_release_body_code">%1$s is out now</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s is out now</string>
+    <string name="notifications_episode_release_body_generic">A new episode is out now</string>
+    <string name="notifications_episode_release_body_title">%1$s is out now</string>
     <string name="notifications_channel_episode_releases_name">Episode Releases</string>
     <string name="parental_alcohol">Alcohol/Drugs</string>
     <string name="parental_frightening">Frightening</string>
@@ -2829,7 +2830,7 @@
     <string name="compose_livetv_error_reason_connections">Your provider allows fewer connections than you are using. Close another device and retry.</string>
     <string name="compose_livetv_error_reason_provider_down">The provider's server had a problem. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_link">The provider did not give a stream link for this channel.</string>
-    <string name="compose_livetv_error_reason_network">Couldn't reach the provider. Check your connection.</string>
+    <string name="compose_livetv_error_reason_network">Can’t reach this playlist’s server. Check your connection, then retry.</string>
     <string name="compose_livetv_error_reason_unsupported">This device can't read this stream.</string>
     <string name="compose_livetv_error_reason_not_started">The stream did not start, even after a few tries. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_provider_no_data">The provider's server sent no video. Try again later, or check with your provider.</string>
@@ -2953,6 +2954,8 @@
     <string name="provider_source_resolve_failed">Could not open this source. Try again or choose another source.</string>
     <string name="provider_source_session_limit">Your provider says too many screens are in use</string>
     <string name="provider_source_nothing_to_play">The portal has nothing to play for this title</string>
+    <string name="provider_source_unreachable">Can’t reach this playlist’s server. Check your connection, then retry.</string>
+    <string name="streams_empty_playlist_item_failed">Couldn’t get this from your playlist. Check your connection, then retry.</string>
     <string name="provider_source_access_denied">The portal refused this title for your account</string>
     <!-- Recordings (wave 3) -->
     <string name="recordings_title">Recordings</string>
@@ -3108,11 +3111,11 @@
     <string name="calendar_settings">Calendar settings</string>
     <string name="calendar_when_new">New</string>
     <string name="calendar_when_tonight">Tonight</string>
-    <string name="calendar_reminder_card_title">New episodes are out</string>
+    <string name="calendar_reminder_card_title">New episodes aired</string>
     <string name="calendar_reminder_more">+%1$d more</string>
     <string name="calendar_reminder_dismiss">Got it</string>
-    <string name="calendar_reminder_note_one">New episode of %1$s is out</string>
-    <string name="calendar_reminder_note_many">%1$d new episodes are out</string>
+    <string name="calendar_reminder_note_one">New episode of %1$s aired</string>
+    <string name="calendar_reminder_note_many">%1$d new episodes aired</string>
     <string name="calendar_previous_month">Previous month</string>
     <string name="calendar_next_month">Next month</string>
     <string name="calendar_weekday_1">Mon</string>
@@ -3172,11 +3175,11 @@
     <string name="settings_alerts_shows_count">%1$d of %2$d</string>
     <string name="settings_alerts_shows_empty">Save a show or start watching one and it will appear here.</string>
     <string name="settings_alerts_prompt_title">Ask at the end of an episode</string>
-    <string name="settings_alerts_prompt_description">When you are nearly caught up on a show, offer to alert you when the next episode is out.</string>
+    <string name="settings_alerts_prompt_description">When you're nearly caught up on a show, offer to alert you when the next episode airs.</string>
     <string name="settings_alerts_denied_title">Notifications are off for Tuvora</string>
     <string name="settings_alerts_denied_body">Turn them on in your phone's settings to get episode alerts.</string>
     <string name="settings_alerts_denied_button">Open phone settings</string>
-    <string name="alert_prompt_title">Alert me when the next episode is out?</string>
+    <string name="alert_prompt_title">Alert me when the next episode airs?</string>
     <string name="alert_prompt_body">You are nearly caught up on %1$s. One alert a day at most, around %2$s.</string>
     <string name="alert_prompt_accept">Alert me</string>
     <string name="alert_prompt_decline">Not now</string>
@@ -3184,14 +3187,14 @@
     <string name="calendar_alert_chip_on">Alert me · On</string>
     <string name="calendar_alert_chip_off">Alert me · Off</string>
     <string name="calendar_alert_change_in_settings">Change in Settings</string>
-    <string name="notifications_alert_title_batch">%1$d new episodes aired</string>
-    <string name="notifications_alert_body_same_show">%1$d new episodes aired today</string>
-    <string name="notifications_alert_body_list">%1$s aired today</string>
-    <string name="notifications_alert_body_list_more">%1$s and %2$d more aired today</string>
+    <string name="notifications_alert_title_batch">%1$d new episodes are out</string>
+    <string name="notifications_alert_body_same_show">%1$d new episodes are out now</string>
+    <string name="notifications_alert_body_list">Out now: %1$s</string>
+    <string name="notifications_alert_body_list_more">Out now: %1$s and %2$d more</string>
     <string name="notifications_alert_less_often">You skipped the last few, so we're sending fewer. Fair enough. Change in Settings</string>
 
-    <string name="notifications_away_title_one">While you were out: a show you watch aired a new episode</string>
-    <string name="notifications_away_title_many">While you were out: %1$d of your shows aired new episodes</string>
+    <string name="notifications_away_title_one">While you were away: a new episode of a show you watch is out</string>
+    <string name="notifications_away_title_many">While you were away: new episodes of %1$d of your shows are out</string>
     <string name="notifications_away_names_two">%1$s and %2$s</string>
     <string name="notifications_away_body_names">%1$s. That's the only nudge you get. Turn it off in Settings › Notifications.</string>
     <string name="notifications_away_body_count">Open Tuvora to see them. That's the only nudge you get. Turn it off in Settings › Notifications.</string>

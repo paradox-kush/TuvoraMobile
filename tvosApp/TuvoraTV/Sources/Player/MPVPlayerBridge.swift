@@ -358,6 +358,12 @@ final class MPVPlayerViewController: UIViewController {
     private lazy var nowPlayingController = PlayerNowPlayingController(owner: self)
     private lazy var eventQueue = DispatchQueue(label: "mpv-events", qos: .userInitiated)
 
+    /// B191: every value Main reads, observed and copied out on the event queue (shared with iOS:
+    /// iosApp/Player/MPVPropertyShadow.swift). Main, the Kotlin 250 ms poll and the track/path readers
+    /// read THIS, never mpv: a synchronous mpv_get_property queues behind the core lock, which a stalled
+    /// live demuxer holds for seconds (same freeze class as B187, which moved the writes off Main).
+    let propertyShadow = MPVPropertyShadow()
+
     /// Live pause / rewind: the observed `demuxer-cache-state` seekable ranges (see MPVLiveCache.swift).
     let seekableRanges = MPVSeekableRangesStore()
     /// Whether `demuxer-cache-state` is observed yet. Touched only on the serial mpv queue.
@@ -409,16 +415,9 @@ final class MPVPlayerViewController: UIViewController {
     /// Frame rate for the CMSampleBuffer duration, cached off the same poll.
     var currentRenderFrameRate: Double { cachedRenderFrameRate }
 
-    // Video dimensions for the PiP capture's aspect handling. The fork caches these behind a
-    // media-info refresh; we read mpv directly, same source its snapshot JSON already uses.
-    var currentVideoWidth: Int {
-        let w = getInt("video-params/w")
-        return w > 0 ? w : 0
-    }
-    var currentVideoHeight: Int {
-        let h = getInt("video-params/h")
-        return h > 0 ? h : 0
-    }
+    // Video dimensions for the PiP capture's aspect handling, from the observed shadow (B191).
+    var currentVideoWidth: Int { Int(propertyShadow.videoSize.width) }
+    var currentVideoHeight: Int { Int(propertyShadow.videoSize.height) }
 
     // The fork carries a Metal device-loss recovery subsystem (part of a larger bridge rework we
     // did not take) and the PiP code consults it before re-arming capture. We have no such
@@ -860,14 +859,19 @@ final class MPVPlayerViewController: UIViewController {
         checkError(mpv_initialize(mpv))
         applyAudioLanguagePreferences(preferredAudioLanguages)
 
-        // Observe properties
-        mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "paused-for-cache", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "core-idle", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "eof-reached", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "seeking", MPV_FORMAT_FLAG)
-        mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE)
-        mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_INT64)
+        // B191: observe every property this bridge reads. The values land in propertyShadow on the event
+        // queue, so Main never has to take mpv's core lock to read them (iOS does the same).
+        for (name, format) in MPVPlaybackProperties.observed {
+            let mpvFormat: mpv_format
+            switch format {
+            case .flag: mpvFormat = MPV_FORMAT_FLAG
+            case .int64: mpvFormat = MPV_FORMAT_INT64
+            case .double: mpvFormat = MPV_FORMAT_DOUBLE
+            case .string: mpvFormat = MPV_FORMAT_STRING
+            case .node: mpvFormat = MPV_FORMAT_NODE
+            }
+            mpv_observe_property(mpv, 0, name, mpvFormat)
+        }
         // Decode-health telemetry: handled on the event queue into DecodeHealthShadow, never forwarded to Main.
         for (name, format) in DecodeHealthShadow.observed {
             mpv_observe_property(mpv, 0, name, format)
@@ -967,11 +971,8 @@ final class MPVPlayerViewController: UIViewController {
         } else {
             command("loadfile", args: [request.urlString, "replace"])
         }
-        if let audioUrl = request.audioUrl, !audioUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.command("audio-add", args: [audioUrl, "select"], checkForErrors: false)
-            }
-        }
+        // A split source's audio arrives inside the loadfile options (`audio-files-append`, Kotlin MpvExternalAudio).
+        // No post-load `audio-add`: mpv refuses it while this loadfile is pending, which left trailers silent.
 
         for subtitle in request.subtitles {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -1032,7 +1033,7 @@ final class MPVPlayerViewController: UIViewController {
     /// "Start from beginning": reopen at 0:00 on this player. mpv drops a seek issued before playback
     /// initialises, and a slow resume is stuck exactly there, so reload with a start position instead.
     func restartFromBeginning() {
-        guard mpv != nil, let path = getString("path") else { return }
+        guard mpv != nil, let path = propertyShadow.snapshot.path else { return }
         clearPlaybackError()
         applyRequestHeaders(activeRequestHeaders)
         command("loadfile", args: [path, "replace", "-1", "start=0"])
@@ -1040,10 +1041,11 @@ final class MPVPlayerViewController: UIViewController {
 
     func retryPlayback() {
         guard mpv != nil else { return }
-        if let path = getString("path") {
+        let observed = propertyShadow.snapshot
+        if let path = observed.path {
             clearPlaybackError()
             applyRequestHeaders(activeRequestHeaders)
-            let pos = getDouble("time-pos")
+            let pos = observed.timePos
             // Reopen AT the position rather than seeking 0.5 s later — mpv drops a seek that lands
             // before playback is initialised, so the retry used to restart from 0:00 (B59b).
             if pos > 0 {
@@ -1142,7 +1144,7 @@ final class MPVPlayerViewController: UIViewController {
         preferredAudioLanguages = languages
         guard mpv != nil else { return }
         setStringProperty("alang", languages.joined(separator: ","))
-        if let currentId = getString("aid"), Int(currentId) != nil {
+        if let currentId = propertyShadow.snapshot.aid, Int(currentId) != nil {
             setStringProperty("aid", currentId)
         }
         setStringProperty("aid", "auto")
@@ -1186,28 +1188,16 @@ final class MPVPlayerViewController: UIViewController {
 
     func removeExternalSubtitles() {
         guard mpv != nil else { return }
-        let count = getInt("track-list/count")
-        for i in stride(from: count - 1, through: 0, by: -1) {
-            let type = getString("track-list/\(i)/type") ?? ""
-            let external = getFlag("track-list/\(i)/external")
-            if type == "sub" && external {
-                let id = getInt("track-list/\(i)/id")
-                command("sub-remove", args: ["\(id)"], checkForErrors: false)
-            }
+        for track in propertyShadow.snapshot.tracks.reversed() where track.type == "sub" && track.external {
+            command("sub-remove", args: ["\(track.id)"], checkForErrors: false)
         }
         setStringProperty("sid", "no")
     }
 
     func removeExternalSubtitlesAndSelect(_ trackId: Int) {
         guard mpv != nil else { return }
-        let count = getInt("track-list/count")
-        for i in stride(from: count - 1, through: 0, by: -1) {
-            let type = getString("track-list/\(i)/type") ?? ""
-            let external = getFlag("track-list/\(i)/external")
-            if type == "sub" && external {
-                let id = getInt("track-list/\(i)/id")
-                command("sub-remove", args: ["\(id)"], checkForErrors: false)
-            }
+        for track in propertyShadow.snapshot.tracks.reversed() where track.type == "sub" && track.external {
+            command("sub-remove", args: ["\(track.id)"], checkForErrors: false)
         }
         if trackId >= 0 {
             selectSubtitle(trackId)
@@ -1377,18 +1367,17 @@ final class MPVPlayerViewController: UIViewController {
     /// Only reads cheap scalar properties; does NOT re-enumerate tracks.
     func refreshPlaybackState() {
         guard mpv != nil else { return }
-        let duration = getDouble("duration")
-        let position = getDouble("time-pos")
-        let cached = getDouble("demuxer-cache-time")
-        let speed = getDouble("speed")
-        let paused = getFlag("pause")
-        let eofReached = getFlag("eof-reached")
-        let idle = getFlag("core-idle")
-        let seeking = getFlag("seeking")
-        let bufferingCache = getFlag("paused-for-cache")
+        // B191: Main (Kotlin 250 ms poll + event hops) reads the observed shadow, never mpv itself.
+        let observed = propertyShadow.snapshot
+        let duration = observed.duration
+        let position = observed.timePos
+        let cached = observed.demuxerCacheTime
+        let speed = observed.speed
+        let paused = observed.paused
+        let eofReached = observed.eofReached
 
-        isPlayerLoading = (idle && !paused && !eofReached) || seeking || bufferingCache
-        isPlayerPlaying = !paused && !idle && !eofReached
+        isPlayerLoading = observed.isLoading
+        isPlayerPlaying = observed.isPlaying
         isPlayerEnded = eofReached
         // Mirrored for the PiP paths, which run on Main — including inside the Home-swipe gesture
         // and AVKit's delegate callbacks. Reading these from mpv there means mpv_get_property, which
@@ -1409,7 +1398,9 @@ final class MPVPlayerViewController: UIViewController {
         }
         durationMs = Int64(duration * 1000)
         positionMs = Int64(max(position, 0) * 1000)
-        bufferedMs = Int64(max(position + cached, 0) * 1000)
+        // B258: demuxer-cache-time is the LAST buffered timestamp (mpv manual: "returns the last timestamp of buffered
+        // data"), not a duration, so adding the position doubled it and the freeze policy always took its 2 s fast path.
+        bufferedMs = Int64(max(cached, position, 0) * 1000)
         currentSpeed = Float(speed > 0 ? speed : 1.0)
 
         // PiP frame capture reads position and frame rate for every CMSampleBuffer it enqueues.
@@ -1418,16 +1409,10 @@ final class MPVPlayerViewController: UIViewController {
         // mpv read behind a shadow copy). Cache here on the existing 250ms poll and interpolate.
         cachedPositionSeconds = max(position, 0)
         cachedPositionSampledAt = CACurrentMediaTime()
-        let sampledFps = getDouble("estimated-vf-fps")
-        if sampledFps.isFinite && sampledFps > 1 {
-            cachedRenderFrameRate = sampledFps
-        } else {
-            let container = getDouble("container-fps")
-            if container.isFinite && container > 1 { cachedRenderFrameRate = container }
-        }
+        cachedRenderFrameRate = observed.renderFrameRate
 
         if isLiveStream {
-            if liveVideoFormatPolls % 4 == 0 { refreshLiveVideoFormat() }
+            if liveVideoFormatPolls % 4 == 0 { refreshLiveVideoFormat(observed) }
             liveVideoFormatPolls &+= 1
         }
 
@@ -1436,11 +1421,11 @@ final class MPVPlayerViewController: UIViewController {
         // Advanced at read time here (this poll), which is the correct pattern — a callback-driven
         // count plateaus once the estimate settles. Floor of 1.0 fps matches Kotlin's
         // MpvVideoOutputSignal.MIN_LIVE_FPS so all platforms agree on "the picture is alive".
-        hasVideoTrack = !(getString("video-format") ?? "").isEmpty
-        if getDouble("estimated-vf-fps") >= 1 { videoFrameTicks &+= 1 }
+        hasVideoTrack = !(observed.videoFormat ?? "").isEmpty
+        if observed.estimatedVfFps >= 1 { videoFrameTicks &+= 1 }
         // VO-level counters for the playback snapshot; see the property declarations.
-        voDroppedFrames = Int64(getInt("frame-drop-count"))
-        voDelayedFrames = Int64(getInt("vo-delayed-frame-count"))
+        voDroppedFrames = observed.frameDropCount
+        voDelayedFrames = observed.voDelayedFrameCount
 
         let shouldPublishNowPlayingState = !isPlayerLoading || isPlayerPlaying || durationMs > 0 || positionMs > 0
         if shouldPublishNowPlayingState {
@@ -1448,19 +1433,19 @@ final class MPVPlayerViewController: UIViewController {
         }
     }
 
-    private func refreshLiveVideoFormat() {
+    private func refreshLiveVideoFormat(_ observed: MPVPlaybackProperties) {
         // While video is idled (display switch, background) video-params is empty: keep the last format.
         guard !videoIdledForDisplaySwitch else { return }
-        let width = getInt("video-params/w")
-        let height = getInt("video-params/h")
+        let width = observed.videoWidth
+        let height = observed.videoHeight
         guard width > 0, height > 0 else { return }
         let format = TvVideoFormat(
-            containerFps: getDouble("container-fps"),
-            estimatedFps: getDouble("estimated-vf-fps"),
+            containerFps: observed.containerFps,
+            estimatedFps: observed.estimatedVfFps,
             width: Int32(width),
             height: Int32(height),
-            codec: (getString("current-tracks/video/codec") ?? "").lowercased(),
-            gamma: (getString("video-params/gamma") ?? "").lowercased()
+            codec: (observed.videoCodec ?? "").lowercased(),
+            gamma: (observed.videoGamma ?? "").lowercased()
         )
         if format != liveVideoFormat { liveVideoFormat = format }
     }
@@ -1485,20 +1470,20 @@ final class MPVPlayerViewController: UIViewController {
         guard mpv != nil else { return }
         var audio = [TrackInfo]()
         var subs = [TrackInfo]()
-        let count = getInt("track-list/count")
         var audioIdx = 0
         var subIdx = 0
 
-        for i in 0..<count {
-            let type = getString("track-list/\(i)/type") ?? ""
-            let id = getInt("track-list/\(i)/id")
-            let title = getTrackString(i, "title")
-            let lang = getTrackString(i, "lang")
-            let codec = getTrackString(i, "codec")
-            let decoderDescription = getTrackString(i, "decoder-desc")
-            let channels = getTrackString(i, "demux-channels")
-            let channelCount = getInt("track-list/\(i)/demux-channel-count")
-            let selected = getFlag("track-list/\(i)/selected")
+        // B191: from the observed track-list node, not ~10 synchronous reads per track on Main.
+        for track in propertyShadow.snapshot.tracks {
+            let type = track.type
+            let id = track.id
+            let title = track.title
+            let lang = track.lang
+            let codec = track.codec
+            let decoderDescription = track.decoderDescription
+            let channels = track.demuxChannels
+            let channelCount = track.demuxChannelCount
+            let selected = track.selected
             let displayTitle = formatTrackTitle(
                 type: type,
                 index: type == "audio" ? audioIdx : subIdx,
@@ -1569,14 +1554,12 @@ final class MPVPlayerViewController: UIViewController {
     /// desktop bridges: bitrates are bits per second, matching `Format.bitrate`.
     func streamInfoJson() -> String {
         guard mpv != nil else { return "" }
+        // B191: called on Main (Kotlin getStreamInfo): built from the observed shadow, not mpv reads.
+        let observed = propertyShadow.snapshot
 
-        // Index of the selected track of a given type, or nil when there is none.
-        func selectedTrack(_ type: String) -> Int? {
-            let count = getInt("track-list/count")
-            for i in 0..<count where getString("track-list/\(i)/type") == type {
-                if getFlag("track-list/\(i)/selected") { return i }
-            }
-            return nil
+        // The selected track of a given type, or nil when there is none.
+        func selectedTrack(_ type: String) -> MPVTrackShadow? {
+            observed.tracks.first { $0.type == type && $0.selected }
         }
 
         var fields: [String] = []
@@ -1592,23 +1575,23 @@ final class MPVPlayerViewController: UIViewController {
         }
 
         if let v = selectedTrack("video") {
-            put("videoCodec", getTrackString(v, "codec"))
-            put("videoWidth", getInt("video-params/w") > 0 ? getInt("video-params/w") : getInt("track-list/\(v)/demux-w"))
-            put("videoHeight", getInt("video-params/h") > 0 ? getInt("video-params/h") : getInt("track-list/\(v)/demux-h"))
-            put("videoFps", getDouble("track-list/\(v)/demux-fps"))
+            put("videoCodec", v.codec)
+            put("videoWidth", observed.videoWidth > 0 ? Int(observed.videoWidth) : v.demuxWidth)
+            put("videoHeight", observed.videoHeight > 0 ? Int(observed.videoHeight) : v.demuxHeight)
+            put("videoFps", v.demuxFps)
             // Measured first, then the container's average, then the HLS variant's rate —
             // live MPEG-TS usually declares none of the latter two.
-            var bitrate = getDouble("video-bitrate")
-            if bitrate <= 0 { bitrate = getDouble("track-list/\(v)/demux-bitrate") }
-            if bitrate <= 0 { bitrate = getDouble("track-list/\(v)/hls-bitrate") }
+            var bitrate = observed.videoBitrate
+            if bitrate <= 0 { bitrate = v.demuxBitrate }
+            if bitrate <= 0 { bitrate = v.hlsBitrate }
             put("videoBitrate", bitrate)
         }
 
         if let a = selectedTrack("audio") {
-            put("audioCodec", getTrackString(a, "codec"))
-            put("audioChannels", getInt("track-list/\(a)/demux-channel-count"))
-            put("audioSampleRate", getInt("track-list/\(a)/demux-samplerate"))
-            put("audioBitrate", getDouble("audio-bitrate"))
+            put("audioCodec", a.codec)
+            put("audioChannels", a.demuxChannelCount)
+            put("audioSampleRate", a.demuxSampleRate)
+            put("audioBitrate", observed.audioBitrate)
         }
 
         let facts = decodeHealth.streamFacts
@@ -1616,11 +1599,6 @@ final class MPVPlayerViewController: UIViewController {
         if let hdr = facts.hdr { fields.append("\"hdr\":\(hdr ? "true" : "false")") }
 
         return fields.isEmpty ? "" : "{" + fields.joined(separator: ",") + "}"
-    }
-
-    private func getTrackString(_ index: Int, _ field: String) -> String {
-        (getString("track-list/\(index)/\(field)") ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func formatTrackTitle(
@@ -1758,16 +1736,26 @@ final class MPVPlayerViewController: UIViewController {
                 case MPV_EVENT_PROPERTY_CHANGE:
                     // The cache state changes several times a second and nothing on Main shows it: store the
                     // ranges here and skip the Main refresh the playback properties trigger.
-                    if let data = eventPtr.pointee.data {
-                        let property = UnsafePointer<mpv_event_property>(OpaquePointer(data)).pointee
-                        // Per-frame decode-health properties stay on this queue: no Main refresh for them.
-                        if self.decodeHealth.apply(name: String(cString: property.name), property: property) { break }
-                        if String(cString: property.name) == "demuxer-cache-state" {
-                            self.seekableRanges.set(MPVLiveCacheDecoder.seekableRanges(property))
-                            break
-                        }
+                    guard let data = eventPtr.pointee.data else { break }
+                    let property = UnsafePointer<mpv_event_property>(OpaquePointer(data)).pointee
+                    let name = String(cString: property.name)
+                    // Per-frame decode-health properties stay on this queue: no Main refresh for them.
+                    if self.decodeHealth.apply(name: name, property: property) { break }
+                    if name == "demuxer-cache-state" {
+                        self.seekableRanges.set(MPVLiveCacheDecoder.seekableRanges(property))
+                        break
                     }
-                    DispatchQueue.main.async { self.updateState() }
+                    // B191: copy the value into the shadow HERE: the event's data is only valid until the next
+                    // mpv_wait_event. Only the changes that refreshed Main before still do; per-tick values
+                    // (time-pos, fps, counters) wait for the Kotlin 250 ms poll.
+                    if name == "track-list" {
+                        self.propertyShadow.setTracks(Self.decodeTrackList(property))
+                    } else {
+                        self.propertyShadow.apply(name, Self.decodePropertyValue(property))
+                    }
+                    if MPVPlaybackProperties.mainRefreshProperties.contains(name) {
+                        DispatchQueue.main.async { self.updateState() }
+                    }
                 case MPV_EVENT_FILE_LOADED:
                     DispatchQueue.main.async {
                         self.clearPlaybackError()
@@ -1813,6 +1801,63 @@ final class MPVPlayerViewController: UIViewController {
                 }
             }
         }
+    }
+
+    // MARK: - Property-change decoding (event queue only; same as iosApp MPVPlayerBridge)
+
+    /// Copies a scalar property-change payload out of mpv memory.
+    private static func decodePropertyValue(_ property: mpv_event_property) -> MPVPropertyValue {
+        guard let data = property.data else { return .none }
+        switch property.format {
+        case MPV_FORMAT_FLAG:
+            return .flag(data.assumingMemoryBound(to: Int32.self).pointee != 0)
+        case MPV_FORMAT_INT64:
+            return .int(data.assumingMemoryBound(to: Int64.self).pointee)
+        case MPV_FORMAT_DOUBLE:
+            return .double(data.assumingMemoryBound(to: Double.self).pointee)
+        case MPV_FORMAT_STRING:
+            guard let cString = data.assumingMemoryBound(to: UnsafePointer<CChar>?.self).pointee else {
+                return .none
+            }
+            return .string(String(cString: cString))
+        default:
+            return .none
+        }
+    }
+
+    private static func decodeNodeScalar(_ node: mpv_node) -> MPVPropertyValue {
+        switch node.format {
+        case MPV_FORMAT_FLAG: return .flag(node.u.flag != 0)
+        case MPV_FORMAT_INT64: return .int(node.u.int64)
+        case MPV_FORMAT_DOUBLE: return .double(node.u.double_)
+        case MPV_FORMAT_STRING:
+            guard let cString = node.u.string else { return .none }
+            return .string(String(cString: cString))
+        default: return .none
+        }
+    }
+
+    /// The observed `track-list` node (an array of maps) as plain tracks. `.none`/unexpected
+    /// shapes decode to no tracks, matching the old `track-list/count` read failing to 0.
+    private static func decodeTrackList(_ property: mpv_event_property) -> [MPVTrackShadow] {
+        guard property.format == MPV_FORMAT_NODE, let data = property.data else { return [] }
+        let root = data.assumingMemoryBound(to: mpv_node.self).pointee
+        guard root.format == MPV_FORMAT_NODE_ARRAY, let list = root.u.list?.pointee,
+              list.num > 0, let values = list.values else { return [] }
+        var tracks: [MPVTrackShadow] = []
+        tracks.reserveCapacity(Int(list.num))
+        for i in 0..<Int(list.num) {
+            let entry = values[i]
+            guard entry.format == MPV_FORMAT_NODE_MAP, let map = entry.u.list?.pointee,
+                  let keys = map.keys, let fieldValues = map.values else { continue }
+            var fields: [String: MPVPropertyValue] = [:]
+            for j in 0..<Int(map.num) {
+                guard let key = keys[j] else { continue }
+                fields[String(cString: key)] = decodeNodeScalar(fieldValues[j])
+            }
+            tracks.append(MPVTrackShadow(fields: fields))
+        }
+        return tracks
     }
 
     // MARK: - MPV Helpers

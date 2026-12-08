@@ -9,6 +9,7 @@ import com.nuvio.app.features.livetv.pause.LivePauseView
 import com.nuvio.app.features.player.LivePlaybackRejoinPolicy
 import com.nuvio.app.features.player.LivePlaybackStartupPolicy
 import com.nuvio.app.features.iptv.stalker.StalkerStreamFallback
+import com.nuvio.app.features.player.MpvExternalAudio
 import com.nuvio.app.features.player.MpvStartPosition
 import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.NuvioPlayerBridge
@@ -111,6 +112,12 @@ data class TvPlayerState(
      * ([TvLiveStatusText]). Null once a frame renders, on the viewer's Retry, and on the give-up (the error card owns it).
      */
     val reconnectStatus: String? = null,
+    /**
+     * Live only: the picture has not moved for [com.nuvio.app.core.analytics.LiveStallWatch.INDICATOR_AFTER_MS] (lane A,
+     * B315 / P4-T3b): the player and the guide preview show their spinner even while the engine claims to be playing.
+     * False the moment a frame moves again (UX396), and on Failed (the error card owns the screen).
+     */
+    val isStalled: Boolean = false,
     /** Series only: the next episode, and whether its card is due (PlayerNextEpisodeRules thresholds). */
     val nextEpisode: com.nuvio.app.features.details.MetaVideo? = null,
     val showNextEpisode: Boolean = false,
@@ -267,10 +274,16 @@ class TvPlayerSession(
     private val playbackSession = launch.externalPlaybackSession()
     private val gate = TvProgressGate()
     private var monitor = TvLiveMonitor()
+    /** Lane A: the two live stall deadlines shared with the phone (shown at 2 s, Failed at 60 s). One per session = per tune. */
+    private val stall = com.nuvio.app.core.analytics.LiveStallCounters()
     /** Decode-health telemetry for this live tune (reporting only; shared policy, fed by the libmpv bridge's observed facts). */
     private val decodeHealth = com.nuvio.app.core.analytics.DecodeHealthReporter(platform = "tvos")
     /** The bounded retry of a live channel whose first open failed with a 5xx / unreachable (the phone's onOpenFailed). */
     private val openRetry = TvLiveOpenRetry()
+    // S7c / B298 (the phone's LiveTvScreen twin): an unreadable `.m3u8` is opened once at its `.ts` form on a fresh
+    // link before the open retry. Per session = per channel; the viewer's Retry starts it over.
+    private var formatStep: com.nuvio.app.features.player.LiveFormatStepPolicy.Step? = null
+    private var formatTried = emptySet<com.nuvio.app.features.player.LiveFormatStepPolicy.Step>()
     private var openRetryJob: kotlinx.coroutines.Job? = null
     /** Why the live stream last failed (reason code only, never the engine text); words the reconnect line. */
     private var lastReconnectReason = com.nuvio.app.core.analytics.LiveReconnectReason.STREAM_STOPPED
@@ -291,10 +304,13 @@ class TvPlayerSession(
             activeSourceUrl = fresh.url
             activeSourceHeaders = fresh.headers
             val headers = TvPlaybackHeaders.sanitize(fresh.headers)
-            bridge?.loadFileWithAudio(fresh.url, launch.sourceAudioUrl,
+            bridge?.loadFileWithAudio(fresh.url, null,
                 headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
                 launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
-                MpvStartPosition.loadOption(position, false),
+                MpvExternalAudio.loadOptions(
+                    MpvStartPosition.loadOption(position, false),
+                    MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+                ),
                 clearKeyLavf)
             // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
             if (paused) bridge?.pause() else bridge?.play()
@@ -708,10 +724,13 @@ class TvPlayerSession(
         val headers = TvPlaybackHeaders.sanitize(activeSourceHeaders)
         b.loadFileWithAudio(
             videoUrl = activeSourceUrl,
-            audioUrl = launch.sourceAudioUrl,
+            audioUrl = null, // rides the load: MpvExternalAudio
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
-            startOption = MpvStartPosition.loadOption(snapshot.positionMs, isLive),
+            startOption = MpvExternalAudio.loadOptions(
+                MpvStartPosition.loadOption(snapshot.positionMs, isLive),
+                MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+            ),
             lavfOptions = clearKeyLavf,
         )
         // mpv keeps its pause flag across a loadfile: say the intent explicitly either way.
@@ -737,9 +756,13 @@ class TvPlayerSession(
             // The reconnect itself goes through the monitor (sampled now), so it counts as the
             // ladder's first attempt and the next poll cannot mint a second link on top of it.
             monitor.onUserRetry()
+            stall.reset()
+            _state.value = _state.value.copy(isStalled = false)
             identityFallback?.reset()
             openRetry.reset()
             openRetryJob?.cancel()
+            formatStep = null
+            formatTried = emptySet()
             clearReconnectStatus()
             poll()
         } else {
@@ -1120,11 +1143,16 @@ class TvPlayerSession(
         val headers = TvPlaybackHeaders.sanitize(activeSourceHeaders)
         created.loadFileWithAudio(
             videoUrl = activeSourceUrl,
-            audioUrl = launch.sourceAudioUrl,
+            // The split source's audio rides the load too (MpvExternalAudio): the bridge's post-load
+            // audio-add is refused by mpv while the file is still opening.
+            audioUrl = null,
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = launch.externalSubtitles.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             // The resume rides the load (mpv `start=`), as on the phone (B59b).
-            startOption = MpvStartPosition.loadOption(startMs, isLive),
+            startOption = MpvExternalAudio.loadOptions(
+                MpvStartPosition.loadOption(startMs, isLive),
+                MpvExternalAudio.loadOption(launch.sourceAudioUrl),
+            ),
             lavfOptions = clearKeyLavf,
         )
         created.updateNowPlayingMetadata(title = launch.title, subtitle = subtitle, artworkUrl = launch.poster ?: launch.background)
@@ -1136,6 +1164,8 @@ class TvPlayerSession(
     private fun poll() {
         // The old engine still reports its previous failure while a replacement link is minted.
         if (vodRetry.isResolving || vodRetryFailure != null || vodDeadlineFailed) return
+        // Lane A: the live stall deadline failed this tune; nothing re-asks the provider until the viewer's Retry.
+        if (isLive && stall.hasFailed) return
         val b = bridge ?: run { enforceVodStartDeadline(); return }
         val error = b.getErrorMessage().takeIf { it.isNotBlank() }
         snapshot = PlayerPlaybackSnapshot(
@@ -1238,6 +1268,28 @@ class TvPlayerSession(
                     surface = "player",
                 )
             }
+            // The stall deadlines run before the ladder, on every sample: a frozen picture says so within seconds, and an
+            // incident no reconnect cures ends in the error card with Retry (B309/B272). A display-mode switch idles the
+            // video on purpose, so it reads like a pause. Failed is final until Retry: poll() stops at its top.
+            val stallVerdict = stall.sample(
+                nowMs = now,
+                wantsToPlay = wantsToPlay && !displayModeSwitching,
+                hasVideoTrack = snapshot.videoProgressTicks >= 0L,
+                videoTicks = snapshot.videoProgressTicks,
+                positionMs = snapshot.positionMs,
+            )
+            if (stallVerdict == com.nuvio.app.core.analytics.LiveStallWatch.Verdict.Failed) {
+                log.w { "live stall deadline: failing with Retry" }
+                remintJob?.cancel()
+                openRetryJob?.cancel()
+                _state.value = _state.value.copy(
+                    errorMessage = TvLiveRelinkPolicy.viewerMessage(null), failureHint = lastFailureHint,
+                    reconnectStatus = null, isStalled = false, isLoading = false, isPlaying = false,
+                )
+                return
+            }
+            val stalledNow = stallVerdict is com.nuvio.app.core.analytics.LiveStallWatch.Verdict.Stalled
+            if (_state.value.isStalled != stalledNow) _state.value = _state.value.copy(isStalled = stalledNow)
             if (!displayModeSwitching) when (monitor.sample(now, sampled, wantsToPlay)) {
                 TvLiveAction.None -> Unit
                 TvLiveAction.Reconnect -> { log.i { "live freeze: reconnecting" }; publishReconnectAttempt(); reconnectLive() }
@@ -1264,6 +1316,7 @@ class TvPlayerSession(
         // Before the lane switch: a provider's 5xx is not an engine problem, and another engine is one more request.
         if (isLive && !closed) {
             if (openRetryJob?.isActive == true) return true   // already scheduled; the same failure, polled again
+            if (tryFormatStep(error)) return true
             val retryIn = openRetry.next(playbackStarted, error)
             val reason = com.nuvio.app.core.analytics.LiveReconnectReasonPolicy.fromFailureText(error)
             if (retryIn != null) {
@@ -1335,8 +1388,10 @@ class TvPlayerSession(
                 }
                 return true
             }
+            log.w { "$lane failed with no engine left: ${LogRedaction.text(error)}" }
             _state.value = _state.value.copy(
-                errorMessage = error, failureHint = TvLiveStatusText.hintFor(error), isLoading = false, isPlaying = false,
+                errorMessage = TvPlaybackFailureText.viewerMessage(error, isLive),
+                failureHint = TvLiveStatusText.hintFor(error), isLoading = false, isPlaying = false,
             )
             return true
         }
@@ -1410,17 +1465,44 @@ class TvPlayerSession(
         }
     }
 
+    /**
+     * S7c / B298: a first open that failed on the format (mpv "unrecognized file format") or with libmpv's bare
+     * "loading failed" tries the `.ts` form ONCE ([com.nuvio.app.features.player.LiveFormatStepPolicy]): a spent
+     * single-use link is re-minted first (never re-requested), a reusable one re-opened at its `.ts` address.
+     */
+    private fun tryFormatStep(error: String): Boolean {
+        if (playbackStarted || !liveChannel || launch.liveReplay != null) return false
+        if (spentLinkAfterOpen && liveReresolve == null) return false
+        val formatFailure = com.nuvio.app.features.livetv.LiveTvFailureReasonPolicy.classify(null, error) ==
+            com.nuvio.app.features.livetv.LiveTvFailureReasonPolicy.Reason.UNSUPPORTED
+        val step = com.nuvio.app.features.player.LiveFormatStepPolicy.next(
+            url = activeSourceUrl,
+            singleUse = singleUseLink,
+            formatFailure = formatFailure,
+            openFailedWithoutText = error.contains("loading failed", ignoreCase = true),
+            tried = formatTried,
+        ) ?: return false
+        formatTried = formatTried + step
+        formatStep = step
+        log.i { "live open failed on the format: trying ${step.name}" }
+        _state.value = _state.value.copy(isLoading = true)
+        retryLiveOpen()
+        return true
+    }
+
     /** Plays [fresh] on the current engine; any later engine open (a lane switch) uses it too. */
     private fun openFreshLiveLink(fresh: TvResolvedSource) {
         if (closed) return
-        activeSourceUrl = fresh.url
+        // S7c: while the format step applies, every fresh link (a re-mint included) opens at its `.ts` form.
+        val url = formatStep?.let { com.nuvio.app.features.player.LiveFormatStepPolicy.apply(it, fresh.url, singleUseLink) } ?: fresh.url
+        activeSourceUrl = url
         activeSourceHeaders = fresh.headers
         val b = bridge ?: return
         freshOpenedAtMs = clock.elapsedNow().inWholeMilliseconds
         val headers = TvPlaybackHeaders.sanitize(fresh.headers)
         applyLinkReconnectPolicy(b)
         b.loadFileWithAudio(
-            videoUrl = fresh.url,
+            videoUrl = url,
             audioUrl = null,
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
             subtitlesJson = null,

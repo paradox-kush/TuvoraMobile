@@ -57,7 +57,9 @@ extension MPVPlayerViewController {
         reattachVideoLayerAfterVoTeardown(reason: "foreground")
         setStringProperty("vid", "auto")
         // A live stream paused in the background goes stale: reload to rejoin the live edge.
-        if isLiveStream, let path = getString("path") {
+        // B191: the path comes from the observed shadow; a synchronous read here could block Main
+        // behind a stalled live demuxer exactly when the viewer returns to the app.
+        if isLiveStream, let path = propertyShadow.snapshot.path {
             clearPlaybackError()
             applyRequestHeaders(activeRequestHeaders)
             command("loadfile", args: [path, "replace"])

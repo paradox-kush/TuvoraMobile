@@ -1,14 +1,18 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.concurrent.StoppableDispatcher
 import com.nuvio.app.core.telemetry.RecordingTelemetryPort
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.addons.HttpStatusException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -30,6 +34,31 @@ class BoundedLoadTest {
     fun tearDown() {
         BoundedLoad.stallOverrideMsForTests = null
         TelemetryAccess.resetForTest()
+    }
+
+    /**
+     * Apple TV crash (lab C4, 2026-12-07): called from Swift, the caller's dispatcher is SKIE's per-call one, stopped
+     * when the call returns. Work that ignored cancellation and finished after the deadline resumed on it: fatal.
+     */
+    @Test
+    fun `work that outlives its caller never resumes on the caller dispatcher`(): Unit = runBlocking {
+        val caller = StoppableDispatcher(Dispatchers.Default)
+        val gate = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+
+        val outcome = withContext(caller) {
+            BoundedLoad.run<String>(LoadSurface.HUB_ROW) {
+                withContext(NonCancellable) { gate.await() } // a blocking call that ignores cancellation
+                finished.complete(Unit)
+                "late"
+            }
+        }
+        assertIs<LoadOutcome.Failed>(outcome)
+        caller.stop() // what SKIE does once the Swift call has returned
+        gate.complete(Unit)
+        withTimeout(5_000) { finished.await() }
+
+        assertEquals(0, caller.lateDispatches, "the late work resumed on the stopped caller dispatcher")
     }
 
     @Test

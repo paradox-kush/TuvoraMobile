@@ -2582,4 +2582,27 @@
     <string name="subtitle_shadow_size">陰影大小</string>
     <string name="subtitle_outline_width">外框寬度</string>
     <string name="subtitle_reset_appearance">重設外觀</string>
+    <string name="notifications_alert_title_batch">%1$d 集新內容已上線</string>
+    <string name="notifications_alert_body_same_show">現已上線 %1$d 集新內容</string>
+    <string name="notifications_alert_body_list">已上線：%1$s</string>
+    <string name="notifications_alert_body_list_more">已上線：%1$s 及另外 %2$d 項</string>
+    <string name="notifications_alert_less_often">你略過了最近幾則，所以我們會少發一些。公平。可在設定中變更</string>
+    <string name="notifications_away_title_one">你不在的時候：你在追的一個節目有新集數上線了</string>
+    <string name="notifications_away_title_many">你不在的時候：你的 %1$d 個節目有新集數上線了</string>
+    <string name="notifications_away_body_names">%1$s。這是你會收到的唯一一次提醒。可在 設定 › 通知 中關閉。</string>
+    <string name="notifications_away_body_count">開啟 Tuvora 查看。這是你會收到的唯一一次提醒。可在 設定 › 通知 中關閉。</string>
+    <string name="notifications_private_show_name">你追蹤的一個節目</string>
+    <string name="settings_notifications_pause_all_title">全部暫停</string>
+    <string name="settings_notifications_pause_all_description">不發提醒，不發備忘，不留例外。你下方的選擇會保留，等你回來。</string>
+    <string name="settings_notifications_private_names_title">隱藏節目名稱</string>
+    <string name="settings_notifications_private_names_description">通知會顯示「你追蹤的一個節目」，而不是節目名稱。適合鎖定畫面有「觀眾」的時候。</string>
+    <string name="settings_continue_watching_order_resume_first">從上次中斷處繼續</string>
+    <string name="settings_continue_watching_order_resume_first_desc">先看沒看完的，再看下一集。我們來猜，你說了算。</string>
+    <string name="settings_continue_watching_order_recent">最近的優先</string>
+    <string name="settings_continue_watching_order_recent_desc">依上次觀看時間排序所有項目</string>
+    <string name="alert_prompt_title">下一集播出時提醒我？</string>
+    <string name="settings_alerts_prompt_description">當你快追上一個節目時，主動提議在下一集播出時提醒你。</string>
+    <string name="calendar_reminder_card_title">新集數已播出</string>
+    <string name="calendar_reminder_note_one">%1$s 新集數已播出</string>
+    <string name="calendar_reminder_note_many">%1$d 集新內容已播出</string>
 </resources>

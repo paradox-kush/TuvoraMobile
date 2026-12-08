@@ -98,6 +98,23 @@ fun LivePlaybackFreezeReporter.onLiveSnapshot(
         is LivePlaybackFreezePolicy.Decision.Continue -> decision.kind
         else -> null
     }
+    // The two stall deadlines run on every sample, armed or not, and before the ladder: the viewer sees a stall within
+    // seconds whatever the ladder is doing, and an incident that outlives its bound ends in Failed + Retry (B315/B309/B272).
+    // A frame with no source on screen is the previous channel's trailing snapshot (see the arming guard above).
+    if ((started && streamUrl != null) || reconnector.stall.value != com.nuvio.app.core.analytics.LiveStallIndicator.UNKNOWN) {
+        val failedNow = reconnector.onStallSample(
+            nowMs = nowMs,
+            wantsToPlay = snapshot.isPlaying || snapshot.isLoading || snapshot.isEnded,
+            hasVideoTrack = snapshot.hasVideoTrack,
+            videoTicks = snapshot.videoProgressTicks,
+            positionMs = snapshot.positionMs,
+        )
+        if (failedNow) {
+            onGaveUp()
+            return
+        }
+    }
+
     if (kind != null) {
         val hadGivenUp = reconnector.hasGivenUp
         reconnector.onFrozen(

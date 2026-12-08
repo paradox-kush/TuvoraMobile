@@ -19,4 +19,11 @@ class TvLiveFailureReasonTest {
     @Test fun `online behaviour is unchanged`() {
         assertEquals(null, TvLiveFailureReason.of("[mpv] loading failed", offline = false))
     }
+
+    @Test fun `a refused connection names the playlist server and offers a retry`() {
+        assertEquals(
+            "Can’t reach this playlist’s server. Check your connection, then retry.",
+            TvLiveFailureReason.of("Failed to connect to /10.0.2.2:8918", offline = false),
+        )
+    }
 }

@@ -2563,4 +2563,27 @@
     <string name="stream_info_player_engine">Μηχανή αναπαραγωγής</string>
     <string name="stream_info_server">Διακομιστής</string>
     <string name="library_sort_trakt_order">Σειρά Trakt</string>
+    <string name="notifications_alert_title_batch">%1$d νέα επεισόδια διαθέσιμα</string>
+    <string name="notifications_alert_body_same_show">%1$d νέα επεισόδια είναι τώρα διαθέσιμα</string>
+    <string name="notifications_alert_body_list">Τώρα διαθέσιμα: %1$s</string>
+    <string name="notifications_alert_body_list_more">Τώρα διαθέσιμα: %1$s και %2$d ακόμη</string>
+    <string name="notifications_alert_less_often">Παρέλειψες τις τελευταίες, οπότε στέλνουμε λιγότερες. Δίκαιο. Άλλαξέ το στις Ρυθμίσεις</string>
+    <string name="notifications_away_title_one">Όσο έλειπες: ένα νέο επεισόδιο μιας σειράς που παρακολουθείς είναι διαθέσιμο</string>
+    <string name="notifications_away_title_many">Όσο έλειπες: νέα επεισόδια από %1$d σειρές σου είναι διαθέσιμα</string>
+    <string name="notifications_away_body_names">%1$s. Είναι η μόνη υπενθύμιση που παίρνεις. Απενεργοποίησέ την στις Ρυθμίσεις › Ειδοποιήσεις.</string>
+    <string name="notifications_away_body_count">Άνοιξε το Tuvora για να τα δεις. Είναι η μόνη υπενθύμιση που παίρνεις. Απενεργοποίησέ την στις Ρυθμίσεις › Ειδοποιήσεις.</string>
+    <string name="notifications_private_show_name">Μια σειρά που ακολουθείς</string>
+    <string name="settings_notifications_pause_all_title">Παύση όλων</string>
+    <string name="settings_notifications_pause_all_description">Χωρίς ειδοποιήσεις, χωρίς υπενθυμίσεις, χωρίς εξαιρέσεις. Οι επιλογές σου παρακάτω διατηρούνται μέχρι να γυρίσεις.</string>
+    <string name="settings_notifications_private_names_title">Απόκρυψη ονομάτων σειρών</string>
+    <string name="settings_notifications_private_names_description">Οι ειδοποιήσεις γράφουν «μια σειρά που ακολουθείς» αντί για το όνομα. Για όταν η οθόνη κλειδώματός σου έχει κοινό.</string>
+    <string name="settings_continue_watching_order_resume_first">Συνέχισε από εκεί που έμεινα</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Πρώτα όσα είναι στη μέση, μετά τα επόμενα επεισόδια. Εμείς μαντεύουμε· εσύ αποφασίζεις.</string>
+    <string name="settings_continue_watching_order_recent">Πρώτα τα πιο πρόσφατα</string>
+    <string name="settings_continue_watching_order_recent_desc">Ταξινόμηση όλων με βάση το πότε τα είδες τελευταία φορά</string>
+    <string name="alert_prompt_title">Να σε ειδοποιήσουμε όταν προβληθεί το επόμενο επεισόδιο;</string>
+    <string name="settings_alerts_prompt_description">Όταν έχεις σχεδόν φτάσει μια σειρά, θα σου προτείνουμε να σε ειδοποιήσουμε όταν προβληθεί το επόμενο επεισόδιο.</string>
+    <string name="calendar_reminder_card_title">Προβλήθηκαν νέα επεισόδια</string>
+    <string name="calendar_reminder_note_one">Προβλήθηκε νέο επεισόδιο του %1$s</string>
+    <string name="calendar_reminder_note_many">Προβλήθηκαν %1$d νέα επεισόδια</string>
 </resources>

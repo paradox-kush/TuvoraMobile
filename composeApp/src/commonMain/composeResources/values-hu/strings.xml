@@ -2610,4 +2610,27 @@
     <string name="settings_account_sync_backend">Szinkronizációs háttérrendszer</string>
     <string name="debug_backend_switch_confirm_title">Háttérrendszer váltása?</string>
     <string name="debug_backend_switch_confirm_message">Átváltasz a következőre: %1$s, és kijelentkezel? A kiválasztott háttérrendszeren újra bejelentkezhetsz.</string>
+    <string name="notifications_alert_title_batch">%1$d új epizód már megtekinthető</string>
+    <string name="notifications_alert_body_same_show">Már %1$d új epizód megtekinthető</string>
+    <string name="notifications_alert_body_list">Már megtekinthető: %1$s</string>
+    <string name="notifications_alert_body_list_more">Már megtekinthető: %1$s és még %2$d</string>
+    <string name="notifications_alert_less_often">Az utolsókat átugrottad, ezért ritkábban küldünk. Teljesen érthető. A Beállításokban módosíthatod</string>
+    <string name="notifications_away_title_one">Amíg távol voltál: egy sorozatod új epizódja már megtekinthető</string>
+    <string name="notifications_away_title_many">Amíg távol voltál: %1$d sorozatod új epizódjai már megtekinthetők</string>
+    <string name="notifications_away_body_names">%1$s. Ez az egyetlen figyelmeztetés, amit kapsz. Kikapcsolhatod a Beállítások › Értesítések alatt.</string>
+    <string name="notifications_away_body_count">Nyisd meg a Tuvorát, és nézd meg őket. Ez az egyetlen figyelmeztetés, amit kapsz. Kikapcsolhatod a Beállítások › Értesítések alatt.</string>
+    <string name="notifications_private_show_name">Egy sorozat, amit követsz</string>
+    <string name="settings_notifications_pause_all_title">Minden szüneteltetése</string>
+    <string name="settings_notifications_pause_all_description">Se értesítés, se emlékeztető, se kivétel. Az alábbi beállításaid megmaradnak, amíg vissza nem térsz.</string>
+    <string name="settings_notifications_private_names_title">Sorozatcímek elrejtése</string>
+    <string name="settings_notifications_private_names_description">Az értesítésekben a név helyett az áll: „egy sorozat, amit követsz”. Arra az esetre, ha a zárolt képernyődnek közönsége van.</string>
+    <string name="settings_continue_watching_order_resume_first">Folytatás ott, ahol abbahagytam</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Először a félbehagyottak, aztán a következő epizódok. Mi tippelünk; te döntesz.</string>
+    <string name="settings_continue_watching_order_recent">Legfrissebb elöl</string>
+    <string name="settings_continue_watching_order_recent_desc">Minden elem rendezése az utolsó megtekintés ideje szerint</string>
+    <string name="alert_prompt_title">Szóljunk, amikor adásba kerül a következő epizód?</string>
+    <string name="settings_alerts_prompt_description">Ha már majdnem utolérted a sorozatot, felajánljuk, hogy szólunk, amikor a következő epizód adásba kerül.</string>
+    <string name="calendar_reminder_card_title">Új epizódok kerültek adásba</string>
+    <string name="calendar_reminder_note_one">%1$s új epizódja adásba került</string>
+    <string name="calendar_reminder_note_many">%1$d új epizód került adásba</string>
 </resources>

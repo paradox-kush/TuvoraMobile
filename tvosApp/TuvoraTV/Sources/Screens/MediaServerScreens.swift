@@ -40,6 +40,7 @@ private extension TvServerStatus {
 
 struct MediaServersSettingsDetail: View {
     @EnvironmentObject private var dialogs: SettingsDialogs
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [TvServerRow] = []
 
@@ -50,7 +51,7 @@ struct MediaServersSettingsDetail: View {
             SettingsGroupCard {
                 SettingsActionRow(title: "Add a server",
                                   subtitle: "Jellyfin or Emby, on your network or online",
-                                  leadingIcon: "md_add") {
+                                  leadingIcon: "md_add", initialFocus: focusFirst) {
                     dialogs.push(.mediaServerAdd(nil))
                 }
                 .accessibilityIdentifier("mediaServers.add")

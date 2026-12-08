@@ -250,10 +250,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         LaunchedEffect(activeVideoId) {
             freezeReconnector.onChannelChanged()
             liveReconnectStatus = null
+            liveStalled = false
         }
         LaunchedEffect(liveUserRetryGeneration) {
             if (liveUserRetryGeneration > 0) freezeReconnector.onUserRetry()
             liveReconnectStatus = null
+            liveStalled = false
         }
         val liveReconnectFailedMessage = stringResource(Res.string.player_live_reconnect_failed)
         // Reset per source so a reconnect or source switch records a fresh start; the persisted
@@ -431,7 +433,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                     errorMessage = liveReconnectFailedMessage
                                 },
                             )
+                            val stall = freezeReconnector.stall.value
+                            liveStalled = stall == com.nuvio.app.core.analytics.LiveStallIndicator.STALLED
+                            // UX396: never "Reconnecting…" over a picture that is moving.
                             liveReconnectStatus = freezeReconnector.status.value
+                                .takeIf { stall != com.nuvio.app.core.analytics.LiveStallIndicator.PLAYING }
                         }
                         // A live channel has no end: ENDED means the upstream closed, and the
                         // reconnect above is what answers it. Pausing here would fight that, and
@@ -522,6 +528,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             if (reconnecting != null && errorMessage == null && !isInPip) {
                 LiveReconnectStatusLine(
                     status = reconnecting,
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+                )
+            } else if (liveStalled && errorMessage == null && !isInPip) {
+                // The picture stopped and the ladder has not started yet: say so within seconds, not after 6 (B315).
+                com.nuvio.app.core.ui.NuvioLoadingIndicator(
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
                 )
             }

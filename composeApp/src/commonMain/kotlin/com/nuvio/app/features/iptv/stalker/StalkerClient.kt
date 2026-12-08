@@ -1266,7 +1266,7 @@ object StalkerClient : IptvClient {
      * One create_link, answered as a link or as a named refusal ([StalkerCreateLinkReply]): relative replies are
      * resolved against the portal, launcher prefixes stripped, and `js.error` (nothing_to_play / limit /
      * access_denied) is kept - a failure is never an unexplained null. A transport failure is
-     * [StalkerLinkRefusal.REQUEST_FAILED]. Cancellation propagates.
+     * [StalkerLinkRefusal.REQUEST_FAILED], or [StalkerLinkRefusal.UNREACHABLE] when nothing answered. Cancellation propagates.
      */
     private suspend fun createLinkResult(
         acc: XtreamAccount,
@@ -1282,7 +1282,7 @@ object StalkerClient : IptvClient {
                 // Never log the exception message: portal errors can echo credentials or play tokens.
                 val status = (error as? com.nuvio.app.features.addons.HttpStatusException)?.status
                 playbackLog.w { "create_link failed: ${error::class.simpleName}, HTTP=$status" }
-                return StalkerLinkResult.Refused(StalkerLinkRefusal.REQUEST_FAILED)
+                return StalkerLinkResult.Refused(StalkerCreateLinkReply.transportFailure(status))
             }
         if (js == null) {
             playbackLog.w { "create_link failed: invalid response shape" }

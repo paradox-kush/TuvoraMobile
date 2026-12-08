@@ -1331,7 +1331,8 @@ private struct LiveGuideView: View {
             let state = previewSession?.state.value
             let elapsed = Int64(Date().timeIntervalSince(previewOpenedAt) * 1000)
             let status = TvGuidePreviewPolicy.shared.status(elapsedMs: elapsed, started: state?.hasStarted ?? false, error: state?.errorMessage,
-                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus)
+                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus,
+                                                            stalled: state?.isStalled ?? false)
             if previewStatus?.phase != status.phase || previewStatus?.message != status.message { previewStatus = status }
             if status.phase == .failed { previewRequests.cancel(); return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -1376,7 +1377,7 @@ private struct LiveGuideView: View {
         previewSession = nil
         previewing = channel
         previewOpenedAt = Date()
-        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil)
+        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil, stalled: false)
         let request = previewRequests.begin()
         Task {
             let resolved = try? await TvIptvBrowse.shared.playChannel(contentId: channel.contentId, name: channel.name, logo: channel.logo)

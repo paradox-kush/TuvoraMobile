@@ -492,10 +492,12 @@ private fun PlatformPlayerSurfaceInner(
         )
         bridge.loadFileWithAudio(
             videoUrl = sourceUrl,
-            audioUrl = sourceAudioUrl,
+            // The split source's audio rides the load as a per-file option (MpvExternalAudio), never the
+            // bridge's post-load audio-add, which mpv refuses while the file is still opening.
+            audioUrl = null,
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
-            startOption = startOption,
+            startOption = MpvExternalAudio.loadOptions(startOption, MpvExternalAudio.loadOption(sourceAudioUrl)),
             lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
         )
         if (startOption != null) {
@@ -523,10 +525,13 @@ private fun PlatformPlayerSurfaceInner(
                 )
                 bridge.loadFileWithAudio(
                     videoUrl = sourceUrl,
-                    audioUrl = sourceAudioUrl,
+                    audioUrl = null,
                     headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
                     subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
-                    startOption = MpvStartPosition.loadOption(bridge.getPositionMs(), isLive),
+                    startOption = MpvExternalAudio.loadOptions(
+                        MpvStartPosition.loadOption(bridge.getPositionMs(), isLive),
+                        MpvExternalAudio.loadOption(sourceAudioUrl),
+                    ),
                     lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
                 )
                 if (latestNetworkSwitchPlayWhenReady.value) bridge.play() else bridge.pause()

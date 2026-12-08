@@ -38,4 +38,12 @@ final class AVPlayerBridgeTests: XCTestCase {
         XCTAssertNil(options[1]["AVURLAssetHTTPHeaderFieldsKey"])
         XCTAssertNil(options[2]["AVURLAssetHTTPHeaderFieldsKey"])
     }
+
+    func testStartSecondsReadsTheResumeFromACombinedOptionList() {
+        // A split source's audio is appended to the loadfile options after the resume (Kotlin MpvExternalAudio).
+        XCTAssertEqual(AVPlayerBridgeImpl.startSeconds("start=12.500,audio-files-append=%3%abc"), 12.5)
+        XCTAssertEqual(AVPlayerBridgeImpl.startSeconds("start=7.000"), 7.0)
+        XCTAssertNil(AVPlayerBridgeImpl.startSeconds("audio-files-append=%3%abc"))
+        XCTAssertNil(AVPlayerBridgeImpl.startSeconds(nil))
+    }
 }

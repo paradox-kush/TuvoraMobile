@@ -2534,4 +2534,27 @@
     <string name="subtitle_shadow_opacity">阴影不透明度</string>
     <string name="subtitle_shadow_size">阴影大小</string>
     <string name="subtitle_reset_appearance">重置外观</string>
+    <string name="notifications_alert_title_batch">%1$d 集新内容已上线</string>
+    <string name="notifications_alert_body_same_show">现已上线 %1$d 集新内容</string>
+    <string name="notifications_alert_body_list">已上线：%1$s</string>
+    <string name="notifications_alert_body_list_more">已上线：%1$s 及另外 %2$d 项</string>
+    <string name="notifications_alert_less_often">你跳过了最近几条，所以我们会少发一些。公平。可在设置中更改</string>
+    <string name="notifications_away_title_one">你不在的时候：你在追的一部剧有新一集上线了</string>
+    <string name="notifications_away_title_many">你不在的时候：你的 %1$d 部剧有新一集上线了</string>
+    <string name="notifications_away_body_names">%1$s。这是你会收到的唯一一次提醒。可在 设置 › 通知 中关闭。</string>
+    <string name="notifications_away_body_count">打开 Tuvora 查看。这是你会收到的唯一一次提醒。可在 设置 › 通知 中关闭。</string>
+    <string name="notifications_private_show_name">你关注的一部剧</string>
+    <string name="settings_notifications_pause_all_title">全部暂停</string>
+    <string name="settings_notifications_pause_all_description">不发提醒，不发备忘，不留例外。你下方的选择会保留，等你回来。</string>
+    <string name="settings_notifications_private_names_title">隐藏剧名</string>
+    <string name="settings_notifications_private_names_description">通知里会显示“你关注的一部剧”，而不是剧名。适合锁屏有“观众”的时候。</string>
+    <string name="settings_continue_watching_order_resume_first">从上次中断处继续</string>
+    <string name="settings_continue_watching_order_resume_first_desc">先看看没看完的，再看下一集。我们来猜，你说了算。</string>
+    <string name="settings_continue_watching_order_recent">最近的优先</string>
+    <string name="settings_continue_watching_order_recent_desc">按上次观看时间对所有内容排序</string>
+    <string name="alert_prompt_title">下一集播出时提醒我？</string>
+    <string name="settings_alerts_prompt_description">当你快追上一部剧时，主动提出在下一集播出时提醒你。</string>
+    <string name="calendar_reminder_card_title">新剧集已播出</string>
+    <string name="calendar_reminder_note_one">%1$s 新一集已播出</string>
+    <string name="calendar_reminder_note_many">%1$d 集新内容已播出</string>
 </resources>

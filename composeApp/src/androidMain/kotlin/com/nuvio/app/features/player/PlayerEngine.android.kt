@@ -2954,13 +2954,16 @@ private class NuvioLibmpvView(
         // only carrier, in module "ffmpeg", which stays silent otherwise (MpvLogLevelPolicy). Ask for it for this open.
         if (isLiveStream) mpv.setPropertyString("msg-level", MpvLogLevelPolicy.specFor(liveOpen = true))
         fileLoaded = false
-        if (startOption != null) {
-            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace", "-1", startOption)
+        // A split source's audio rides the load (MpvExternalAudio): an `audio-add` here is refused by mpv
+        // while this loadfile is pending, which left trailers silent.
+        val loadOptions = MpvExternalAudio.loadOptions(
+            startOption,
+            MpvExternalAudio.loadOption(currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.toMpvSource()),
+        )
+        if (loadOptions != null) {
+            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace", "-1", loadOptions)
         } else {
             mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
-        }
-        currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
-            mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
         }
         currentExternalSubtitles.forEachIndexed { index, subtitle ->
             val flag = if (index == 0) "auto" else "cached"
