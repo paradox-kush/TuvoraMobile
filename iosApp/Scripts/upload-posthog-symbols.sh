@@ -5,9 +5,11 @@ if [ "${CONFIGURATION:-}" != "Release" ]; then
   exit 0
 fi
 
+# TUVORA_DSYM_DEFER=1 (a release script that uploads the archive's dSYMs itself afterwards) turns a failed upload
+# into a warning, so a slow or timed-out S3 transfer (seen 2026-12-06/08) doesn't fail an otherwise good archive.
 fail_or_warn() {
   message="$1"
-  if [ "${ACTION:-}" = "install" ] || [ -n "${CI:-}" ]; then
+  if [ -z "${TUVORA_DSYM_DEFER:-}" ] && { [ "${ACTION:-}" = "install" ] || [ -n "${CI:-}" ]; }; then
     echo "error: $message" >&2
     exit 1
   fi
