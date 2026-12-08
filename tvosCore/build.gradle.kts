@@ -334,6 +334,8 @@ kotlin {
             // DR-55: the phone/tablet nav layout and the one-presenter rule are shared commonMain logic; their tests run
             // here too so a tvOS-breaking change to them shows up (Apple TV draws its own sidebar and uses neither).
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/core/ui/nav"))
+            // DR-56: the Search Ask row's pure policy (SearchAskPolicy) is commonMain code tvOS compiles; its test runs here too.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/search/ask"))
             // Ask (assistant): the shared connection, chat controller, wire, parser and TV-pairing logic Apple TV
             // runs on, incl. the pairing golden-vector fixture (PairingCryptoConformance, called by a platform test).
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))

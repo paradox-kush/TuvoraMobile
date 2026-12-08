@@ -93,7 +93,10 @@ class AssistantChatControllerTest {
 
         val params = mutableMapOf<String, JsonObject>()
 
-        override suspend fun manifest(): ToolsResult<ToolManifest> = ToolsResult.Ok(
+        /** Set to make the manifest call fail the way a missing Tuvora session does. */
+        var manifestError: ToolsError? = null
+
+        override suspend fun manifest(): ToolsResult<ToolManifest> = manifestError?.let { ToolsResult.Err(it) } ?: ToolsResult.Ok(
             ToolManifest(
                 tools = listOf(PREVIEW, APPLY, LIST).map { AssistantFunctionTool(it, "", params[it] ?: JsonObject(emptyMap()), false) },
                 rules = "",
@@ -150,7 +153,7 @@ class AssistantChatControllerTest {
         override suspend fun guide(query: String?, fromMs: Long, toMs: Long, limit: Int): GuideRead = GuideRead.Failed
     }
 
-    private class Rig(scope: TestScope, withDevice: Boolean = false) {
+    private class Rig(scope: TestScope, withDevice: Boolean = false, onSignIn: () -> Unit = {}) {
         val device = FakeDeviceData()
         val prefs = MemoryAssistantPrefs()
         val connection = FakeConnection()
@@ -171,6 +174,7 @@ class AssistantChatControllerTest {
                 data = device, nowMs = { BASE_MS }, zone = { TimeZone.UTC }, currentYear = { 2026 }, today = { "2026-12-05" }, region = { "GB" },
             ),
             prefs = prefs,
+            onSignInToTuvora = onSignIn,
         )
         val thread get() = controller.state.value.thread
         val lastReply get() = thread?.turns?.last()?.reply
@@ -313,6 +317,119 @@ class AssistantChatControllerTest {
         runCurrent()
         assertEquals(listOf("1"), rig.history.deletedAll)
         assertNull(rig.thread)
+    }
+
+    // ------------------------------------------------------------------ DR-56: a draft from Search goes in the box and is never sent
+
+    @Test
+    fun `a draft from Search goes in the box and makes no model request and no tools call`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("  dune  ")
+        runCurrent()
+        assertEquals("dune", rig.thread?.draft)
+        assertTrue(rig.thread?.turns.orEmpty().isEmpty(), "nothing was sent: no turn exists")
+        assertTrue(rig.connection.requests.isEmpty(), "no model request")
+        assertTrue(rig.tools.calls.isEmpty(), "no tools call")
+    }
+
+    @Test
+    fun `a blank draft changes nothing`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("   ")
+        assertNull(rig.thread)
+    }
+
+    @Test
+    fun `a draft from Search survives connecting ChatGPT`() = runTest {
+        val rig = Rig(this)
+        rig.connection.status = ConnectionStatus.SignedOut
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("dune")
+        rig.controller.connect()
+        runCurrent()
+        rig.controller.dismissPlanNotice()
+        assertEquals("dune", rig.thread?.draft)
+        assertTrue(rig.connection.requests.isEmpty())
+    }
+
+    @Test
+    fun `a draft from Search is dropped when connecting is cancelled`() = runTest {
+        val rig = Rig(this)
+        rig.connection.status = ConnectionStatus.SignedOut
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("dune")
+        rig.controller.cancelConnect()
+        assertEquals("", rig.thread?.draft)
+    }
+
+    @Test
+    fun `declining to connect drops the draft too`() = runTest {
+        val rig = Rig(this)
+        rig.connection.status = ConnectionStatus.SignedOut
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("dune")
+        rig.controller.dropSeededDraft()
+        assertEquals("", rig.thread?.draft)
+    }
+
+    @Test
+    fun `a draft the person edited is not dropped when connecting is cancelled`() = runTest {
+        val rig = Rig(this)
+        rig.connection.status = ConnectionStatus.SignedOut
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("dune")
+        rig.controller.draftChanged("dune part two")
+        rig.controller.cancelConnect()
+        assertEquals("dune part two", rig.thread?.draft)
+    }
+
+    @Test
+    fun `a draft survives closing the sheet at the Tuvora gate`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.controller.open()
+        rig.controller.seedDraft("dune")
+        rig.controller.close()
+        assertEquals("dune", rig.thread?.draft, "Not now at the gate keeps it for the next open")
+    }
+
+    // ------------------------------------------------------------------ F17: no Tuvora session
+
+    @Test
+    fun `no Tuvora session ends the turn with its own card and no Retry - the old T2 mapping fails this`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.tools.manifestError = ToolsError.NotSignedInToTuvora
+        rig.controller.open()
+        rig.controller.send("Make a rainy Sunday collection")
+        runCurrent()
+        val failed = assertIs<Reply.Failed>(rig.lastReply)
+        assertEquals(FailureCopy.T9_NEEDS_TUVORA_ACCOUNT, failed.failure.copy)
+        assertEquals(listOf(com.nuvio.app.features.assistant.api.FailureAction.SIGN_IN_TO_TUVORA), failed.failure.actions)
+        assertTrue(rig.connection.requests.isEmpty(), "ChatGPT was never asked")
+    }
+
+    @Test
+    fun `Sign in to Tuvora on the card puts the request back in the box and opens sign in`() = runTest {
+        var signIns = 0
+        val rig = Rig(this, onSignIn = { signIns++ })
+        runCurrent()
+        rig.tools.manifestError = ToolsError.NotSignedInToTuvora
+        rig.controller.open()
+        rig.controller.send("Make a rainy Sunday collection")
+        runCurrent()
+        val turnId = rig.thread!!.turns.last().id
+        rig.controller.failureAction(turnId, com.nuvio.app.features.assistant.api.FailureAction.SIGN_IN_TO_TUVORA)
+        assertEquals(1, signIns)
+        assertEquals("Make a rainy Sunday collection", rig.thread?.draft)
     }
 
     @Test

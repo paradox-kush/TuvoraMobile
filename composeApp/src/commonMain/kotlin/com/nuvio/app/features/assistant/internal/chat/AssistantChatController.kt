@@ -104,6 +104,8 @@ class AssistantChatController(
     private val deviceTools: DeviceToolRunner? = null,
     /** "Use what I watched for suggestions" per profile (§4.6). */
     private val prefs: AssistantPrefsPort = MemoryAssistantPrefs(),
+    /** F17: the surface's way to Settings › Account (closes itself and navigates). The no-op default is a TV or a test. */
+    private val onSignInToTuvora: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(AssistantPanelState())
     val state: StateFlow<AssistantPanelState> = _state.asStateFlow()
@@ -127,6 +129,9 @@ class AssistantChatController(
     /** E3 automatic retries made for the newest turn, and the failed reply the last one was scheduled for. */
     private var autoRetries = 0
     private var retryScheduledFor: Reply.Failed? = null
+
+    /** The text [seedDraft] put in the box and the person has not changed since (DR-56). */
+    private var seededDraft: String? = null
 
     /** The last message sent, for Up-in-an-empty-box (§4.2). */
     private var lastMessage: String? = null
@@ -210,6 +215,7 @@ class AssistantChatController(
     fun cancelConnect() {
         connectJob?.cancel()
         connectJob = null
+        dropSeededDraft()
         _state.update { it.copy(connection = ConnectionUi.ConnectFailed(ConnectFailure.CANCELLED)) }
     }
 
@@ -239,6 +245,26 @@ class AssistantChatController(
     fun draftChanged(text: String) {
         if (_state.value.thread == null) setThread(emptyThread().copy(draft = text))
         else dispatch(ThreadEvent.DraftChanged(text, nowMs()))
+    }
+
+    /**
+     * DR-56: text that came from outside the box (a Search query or an example chip). It goes in the composer and is
+     * NEVER sent: a request spends the viewer's ChatGPT plan, so it waits for their Send. Kept through connecting
+     * ChatGPT and the Tuvora gate (it is the thread's draft, which a close keeps); [dropSeededDraft] takes it back.
+     * No model request, no tools call, nothing on the network.
+     */
+    fun seedDraft(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        seededDraft = clean
+        draftChanged(clean)
+    }
+
+    /** Connecting was cancelled or declined: a draft Search handed in is not kept (S6). A draft the person edited stays. */
+    fun dropSeededDraft() {
+        val seeded = seededDraft ?: return
+        seededDraft = null
+        if (_state.value.thread?.draft == seeded) draftChanged("")
     }
 
     fun send(text: String = _state.value.thread?.draft.orEmpty()) {
@@ -278,6 +304,8 @@ class AssistantChatController(
             FailureAction.DISCONNECT -> askDisconnect()
             FailureAction.CONTINUE_WITH_CHATGPT -> connect()
             FailureAction.OPEN_PLAYLIST_SETTINGS, FailureAction.PICK_ANOTHER_COUNTRY, FailureAction.OK -> editRequest(turnId)
+            // F17: "your request is still here": the message goes back in the box, then the person signs in.
+            FailureAction.SIGN_IN_TO_TUVORA -> { editRequest(turnId); onSignInToTuvora() }
         }
     }
 
