@@ -22,6 +22,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -92,16 +97,34 @@ fun rememberSearchAskRow(query: String): SearchAskRowModel? {
         }
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+
     if (host == null || state is SearchAskRowState.Hidden) return null
+    // The search field may still hold the keyboard. On iOS, presenting the native Ask sheet while a Compose text
+    // session is live makes UIKit unmark the text mid-present, which re-enters Compose layout and aborts the app
+    // ("performMeasureAndLayout called during measure layout"). So drop focus first and present on a later frame.
+    val openAfterKeyboard: (() -> Unit) -> Unit = { open ->
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        scope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            open()
+        }
+    }
     return SearchAskRowModel(
         state = state,
         onOpen = {
-            when (state) {
-                is SearchAskRowState.Query -> host.open(state.text, AskEntry.SearchRowQuery, state.kind)
-                else -> host.open(null, AskEntry.SearchRowIdle)
+            openAfterKeyboard {
+                when (state) {
+                    is SearchAskRowState.Query -> host.open(state.text, AskEntry.SearchRowQuery, state.kind)
+                    else -> host.open(null, AskEntry.SearchRowIdle)
+                }
             }
         },
-        onExample = { text -> host.open(text, AskEntry.SearchExample) },
+        onExample = { text -> openAfterKeyboard { host.open(text, AskEntry.SearchExample) } },
         onDismissExamples = {
             visitShown[0] = false
             host.educationEvent(AskEducationEvent.ExamplesDismissed)
