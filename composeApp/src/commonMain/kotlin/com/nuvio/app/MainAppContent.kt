@@ -567,8 +567,8 @@ internal fun MainAppContent(
         )
     }
 
-    // Fork (DR-55): Ask in the centre slot. The host that owns the app runtime publishes the iPhone system bar's
-    // layout (Swift draws it, PhoneNavPolicy decides it) and opens Ask when Swift reports a tap on its bar item.
+    // Fork (DR-56): the host that owns the app runtime publishes the iPhone system bar (Swift draws it, PhoneNavPolicy
+    // decides it: places only, Ask is a row in Search).
     val askSurfaceHost = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
     val askInNavigationFlow = remember(askSurfaceHost) {
         askSurfaceHost?.inNavigation ?: kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -576,16 +576,32 @@ internal fun MainAppContent(
     val askInNavigation by askInNavigationFlow.collectAsStateWithLifecycle()
     LaunchedEffect(ownsAppRuntime, askInNavigation) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        NativeTabBridge.publishNativeBarLayout(
-            com.nuvio.app.core.ui.PhoneNavPolicy.layout(askInNavigation, com.nuvio.app.core.ui.NavSurface.PhoneNativeBar),
+        NativeTabBridge.publishNativeBar(
+            com.nuvio.app.core.ui.PhoneNavPolicy.bar(askInNavigation, com.nuvio.app.core.ui.NavSurface.PhoneNativeBar),
         )
-    }
-    LaunchedEffect(ownsAppRuntime, askSurfaceHost) {
-        if (!ownsAppRuntime || askSurfaceHost == null) return@LaunchedEffect
-        NativeTabBridge.askOpenRequests.collect { askSurfaceHost.open() }
     }
     // DR-55 §5 (F6): one presenter, the frontmost host. Only that host draws the Ask sheet.
     val nativeFrontHost by NativeTabBridge.frontHost.collectAsStateWithLifecycle()
+    // Fork (DR-56 E1): the tip over the iPhone system bar. Ask decides when it is live (AskEducationPolicy); Swift draws it
+    // and only reports a dismissal. Where Home is in front is read from the front host Swift reports. The Compose bars'
+    // tip is MainTabsDestination's.
+    val nativeBarInUse = useNativeNavigation && useNativeTabBar
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost, nativeBarInUse, nativeFrontHost) {
+        if (!ownsAppRuntime || askSurfaceHost == null || !nativeBarInUse) return@LaunchedEffect
+        val front = nativeFrontHost
+        askSurfaceHost.barTipContext(
+            com.nuvio.app.core.ui.NavSurface.PhoneNativeBar,
+            onHomeRoot = front == null || (front.stack.equals("Home", ignoreCase = true) && front.route == null),
+        )
+    }
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost, nativeBarInUse) {
+        if (!ownsAppRuntime || askSurfaceHost == null || !nativeBarInUse) return@LaunchedEffect
+        askSurfaceHost.barTipLive.collect { NativeTabBridge.publishAskTip(it) }
+    }
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost) {
+        if (!ownsAppRuntime || askSurfaceHost == null) return@LaunchedEffect
+        NativeTabBridge.askTipDismissals.collect { opened -> askSurfaceHost.dismissBarTip(opened) }
+    }
     val rendersAsk = com.nuvio.app.core.ui.AskPresenterPolicy.renders(
         hostStack = initialTab.name,
         hostRoute = initialRoute.takeIf { it !is TabsRoute },
@@ -2684,6 +2700,8 @@ internal fun MainAppContent(
             if (rendersAsk) {
                 askSurfaceHost?.Render(
                     onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
+                    // F17: "Sign in to Tuvora" lands on Settings › Account, upstream's own sign-in surface.
+                    onOpenSignIn = { navController.navigate(AccountSettingsRoute(accountSettingsTitle)) },
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(18f),

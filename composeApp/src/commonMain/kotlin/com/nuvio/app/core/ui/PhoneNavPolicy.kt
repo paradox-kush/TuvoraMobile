@@ -1,7 +1,7 @@
 package com.nuvio.app.core.ui
 
 /**
- * The surface a phone or tablet draws its main navigation on (DR-55, research/assistant-ux/ASK_CENTRE_TAB_DESIGN.md §6).
+ * The surface a phone or tablet draws its main navigation on (DR-56, research/assistant-ux/OPTION_B_ASK_IN_SEARCH_DESIGN.md §2).
  *  - [PhoneNativeBar]: the iPhone system tab bar (iOS 26+), five items, Profile is the corner avatar.
  *  - [PhoneComposeBar]: the Compose floating or classic bottom bar (Android phone, iPhone before iOS 26).
  *  - [TabletPill]: the Compose top pill on tablets and iPad (768 dp and wider).
@@ -11,14 +11,11 @@ enum class NavSurface { PhoneNativeBar, PhoneComposeBar, TabletPill }
 /** One item of the main navigation. Declared in the only order any bar may draw them ([PhoneNavPolicy.CANONICAL_ORDER]). */
 enum class NavItem { Home, Search, Library, Ask, Iptv, Sports, Profile }
 
-/** What a bar draws, left to right, and whether Library lives in the top-end corner button instead. */
-data class PhoneNavLayout(val bar: List<NavItem>, val cornerLibrary: Boolean)
-
 /**
- * DR-55: "Slot 3 of the phone bar is Ask when Ask is offered, and Library when it is not. No other item ever moves."
- * While Ask holds slot 3, Library is the corner button; on tablets the pill has room, so Library stays and Ask sits
- * after it at the centre of seven. The Compose bars and the iPhone SwiftUI bar only draw what this returns (Swift
- * reads it through [encodeBar], never re-implements it). Pure.
+ * DR-56: on a phone the bar is places only (Home, Search, Library, IPTV, Sports, plus Profile where Compose draws it)
+ * for every profile, always; Ask is a row inside Search there. Tablets and iPad have room, so their pill also holds
+ * Ask after Library while Ask is offered. The Compose bars and the iPhone SwiftUI bar only draw what this returns
+ * (Swift reads it through [encodeBar], never re-implements it). Pure.
  *
  * [askInNavigation] is "Ask is offered here and not hidden on this device" (`AskSurfaceHost.inNavigation`): false on
  * a kids profile, on a self-hosted backend, before a profile is chosen, and when the Assistant switch is off.
@@ -27,29 +24,16 @@ object PhoneNavPolicy {
     /** Every bar is a subsequence of this, so a bar built by filtering it in this order is always right. */
     val CANONICAL_ORDER: List<NavItem> = NavItem.entries
 
-    fun layout(askInNavigation: Boolean, surface: NavSurface): PhoneNavLayout = when (surface) {
-        NavSurface.PhoneNativeBar -> PhoneNavLayout(phoneSections(askInNavigation), cornerLibrary = askInNavigation)
-        NavSurface.PhoneComposeBar -> PhoneNavLayout(phoneSections(askInNavigation) + NavItem.Profile, cornerLibrary = askInNavigation)
-        NavSurface.TabletPill -> PhoneNavLayout(
-            bar = CANONICAL_ORDER.filter { it != NavItem.Ask || askInNavigation },
-            cornerLibrary = false,
-        )
+    fun bar(askInNavigation: Boolean, surface: NavSurface): List<NavItem> = when (surface) {
+        NavSurface.PhoneNativeBar -> PHONE_PLACES
+        NavSurface.PhoneComposeBar -> PHONE_PLACES + NavItem.Profile
+        NavSurface.TabletPill -> CANONICAL_ORDER.filter { it != NavItem.Ask || askInNavigation }
     }
 
-    /** Where an "open Library" request lands: true = the bar item, false = the off-bar presentation (corner button). */
-    fun libraryInBar(askInNavigation: Boolean, surface: NavSurface): Boolean =
-        NavItem.Library in layout(askInNavigation, surface).bar
-
-    /** The bar as Swift reads it from `NuvioNativeTabBarItems`: item names joined by commas, e.g. "Home,Search,Ask,Iptv,Sports". */
+    /** The bar as Swift reads it from `NuvioNativeTabBarItems`: item names joined by commas, e.g. "Home,Search,Library,Iptv,Sports". */
     fun encodeBar(bar: List<NavItem>): String = bar.joinToString(",") { it.name }
 
-    private fun phoneSections(askInNavigation: Boolean): List<NavItem> = listOf(
-        NavItem.Home,
-        NavItem.Search,
-        if (askInNavigation) NavItem.Ask else NavItem.Library,
-        NavItem.Iptv,
-        NavItem.Sports,
-    )
+    private val PHONE_PLACES: List<NavItem> = listOf(NavItem.Home, NavItem.Search, NavItem.Library, NavItem.Iptv, NavItem.Sports)
 }
 
 /**

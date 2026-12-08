@@ -10,115 +10,67 @@ import com.nuvio.app.core.ui.NavItem.Profile
 import com.nuvio.app.core.ui.NavItem.Search
 import com.nuvio.app.core.ui.NavItem.Sports
 import com.nuvio.app.core.ui.NavSurface
-import com.nuvio.app.core.ui.PhoneNavLayout
 import com.nuvio.app.core.ui.PhoneNavPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** DR-55 (ASK_CENTRE_TAB_DESIGN.md §6): every row of the table, then the invariants over all inputs. */
+/** DR-56 (OPTION_B_ASK_IN_SEARCH_DESIGN.md §7): every row of the table, then the invariants over all inputs. */
 class PhoneNavPolicyTest {
 
     private val phoneSurfaces = listOf(NavSurface.PhoneNativeBar, NavSurface.PhoneComposeBar)
     private val flags = listOf(true, false)
 
     @Test
-    fun `iPhone system bar with Ask puts Ask in slot 3 and Library in the corner`() {
-        assertEquals(PhoneNavLayout(listOf(Home, Search, Ask, Iptv, Sports), cornerLibrary = true), PhoneNavPolicy.layout(true, NavSurface.PhoneNativeBar))
+    fun `iPhone system bar is Home Search Library IPTV Sports whether or not Ask is offered`() {
+        for (ask in flags) assertEquals(listOf(Home, Search, Library, Iptv, Sports), PhoneNavPolicy.bar(ask, NavSurface.PhoneNativeBar), "ask=$ask")
     }
 
     @Test
-    fun `iPhone system bar without Ask keeps Library in slot 3 and no corner button`() {
-        assertEquals(PhoneNavLayout(listOf(Home, Search, Library, Iptv, Sports), cornerLibrary = false), PhoneNavPolicy.layout(false, NavSurface.PhoneNativeBar))
+    fun `Compose phone bar is the system bar plus Profile whether or not Ask is offered`() {
+        for (ask in flags) assertEquals(listOf(Home, Search, Library, Iptv, Sports, Profile), PhoneNavPolicy.bar(ask, NavSurface.PhoneComposeBar), "ask=$ask")
     }
 
     @Test
-    fun `Compose phone bar with Ask keeps Profile last`() {
-        assertEquals(
-            PhoneNavLayout(listOf(Home, Search, Ask, Iptv, Sports, Profile), cornerLibrary = true),
-            PhoneNavPolicy.layout(true, NavSurface.PhoneComposeBar),
-        )
-    }
-
-    @Test
-    fun `Compose phone bar without Ask is todays bar`() {
-        assertEquals(
-            PhoneNavLayout(listOf(Home, Search, Library, Iptv, Sports, Profile), cornerLibrary = false),
-            PhoneNavPolicy.layout(false, NavSurface.PhoneComposeBar),
-        )
-    }
-
-    @Test
-    fun `tablet pill with Ask keeps Library and puts Ask at the centre of seven`() {
-        val layout = PhoneNavPolicy.layout(true, NavSurface.TabletPill)
-        assertEquals(PhoneNavLayout(listOf(Home, Search, Library, Ask, Iptv, Sports, Profile), cornerLibrary = false), layout)
-        assertEquals(3, layout.bar.indexOf(Ask), "slot 4 of 7 is the literal centre")
+    fun `tablet pill with Ask has Ask after Library`() {
+        assertEquals(listOf(Home, Search, Library, Ask, Iptv, Sports, Profile), PhoneNavPolicy.bar(true, NavSurface.TabletPill))
     }
 
     @Test
     fun `tablet pill without Ask drops only Ask`() {
-        assertEquals(
-            PhoneNavLayout(listOf(Home, Search, Library, Iptv, Sports, Profile), cornerLibrary = false),
-            PhoneNavPolicy.layout(false, NavSurface.TabletPill),
-        )
+        assertEquals(listOf(Home, Search, Library, Iptv, Sports, Profile), PhoneNavPolicy.bar(false, NavSurface.TabletPill))
     }
 
     @Test
-    fun `a phone bar never holds both Ask and Library`() {
-        for (surface in phoneSurfaces) for (ask in flags) {
-            val bar = PhoneNavPolicy.layout(ask, surface).bar
-            assertFalse(Ask in bar && Library in bar, "$surface ask=$ask: $bar")
-        }
+    fun `a phone bar never contains Ask`() {
+        for (surface in phoneSurfaces) for (ask in flags) assertFalse(Ask in PhoneNavPolicy.bar(ask, surface), "$surface ask=$ask")
     }
 
     @Test
-    fun `on a phone Library is reachable exactly once - bar xor corner`() {
-        for (surface in phoneSurfaces) for (ask in flags) {
-            val layout = PhoneNavPolicy.layout(ask, surface)
-            assertTrue((Library in layout.bar) xor layout.cornerLibrary, "$surface ask=$ask: $layout")
-            assertEquals(Library in layout.bar, PhoneNavPolicy.libraryInBar(ask, surface), "$surface ask=$ask")
-        }
+    fun `Library is in every bar`() {
+        for (surface in NavSurface.entries) for (ask in flags) assertTrue(Library in PhoneNavPolicy.bar(ask, surface), "$surface ask=$ask")
     }
 
     @Test
-    fun `the tablet never draws the corner button and always has Library in the pill`() {
-        for (ask in flags) {
-            assertFalse(PhoneNavPolicy.layout(ask, NavSurface.TabletPill).cornerLibrary, "ask=$ask")
-            assertTrue(PhoneNavPolicy.libraryInBar(ask, NavSurface.TabletPill), "ask=$ask")
-        }
+    fun `a phone bar is identical whether Ask is offered or not`() {
+        for (surface in phoneSurfaces) assertEquals(PhoneNavPolicy.bar(false, surface), PhoneNavPolicy.bar(true, surface), "$surface")
     }
 
     @Test
-    fun `nothing but slot 3 moves when Ask comes and goes`() {
-        for (surface in phoneSurfaces) {
-            val withAsk = PhoneNavPolicy.layout(true, surface).bar
-            val without = PhoneNavPolicy.layout(false, surface).bar
-            assertEquals(withAsk.size, without.size, "$surface")
-            assertEquals(Ask, withAsk[2], "$surface: slot 3 is Ask")
-            assertEquals(Library, without[2], "$surface: slot 3 is Library")
-            assertEquals(withAsk.filterIndexed { i, _ -> i != 2 }, without.filterIndexed { i, _ -> i != 2 }, "$surface")
-        }
+    fun `the iPhone system bar is exactly five`() {
+        for (ask in flags) assertEquals(5, PhoneNavPolicy.bar(ask, NavSurface.PhoneNativeBar).size, "ask=$ask")
     }
 
     @Test
-    fun `the iPhone system bar is never longer than five`() {
-        for (ask in flags) assertTrue(PhoneNavPolicy.layout(ask, NavSurface.PhoneNativeBar).bar.size <= 5, "ask=$ask")
-    }
-
-    @Test
-    fun `Ask is never in a layout when it is not offered`() {
-        for (surface in NavSurface.entries) {
-            val layout = PhoneNavPolicy.layout(false, surface)
-            assertFalse(Ask in layout.bar, "$surface")
-            assertFalse(layout.cornerLibrary, "$surface")
-        }
+    fun `the pill contains Ask exactly when Ask is offered`() {
+        for (ask in flags) assertEquals(ask, Ask in PhoneNavPolicy.bar(ask, NavSurface.TabletPill), "ask=$ask")
     }
 
     @Test
     fun `every bar follows the canonical order so the Compose bars can draw it by filtering`() {
         for (surface in NavSurface.entries) for (ask in flags) {
-            val bar = PhoneNavPolicy.layout(ask, surface).bar
+            val bar = PhoneNavPolicy.bar(ask, surface)
             assertEquals(PhoneNavPolicy.CANONICAL_ORDER.filter { it in bar }, bar, "$surface ask=$ask")
             assertEquals(bar.distinct(), bar, "$surface ask=$ask: no item twice")
         }
@@ -126,8 +78,7 @@ class PhoneNavPolicyTest {
 
     @Test
     fun `the native bar is published as comma-separated names Swift can parse`() {
-        assertEquals("Home,Search,Ask,Iptv,Sports", PhoneNavPolicy.encodeBar(PhoneNavPolicy.layout(true, NavSurface.PhoneNativeBar).bar))
-        assertEquals("Home,Search,Library,Iptv,Sports", PhoneNavPolicy.encodeBar(PhoneNavPolicy.layout(false, NavSurface.PhoneNativeBar).bar))
+        assertEquals("Home,Search,Library,Iptv,Sports", PhoneNavPolicy.encodeBar(PhoneNavPolicy.bar(true, NavSurface.PhoneNativeBar)))
     }
 
     // ---------------------------------------------------------------- AskPresenterPolicy (§5, F6)
@@ -191,7 +142,7 @@ class PhoneNavPolicyTest {
 
     @Test
     fun `NavItem has no entry the policy forgets`() {
-        val drawn = NavSurface.entries.flatMap { s -> flags.flatMap { PhoneNavPolicy.layout(it, s).bar } }.toSet()
+        val drawn = NavSurface.entries.flatMap { s -> flags.flatMap { PhoneNavPolicy.bar(it, s) } }.toSet()
         assertEquals(NavItem.entries.toSet(), drawn)
     }
 }

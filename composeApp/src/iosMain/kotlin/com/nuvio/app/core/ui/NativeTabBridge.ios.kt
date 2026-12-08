@@ -19,9 +19,9 @@ private const val nativeProfileNameKey = "NuvioNativeProfileName"
 private const val nativeProfileAvatarColorKey = "NuvioNativeProfileAvatarColor"
 private const val nativeProfileAvatarUrlKey = "NuvioNativeProfileAvatarURL"
 private const val nativeProfileAvatarBackgroundColorKey = "NuvioNativeProfileAvatarBackgroundColor"
-// Fork (DR-55): read by ContentView's AppNavigationCoordinator. Absent = today's bar (Library in slot 3, no corner button).
+// Fork (DR-56): read by ContentView's AppNavigationCoordinator. Absent = Home, Search, Library, IPTV, Sports.
 private const val nativeTabBarItemsKey = "NuvioNativeTabBarItems"
-private const val nativeCornerLibraryKey = "NuvioNativeCornerLibrary"
+private const val nativeAskTipKey = "NuvioNativeAskTip"
 private const val nativeTabChromeDidChangeNotification = "NuvioNativeTabChromeDidChange"
 
 internal actual fun isLiquidGlassNativeTabBarSupported(): Boolean {
@@ -47,11 +47,17 @@ internal actual fun publishNativeTabAccentColor(hexColor: String) {
     notifyNativeTabChromeChanged()
 }
 
-internal actual fun publishNativeTabBarLayout(items: String, cornerLibrary: Boolean) {
+internal actual fun publishNativeTabBarLayout(items: String) {
     val defaults = NSUserDefaults.standardUserDefaults
-    if (defaults.stringForKey(nativeTabBarItemsKey) == items && defaults.boolForKey(nativeCornerLibraryKey) == cornerLibrary) return
+    if (defaults.stringForKey(nativeTabBarItemsKey) == items) return
     defaults.setObject(items, forKey = nativeTabBarItemsKey)
-    defaults.setBool(cornerLibrary, forKey = nativeCornerLibraryKey)
+    notifyNativeTabChromeChanged()
+}
+
+internal actual fun publishNativeAskTip(visible: Boolean) {
+    val defaults = NSUserDefaults.standardUserDefaults
+    if (defaults.boolForKey(nativeAskTipKey) == visible) return
+    defaults.setBool(visible, forKey = nativeAskTipKey)
     notifyNativeTabChromeChanged()
 }
 

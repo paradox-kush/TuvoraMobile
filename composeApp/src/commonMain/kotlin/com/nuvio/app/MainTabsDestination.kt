@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -38,12 +39,8 @@ import com.nuvio.app.core.ui.NuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.NavItem as BarItem
 import com.nuvio.app.core.ui.NavSurface
-import com.nuvio.app.core.ui.NuvioIconActionButton
+import com.nuvio.app.core.contracts.AskEntry
 import com.nuvio.app.core.ui.PhoneNavPolicy
-import com.nuvio.app.core.ui.nuvio
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.layout.size
-import org.jetbrains.compose.resources.vectorResource
 import com.nuvio.app.core.ui.FloatingNavigationBar
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -101,15 +98,25 @@ internal fun MainTabsDestination(
         val tabletTopNavHeight = with(LocalDensity.current) { tabletTopNavHeightPx.toDp() }
         // Fork: Ask (the assistant) is an action, not a tab: it opens its sheet over the current tab. Shown only where
         // a surface is registered and it is in navigation (not on a kids profile, a self-hosted backend, or with the
-        // device's Assistant switch off). DR-55: PhoneNavPolicy decides the bar; while Ask holds slot 3 of a phone bar,
-        // Library moves to the top-end corner button.
+        // device's Assistant switch off). DR-56: PhoneNavPolicy decides the bar; Ask is an item of the tablet pill only,
+        // on a phone it is the row in Search.
         val askSurface = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
         val askInNavigationFlow = remember(askSurface) { askSurface?.inNavigation ?: kotlinx.coroutines.flow.MutableStateFlow(false) }
         val askInNavigation by askInNavigationFlow.collectAsStateWithLifecycle()
         val askAvailable = askInNavigation && askSurface != null
-        val phoneNav = PhoneNavPolicy.layout(askAvailable, if (isTabletLayout) NavSurface.TabletPill else NavSurface.PhoneComposeBar)
-        // Drawn by Compose only where Compose draws the bar; the iPhone system bar's corner button is SwiftUI's.
-        val drawCornerLibrary = phoneNav.cornerLibrary && !isTabletLayout && !useNativeBottomTabs
+        val navBar = PhoneNavPolicy.bar(askAvailable, if (isTabletLayout) NavSurface.TabletPill else NavSurface.PhoneComposeBar)
+        // Fork (DR-56 E1): the one-time tip over the Compose phone bar, pointing at Search. Ask decides when it is live;
+        // this only says where the person is: Home's root, nothing scrolled (the adaptive bar collapses on scroll).
+        // The iPhone system bar's tip is published by MainAppContent (Swift draws it).
+        val composePhoneBar = !isTabletLayout && !useNativeBottomTabs
+        androidx.compose.runtime.LaunchedEffect(askSurface, composePhoneBar, selectedTab, rootRouteActive) {
+            val host = askSurface ?: return@LaunchedEffect
+            if (!composePhoneBar) return@LaunchedEffect
+            androidx.compose.runtime.snapshotFlow {
+                selectedTab == AppScreenTab.Home && rootRouteActive &&
+                    (navBarStyleSetting != NavBarStyle.ADAPTIVE || navBarScrollState.labelVisibility >= 1f)
+            }.collect { onHomeRoot -> host.barTipContext(NavSurface.PhoneComposeBar, onHomeRoot) }
+        }
         val floatingNavigationItems = listOfNotNull(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
@@ -123,21 +130,17 @@ internal fun MainTabsDestination(
                 drawable = Res.drawable.sidebar_search,
                 label = stringResource(Res.string.compose_nav_search),
             ),
-            if (BarItem.Library in phoneNav.bar) {
-                FloatingNavigationItem(
-                    selected = selectedTab == AppScreenTab.Library,
-                    onClick = { onTabSelected(AppScreenTab.Library) },
-                    drawable = Res.drawable.sidebar_library,
-                    label = stringResource(Res.string.compose_nav_library),
-                )
-            } else {
-                null
-            },
-            // Fork (DR-55): Ask after Library; on a phone it holds Library's slot (the two are never both drawn).
-            if (BarItem.Ask in phoneNav.bar && askSurface != null) {
+            FloatingNavigationItem(
+                selected = selectedTab == AppScreenTab.Library,
+                onClick = { onTabSelected(AppScreenTab.Library) },
+                drawable = Res.drawable.sidebar_library,
+                label = stringResource(Res.string.compose_nav_library),
+            ),
+            // Fork (DR-56): Ask after Library, on the tablet pill only (PhoneNavPolicy).
+            if (BarItem.Ask in navBar && askSurface != null) {
                 FloatingNavigationItem(
                     selected = false,
-                    onClick = askSurface::open,
+                    onClick = { askSurface.open(entry = AskEntry.Nav) },
                     icon = Icons.Filled.AutoAwesome,
                     label = "Ask",
                 )
@@ -195,19 +198,17 @@ internal fun MainTabsDestination(
                             icon = Res.drawable.sidebar_search,
                             contentDescription = stringResource(Res.string.compose_nav_search),
                         )
-                        if (BarItem.Library in phoneNav.bar) {
-                            NavItem(
-                                selected = selectedTab == AppScreenTab.Library,
-                                onClick = { onTabSelected(AppScreenTab.Library) },
-                                icon = Res.drawable.sidebar_library,
-                                contentDescription = stringResource(Res.string.compose_nav_library),
-                            )
-                        }
-                        // Fork (DR-55): Ask holds Library's slot while it is in navigation.
-                        if (BarItem.Ask in phoneNav.bar && askSurface != null) {
+                        NavItem(
+                            selected = selectedTab == AppScreenTab.Library,
+                            onClick = { onTabSelected(AppScreenTab.Library) },
+                            icon = Res.drawable.sidebar_library,
+                            contentDescription = stringResource(Res.string.compose_nav_library),
+                        )
+                        // Fork (DR-56): never true for the phone's classic bar (PhoneNavPolicy); kept so one rule draws every bar.
+                        if (BarItem.Ask in navBar && askSurface != null) {
                             NavItem(
                                 selected = false,
-                                onClick = askSurface::open,
+                                onClick = { askSurface.open(entry = AskEntry.Nav) },
                                 icon = Icons.Filled.AutoAwesome,
                                 contentDescription = "Ask",
                             )
@@ -242,10 +243,9 @@ internal fun MainTabsDestination(
             Box(modifier = Modifier.fillMaxSize()) {
                 CompositionLocalProvider(
                     LocalNuvioBottomNavigationOverlayPadding provides if (useNativeBottomTabs) 49.dp else if (!isTabletLayout && navBarStyleSetting != NavBarStyle.CLASSIC) 72.dp else 0.dp,
-                    // Native iPhone chrome places a 30pt avatar 4pt below the safe top; the Compose corner Library
-                    // button (DR-55) takes the same row, so content clears it the same way.
+                    // Native iPhone chrome places a 30pt avatar 4pt below the safe top.
                     LocalNuvioCornerProfileOverlayPadding provides
-                        if ((useNativeNavigation && useNativeBottomTabs && !isTabletLayout) || drawCornerLibrary) 34.dp else 0.dp,
+                        if (useNativeNavigation && useNativeBottomTabs && !isTabletLayout) 34.dp else 0.dp,
                     LocalNuvioNavBarScrollState provides navBarScrollState,
                     LocalNuvioTopNavigationOverlayPadding provides
                         if (isTabletLayout && !useNativeBottomTabs) tabletTopNavHeight else 0.dp,
@@ -260,24 +260,6 @@ internal fun MainTabsDestination(
                             .then(if (isTabletLayout || navBarStyleSetting != NavBarStyle.CLASSIC) Modifier.hazeSource(state = navBarHazeState) else Modifier)
                             .then(if (navBarStyleSetting == NavBarStyle.ADAPTIVE) Modifier.nestedScroll(navBarScrollState.nestedScrollConnection) else Modifier)
                             .padding(innerPadding),
-                    )
-                }
-
-                // Fork (DR-55 §3.5): Library's home while Ask holds slot 3. Top end, under the status bar, on every
-                // tab root; tinted while Library is the shown tab, since the bar then has no selected item.
-                if (drawCornerLibrary) {
-                    NuvioIconActionButton(
-                        icon = vectorResource(Res.drawable.sidebar_library),
-                        contentDescription = stringResource(Res.string.compose_nav_library),
-                        tint = if (selectedTab == AppScreenTab.Library) MaterialTheme.nuvio.colors.accent else MaterialTheme.nuvio.colors.textPrimary,
-                        onClick = { onTabSelected(AppScreenTab.Library) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(
-                                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp,
-                                end = 16.dp,
-                            )
-                            .size(30.dp),
                     )
                 }
 
@@ -312,6 +294,17 @@ internal fun MainTabsDestination(
                         hazeState = navBarHazeState,
                         items = floatingNavigationItems,
                         glowEnabled = navBarGlowEnabled,
+                    )
+                }
+
+                // Fork (DR-56 E1): draws nothing unless the tip is live. A tap on it opens the Search tab.
+                if (composePhoneBar && askSurface != null) {
+                    askSurface.BarTip(
+                        onOpenSearch = { onTabSelected(AppScreenTab.Search) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 84.dp),
                     )
                 }
             }

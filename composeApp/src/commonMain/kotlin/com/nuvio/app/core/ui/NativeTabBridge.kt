@@ -50,13 +50,13 @@ internal object NativeTabBridge {
         _requestedTabs.tryEmit(NativeNavigationTab.fromName(tabName))
     }
 
-    // Fork (DR-55): the iPhone bar's Ask item. Swift never selects it; it asks Kotlin to open the sheet, and the host
-    // that owns the app runtime opens it (one listener, so one open per tap).
-    private val _askOpenRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val askOpenRequests: SharedFlow<Unit> = _askOpenRequests.asSharedFlow()
+    // Fork (DR-56 E1): the person ended the SwiftUI tip over the iPhone bar (its close button, or a tap on it). The host
+    // that owns the app runtime forwards it to Ask; Swift never decides anything about the tip.
+    private val _askTipDismissals = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val askTipDismissals: SharedFlow<Boolean> = _askTipDismissals.asSharedFlow()
 
-    fun requestAskOpen() {
-        _askOpenRequests.tryEmit(Unit)
+    fun dismissAskTip(opened: Boolean) {
+        _askTipDismissals.tryEmit(opened)
     }
 
     // Fork (DR-55 §5): the Compose host Swift shows in front. Null until Swift reports one. Read by
@@ -68,9 +68,13 @@ internal object NativeTabBridge {
         _frontHost.value = NativeFrontHost(stack, route)
     }
 
-    /** Fork (DR-55 §6): the iPhone system bar's items and corner Library button, as [PhoneNavPolicy] decided them. */
-    fun publishNativeBarLayout(layout: PhoneNavLayout) {
-        publishNativeTabBarLayout(PhoneNavPolicy.encodeBar(layout.bar), layout.cornerLibrary)
+    fun publishAskTip(visible: Boolean) {
+        publishNativeAskTip(visible)
+    }
+
+    /** Fork (DR-56): the iPhone system bar's items, as [PhoneNavPolicy] decided them. */
+    fun publishNativeBar(bar: List<NavItem>) {
+        publishNativeTabBarLayout(PhoneNavPolicy.encodeBar(bar))
     }
 
     fun publishSelectedTab(tab: NativeNavigationTab) {
@@ -254,9 +258,9 @@ fun nativeTabSelect(tabName: String) {
     NativeTabBridge.requestTab(tabName)
 }
 
-/** Swift: the Ask item of the iPhone bar was tapped (it is never selected; DR-55 §4). */
-fun nativeAskOpen() {
-    NativeTabBridge.requestAskOpen()
+/** Swift: the tip over the iPhone bar was closed ([opened] false) or tapped to open Search ([opened] true). DR-56 E1. */
+fun nativeAskTipDismissed(opened: Boolean) {
+    NativeTabBridge.dismissAskTip(opened)
 }
 
 /**
@@ -281,8 +285,11 @@ internal expect fun publishNativeSelectedTab(tabName: String)
 
 internal expect fun publishNativeTabAccentColor(hexColor: String)
 
-/** [items]: `PhoneNavPolicy.encodeBar` of the native bar; [cornerLibrary]: draw the top-right Library button. */
-internal expect fun publishNativeTabBarLayout(items: String, cornerLibrary: Boolean)
+/** [items]: `PhoneNavPolicy.encodeBar` of the native bar. */
+internal expect fun publishNativeTabBarLayout(items: String)
+
+/** DR-56 E1: whether the SwiftUI tip over the iPhone bar is live. Android has no system bar: no-op there. */
+internal expect fun publishNativeAskTip(visible: Boolean)
 
 internal expect fun publishNativeTabTitles(
     home: String,
