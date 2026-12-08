@@ -2582,9 +2582,9 @@
     <string name="notifications_episode_release_body_generic">Нова серія вже вийшла</string>
     <string name="notifications_episode_release_body_title">%1$s уже вийшла</string>
     <string name="notifications_alert_title_batch">Нових серій вийшло: %1$d</string>
-    <string name="notifications_alert_body_same_show">Нових серій вийшло сьогодні: %1$d</string>
-    <string name="notifications_alert_body_list">Сьогодні вийшло: %1$s</string>
-    <string name="notifications_alert_body_list_more">Сьогодні вийшло: %1$s та ще %2$d</string>
+    <string name="notifications_alert_body_same_show">Нових серій уже вийшло: %1$d</string>
+    <string name="notifications_alert_body_list">Уже вийшло: %1$s</string>
+    <string name="notifications_alert_body_list_more">Уже вийшло: %1$s та ще %2$d</string>
     <string name="notifications_alert_less_often">Останні сповіщення лишилися без уваги, тож надсилаємо рідше. Справедливо. Змінити можна в Налаштуваннях</string>
     <string name="notifications_away_title_one">Поки тебе не було: у серіалі, який ти дивишся, вийшла нова серія</string>
     <string name="notifications_away_title_many">Поки тебе не було: нові серії у твоїх серіалах (%1$d)</string>

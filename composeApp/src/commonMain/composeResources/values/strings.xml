@@ -3187,14 +3187,14 @@
     <string name="calendar_alert_chip_on">Alert me · On</string>
     <string name="calendar_alert_chip_off">Alert me · Off</string>
     <string name="calendar_alert_change_in_settings">Change in Settings</string>
-    <string name="notifications_alert_title_batch">%1$d new episodes aired</string>
-    <string name="notifications_alert_body_same_show">%1$d new episodes aired today</string>
-    <string name="notifications_alert_body_list">%1$s aired today</string>
-    <string name="notifications_alert_body_list_more">%1$s and %2$d more aired today</string>
+    <string name="notifications_alert_title_batch">%1$d new episodes are out</string>
+    <string name="notifications_alert_body_same_show">%1$d new episodes are out now</string>
+    <string name="notifications_alert_body_list">Out now: %1$s</string>
+    <string name="notifications_alert_body_list_more">Out now: %1$s and %2$d more</string>
     <string name="notifications_alert_less_often">You skipped the last few, so we're sending fewer. Fair enough. Change in Settings</string>
 
-    <string name="notifications_away_title_one">While you were out: a show you watch aired a new episode</string>
-    <string name="notifications_away_title_many">While you were out: %1$d of your shows aired new episodes</string>
+    <string name="notifications_away_title_one">While you were away: a new episode of a show you watch is out</string>
+    <string name="notifications_away_title_many">While you were away: new episodes of %1$d of your shows are out</string>
     <string name="notifications_away_names_two">%1$s and %2$s</string>
     <string name="notifications_away_body_names">%1$s. That's the only nudge you get. Turn it off in Settings › Notifications.</string>
     <string name="notifications_away_body_count">Open Tuvora to see them. That's the only nudge you get. Turn it off in Settings › Notifications.</string>
