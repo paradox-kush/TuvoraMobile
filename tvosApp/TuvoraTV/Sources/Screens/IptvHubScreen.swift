@@ -1377,7 +1377,7 @@ private struct LiveGuideView: View {
         previewSession = nil
         previewing = channel
         previewOpenedAt = Date()
-        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil)
+        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil, stalled: false)
         let request = previewRequests.begin()
         Task {
             let resolved = try? await TvIptvBrowse.shared.playChannel(contentId: channel.contentId, name: channel.name, logo: channel.logo)
