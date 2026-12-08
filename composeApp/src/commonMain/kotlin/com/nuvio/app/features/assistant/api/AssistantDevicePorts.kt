@@ -89,4 +89,19 @@ interface AssistantPrefsPort {
     /** Assistant settings › "Use this profile's watch history": on unless the person turned it off. */
     suspend fun watchSharingOn(): Boolean
     suspend fun setWatchSharingOn(on: Boolean)
+
+    /**
+     * Settings › Assistant › "Assistant" (PATTERN §7, DR-55): Ask's entry points are shown on THIS device. Device-level,
+     * not per profile; on unless the person turned it off. Off hides the bar item and every "Ask" entry, never the
+     * settings page that turns it back on.
+     */
+    suspend fun askShownOnDevice(): Boolean
+    suspend fun setAskShownOnDevice(on: Boolean)
+
+    /**
+     * What this profile has been told about Ask on this device (DR-56 §4: the bar tip, the example chips). Per profile,
+     * local, never synced; a new device may show the tip once more. Defaults to nothing shown.
+     */
+    suspend fun educationState(): com.nuvio.app.core.contracts.AskEducationState
+    suspend fun setEducationState(state: com.nuvio.app.core.contracts.AskEducationState)
 }

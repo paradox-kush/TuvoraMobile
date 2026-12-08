@@ -51,6 +51,9 @@ val tvosExcludedCommon = listOf(
     "com/nuvio/app/features/calendar/api/CalendarUiSlots.kt", "com/nuvio/app/features/calendar/internal/CalendarUiText.kt",
     // Game screen: the Compose locals (Apple TV draws its own game screen in SwiftUI over the shared core).
     "com/nuvio/app/features/sportsdetail/api/SportsDetailLocals.kt",
+    // Ask on phone and tablet: the factory names the Compose sheet host. Apple TV draws Ask in SwiftUI; the shared
+    // signer, card and copy policies under features/assistant/internal/phone compile here.
+    "com/nuvio/app/features/assistant/api/PhoneAskFeature.kt",
     // Phone/desktop long-press channel menu (sheet + toast); Apple TV has its own SwiftUI context menu.
     "com/nuvio/app/features/iptv/IptvLiveChannelMenu.kt",
     // Phone/desktop shell hook for setup links and the empty-screen button; it opens the Add Playlist page
@@ -123,6 +126,8 @@ val tvosExcludedIos = listOf(
     "com/nuvio/app/features/livetv/LiveTvOrientation.ios.kt",        // device orientation
     "com/nuvio/app/features/updater/**",                              // in-app APK updater
     "com/nuvio/app/core/storage/AppleDataDirectory.ios.kt",          // tvOS writes only to Caches
+    "com/nuvio/app/features/assistant/api/IosPhoneAskPlatform.kt",   // the phone Ask surface (Apple TV has its own)
+    "com/nuvio/app/IosFeatureWiring.kt",                              // names the phone Ask platform (excluded above)
     "com/nuvio/app/features/autosync/AutoSyncMpvPlatform.ios.kt",    // iPhone libmpv AutoSync glue (Apple TV: AutoSync gap)
     "com/nuvio/app/features/audiosync/IosAudioSyncFallback.kt",      // iPhone libmpv audio-sync glue (AutoSync platform + bridge)
     "com/nuvio/app/features/audiosync/IosAudioSyncAdapters.kt",      // its spot reader/recognizers implement SpotAudioSyncEngine types (excluded); only the fallback uses them
@@ -326,6 +331,14 @@ kotlin {
             // Kids marker + profile-management PIN gate (KidsProfilePolicy, ProfileSavePayloads, ProfileEditGate):
             // shared pure code Apple TV's editor and picker run on. Own folder so the other profiles tests stay out.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/profiles/kids"))
+            // DR-55: the phone/tablet nav layout and the one-presenter rule are shared commonMain logic; their tests run
+            // here too so a tvOS-breaking change to them shows up (Apple TV draws its own sidebar and uses neither).
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/core/ui/nav"))
+            // DR-56: the Search Ask row's pure policy (SearchAskPolicy) is commonMain code tvOS compiles; its test runs here too.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/search/ask"))
+            // Ask (assistant): the shared connection, chat controller, wire, parser and TV-pairing logic Apple TV
+            // runs on, incl. the pairing golden-vector fixture (PairingCryptoConformance, called by a platform test).
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.

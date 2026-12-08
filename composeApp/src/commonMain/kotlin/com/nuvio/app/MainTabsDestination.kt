@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import nuvio.composeapp.generated.resources.sidebar_sports
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -35,6 +37,10 @@ import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.LocalNuvioTopNavigationOverlayPadding
 import com.nuvio.app.core.ui.NuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioClassicNavigationBar
+import com.nuvio.app.core.ui.NavItem as BarItem
+import com.nuvio.app.core.ui.NavSurface
+import com.nuvio.app.core.contracts.AskEntry
+import com.nuvio.app.core.ui.PhoneNavPolicy
 import com.nuvio.app.core.ui.FloatingNavigationBar
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -90,7 +96,28 @@ internal fun MainTabsDestination(
         // Measured height of the tablet top pill, exposed to tab content so it can clear it.
         var tabletTopNavHeightPx by remember { mutableIntStateOf(0) }
         val tabletTopNavHeight = with(LocalDensity.current) { tabletTopNavHeightPx.toDp() }
-        val floatingNavigationItems = listOf(
+        // Fork: Ask (the assistant) is an action, not a tab: it opens its sheet over the current tab. Shown only where
+        // a surface is registered and it is in navigation (not on a kids profile, a self-hosted backend, or with the
+        // device's Assistant switch off). DR-56: PhoneNavPolicy decides the bar; Ask is an item of the tablet pill only,
+        // on a phone it is the row in Search.
+        val askSurface = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
+        val askInNavigationFlow = remember(askSurface) { askSurface?.inNavigation ?: kotlinx.coroutines.flow.MutableStateFlow(false) }
+        val askInNavigation by askInNavigationFlow.collectAsStateWithLifecycle()
+        val askAvailable = askInNavigation && askSurface != null
+        val navBar = PhoneNavPolicy.bar(askAvailable, if (isTabletLayout) NavSurface.TabletPill else NavSurface.PhoneComposeBar)
+        // Fork (DR-56 E1): the one-time tip over the Compose phone bar, pointing at Search. Ask decides when it is live;
+        // this only says where the person is: Home's root, nothing scrolled (the adaptive bar collapses on scroll).
+        // The iPhone system bar's tip is published by MainAppContent (Swift draws it).
+        val composePhoneBar = !isTabletLayout && !useNativeBottomTabs
+        androidx.compose.runtime.LaunchedEffect(askSurface, composePhoneBar, selectedTab, rootRouteActive) {
+            val host = askSurface ?: return@LaunchedEffect
+            if (!composePhoneBar) return@LaunchedEffect
+            androidx.compose.runtime.snapshotFlow {
+                selectedTab == AppScreenTab.Home && rootRouteActive &&
+                    (navBarStyleSetting != NavBarStyle.ADAPTIVE || navBarScrollState.labelVisibility >= 1f)
+            }.collect { onHomeRoot -> host.barTipContext(NavSurface.PhoneComposeBar, onHomeRoot) }
+        }
+        val floatingNavigationItems = listOfNotNull(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
                 onClick = { onTabSelected(AppScreenTab.Home) },
@@ -109,6 +136,17 @@ internal fun MainTabsDestination(
                 drawable = Res.drawable.sidebar_library,
                 label = stringResource(Res.string.compose_nav_library),
             ),
+            // Fork (DR-56): Ask after Library, on the tablet pill only (PhoneNavPolicy).
+            if (BarItem.Ask in navBar && askSurface != null) {
+                FloatingNavigationItem(
+                    selected = false,
+                    onClick = { askSurface.open(entry = AskEntry.Nav) },
+                    icon = Icons.Filled.AutoAwesome,
+                    label = "Ask",
+                )
+            } else {
+                null
+            },
             // Fork: IPTV + Sports root tabs.
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Iptv,
@@ -166,6 +204,15 @@ internal fun MainTabsDestination(
                             icon = Res.drawable.sidebar_library,
                             contentDescription = stringResource(Res.string.compose_nav_library),
                         )
+                        // Fork (DR-56): never true for the phone's classic bar (PhoneNavPolicy); kept so one rule draws every bar.
+                        if (BarItem.Ask in navBar && askSurface != null) {
+                            NavItem(
+                                selected = false,
+                                onClick = { askSurface.open(entry = AskEntry.Nav) },
+                                icon = Icons.Filled.AutoAwesome,
+                                contentDescription = "Ask",
+                            )
+                        }
                         NavItem(
                             selected = selectedTab == AppScreenTab.Iptv,
                             onClick = { onTabSelected(AppScreenTab.Iptv) },
@@ -247,6 +294,17 @@ internal fun MainTabsDestination(
                         hazeState = navBarHazeState,
                         items = floatingNavigationItems,
                         glowEnabled = navBarGlowEnabled,
+                    )
+                }
+
+                // Fork (DR-56 E1): draws nothing unless the tip is live. A tap on it opens the Search tab.
+                if (composePhoneBar && askSurface != null) {
+                    askSurface.BarTip(
+                        onOpenSearch = { onTabSelected(AppScreenTab.Search) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 84.dp),
                     )
                 }
             }
