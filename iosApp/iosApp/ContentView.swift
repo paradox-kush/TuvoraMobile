@@ -1560,6 +1560,8 @@ private struct NativeProfileSwitcherView: View {
 struct NativeNavContentView: View {
     @StateObject private var appCoordinator = AppNavigationCoordinator()
     @StateObject private var iconStore = NativeTabIconStore()
+    /// DR-55 §4: true for the one run-loop turn in which the system bar shows Ask selected (see `barSelection`).
+    @State private var askSelectionEcho = false
 
     private var usesNativeTabBar: Bool {
         NuvioBarEnvironment.usesNativeTabBar
@@ -1580,7 +1582,7 @@ struct NativeNavContentView: View {
     /// Kotlin, and re-asserts the unchanged tab. Intercepted here, never in the UIKit delegate (gone on iOS 27).
     private var barSelection: Binding<NuvioBarItem> {
         Binding(
-            get: { .tab(appCoordinator.selectedTab) },
+            get: { askSelectionEcho ? .ask : .tab(appCoordinator.selectedTab) },
             set: { item in applyBarSelection(item) }
         )
     }
@@ -1593,15 +1595,16 @@ struct NativeNavContentView: View {
             suppressesProfileSelection: appCoordinator.profileTabInteraction.suppressesProfileSelection
         ) {
         case .openAsk:
-            NativeTabBridgeKt.nativeAskOpen()
-            // Re-assert the unchanged selection so the bar is redrawn on the current tab, not on Ask.
-            appCoordinator.objectWillChange.send()
-            // Backstop for a stuck glass highlight (DR-55 §4, §8.1). UNVERIFIED ON A DEVICE: if the iOS 26/27 glass
-            // bar still draws Ask selected after the refusal, re-assert once more on the next run loop, after the
-            // bar's own selection animation has committed. It goes through SwiftUI only; restoring the hidden
-            // UITabBarController's selectedIndex is the documented last resort and is not done here (Apple calls
-            // that controller an implementation detail, and its index of a `.hidden` tab is undocumented).
-            DispatchQueue.main.async { [appCoordinator] in appCoordinator.objectWillChange.send() }
+            // UIKit has already switched the bar to the (empty) Ask tab when this setter runs. Refusing the value
+            // alone left SwiftUI and UIKit disagreeing: the bar drew the old tab, but UIKit never re-selected it, so
+            // that tab's Compose host stayed paused (frozen screen) and could not present the sheet (2026-12-08,
+            // iPhone 17 Pro sim). So the bar briefly agrees Ask is selected, then really returns to the tab the user
+            // was on, and Ask opens one turn later, from a host that is on screen again.
+            askSelectionEcho = true
+            DispatchQueue.main.async {
+                askSelectionEcho = false
+                DispatchQueue.main.async { NativeTabBridgeKt.nativeAskOpen() }
+            }
         case .reselect(let tab):
             NativeTabBridgeKt.nativeTabSelect(tabName: tab.rawValue)
         case .select(let tab):
