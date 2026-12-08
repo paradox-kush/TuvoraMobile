@@ -1,5 +1,11 @@
 package com.nuvio.app
 
+import kotlinx.coroutines.flow.map
+import com.nuvio.app.core.network.hasSameConnectionIdentity
+import kotlinx.coroutines.flow.stateIn
+import com.nuvio.app.core.auth.isLocalOnly
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.postgrest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.nuvio.app.features.common.lifecycle.FeatureRegistry
@@ -72,7 +78,7 @@ private val gameWatch by lazy { RadarGameWatch(LiveNowWatching.channel) }
  *   Desktop → `main` before the window opens.
  * NEVER call from a @Composable body (recomposition re-runs it — same crash class).
  */
-fun registerFeatureContributions() {
+fun registerFeatureContributions(askPlatform: com.nuvio.app.features.assistant.api.PhoneAskPlatform? = null) {
     registerLogicFeatureContributions()
     // UI slots: Compose content the fork contributes to shared screens (not compiled on Apple TV).
     HomeRecAccess.register(HomeRecBinderImpl)
@@ -113,6 +119,10 @@ fun registerFeatureContributions() {
     SportsAlerts.installWatch(gameWatch)
     SportsAlertsHostAccess.register(SportsAlertBannerHostImpl)
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
+    // Ask (the assistant) on phone and tablet: one surface, rendered by the shell (MainAppContent) and opened from the
+    // nav's "Ask" item and Settings › Integrations › Assistant. The platform entry passes its mechanisms; the app facts
+    // are adapted below. No platform pieces = nothing registered (no nav item, no row), never a fake.
+    askPlatform?.let { platform -> com.nuvio.app.core.contracts.AskSurfaceAccess.register(AssistantWiring.phoneSurface(platform)) }
     FeatureRegistry.markInitialized()
 }
 
@@ -148,4 +158,175 @@ fun PreviewFeatureWiring(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalRevertFailureSink provides { /* no-op in previews */ },
     ) { content() }
+}
+
+/** The app-side facts Ask needs, adapted here so the feature names no foreign object (mirrors NuvioDesktop's). */
+private object AssistantWiring {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    private fun current(): com.nuvio.app.features.assistant.api.AssistantProfile? =
+        com.nuvio.app.features.profiles.ProfileRepository.state.value.activeProfile?.let {
+            com.nuvio.app.features.assistant.api.AssistantProfile(it.profileIndex.toString(), it.name)
+        }
+
+    val activeProfile: kotlinx.coroutines.flow.StateFlow<com.nuvio.app.features.assistant.api.AssistantProfile?> by lazy {
+        com.nuvio.app.features.profiles.ProfileRepository.state.map { current() }
+            .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, current())
+    }
+
+    /** After an apply: pull the changed surface now (the realtime echo may lag), for the active profile. */
+    fun refreshSurface(surface: String) {
+        val profileId = com.nuvio.app.features.profiles.ProfileRepository.state.value.activeProfile?.profileIndex ?: return
+        com.nuvio.app.core.sync.SyncManager.requestRealtimeSurfacePull(profileId, surface)
+    }
+
+    val session = object : com.nuvio.app.features.assistant.api.TuvoraSessionPort {
+        override suspend fun accessToken(): String? = com.nuvio.app.core.auth.hostedAccessTokenOrNull()
+
+        override suspend fun refresh(): Boolean = runCatching {
+            com.nuvio.app.core.network.SupabaseProvider.client.auth.refreshCurrentSession()
+            true
+        }.getOrDefault(false)
+
+        override fun webBaseUrl(): String = com.nuvio.app.features.iptv.ProviderSetupConfig.webBaseUrl
+    }
+
+    /** One pairing RPC on the signed-in client; throws on any failure (the relay classifies it, never as "empty"). */
+    private val relayRpc = com.nuvio.app.features.assistant.api.RelayRpc { name, params ->
+        com.nuvio.app.core.network.SupabaseProvider.client.postgrest.rpc(name, params).decodeAs<kotlinx.serialization.json.JsonElement>()
+    }
+
+    /** Kids profiles and self-hosted backends get no Ask (the tools and the pairing relay exist only on Tuvora's). */
+    private val entry = object : com.nuvio.app.features.assistant.api.AskEntryPort {
+        override val activeProfileIsKids: kotlinx.coroutines.flow.StateFlow<Boolean?> =
+            com.nuvio.app.features.profiles.ProfileRepository.state.map { it.activeProfile?.isKids }
+                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.nuvio.app.features.profiles.ProfileRepository.state.value.activeProfile?.isKids)
+        // The same test the tools' access token makes (core/auth/HostedAccessToken.kt), and Apple TV's entry.
+        private fun hosted(): Boolean = com.nuvio.app.core.network.SyncBackendDefaults.hosted()
+            .hasSameConnectionIdentity(com.nuvio.app.core.network.SyncBackendRepository.selectedBackend)
+        override val onTuvoraBackend: kotlinx.coroutines.flow.StateFlow<Boolean> =
+            com.nuvio.app.core.network.SyncBackendRepository.state.map { hosted() }
+                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, hosted())
+        // DR-56 F17: no Tuvora account on this profile still offers Ask; the sheet shows the sign-in gate. While the
+        // session is still being read (Loading) it counts as signed in, so the gate never flashes at launch.
+        private fun signedIn(state: com.nuvio.app.core.auth.AuthState): Boolean =
+            state is com.nuvio.app.core.auth.AuthState.Loading || !state.isLocalOnly
+        override val signedInToTuvora: kotlinx.coroutines.flow.StateFlow<Boolean> =
+            com.nuvio.app.core.auth.AuthRepository.state.map { signedIn(it) }
+                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, signedIn(com.nuvio.app.core.auth.AuthRepository.state.value))
+    }
+
+    fun phoneSurface(platform: com.nuvio.app.features.assistant.api.PhoneAskPlatform): com.nuvio.app.core.contracts.AskSurfaceHost {
+        val host = object : com.nuvio.app.features.assistant.api.AssistantHostPort {
+            override val activeProfile = this@AssistantWiring.activeProfile
+            override fun refreshSurface(surface: String) = this@AssistantWiring.refreshSurface(surface)
+            override fun openInBrowser(url: String) = platform.openInBrowser(url)
+            override fun regionCode(): String? = platform.regionCode()
+        }
+        val relay = com.nuvio.app.features.assistant.api.createPairingRelay(relayRpc)
+        return com.nuvio.app.features.assistant.api.PhoneAskFeature.createSurface(
+            com.nuvio.app.features.assistant.api.PhoneAskDependencies(
+                connection = platform.connection,
+                tools = com.nuvio.app.features.assistant.api.createAssistantTools(platform.toolsHttp, session),
+                history = platform.history,
+                host = host,
+                prefs = platform.prefs { activeProfile.value?.id },
+                entry = entry,
+                deviceData = deviceData,
+                pairingRelay = relay,
+                signerAuthorization = platform.signer(relay),
+            ),
+        )
+    }
+
+    /**
+     * Local facts for the assistant's device tools: the title database (TMDB, the app's own key and language), this
+     * profile's watch progress and watched marks, and the STORED TV guide for favourite channels. Reads only what is
+     * already on the device — the guide never calls a provider (that could hang a turn on a slow portal).
+     */
+    val deviceData = object : com.nuvio.app.features.assistant.api.AssistantDeviceDataPort {
+        override suspend fun titleDatabase(path: String, query: Map<String, String>): String =
+            com.nuvio.app.features.addons.httpGetText(
+                com.nuvio.app.features.tmdb.buildTmdbUrl(path, com.nuvio.app.features.tmdb.TmdbSettingsRepository.effectiveApiKey(), query),
+            )
+
+        override fun titleLanguage(): String =
+            com.nuvio.app.features.tmdb.normalizeTmdbLanguage(com.nuvio.app.features.tmdb.TmdbSettingsRepository.snapshot().language)
+
+        override suspend fun watchProgress(): List<com.nuvio.app.features.assistant.api.WatchProgressFact> {
+            val repo = com.nuvio.app.features.watchprogress.WatchProgressRepository
+            repo.ensureLoaded()
+            val state = repo.uiState.value
+            return state.entries.filter { it.parentMetaId !in state.hiddenContentIds }.map { e ->
+                com.nuvio.app.features.assistant.api.WatchProgressFact(
+                    id = e.parentMetaId,
+                    type = e.parentMetaType,
+                    name = e.title,
+                    posterUrl = e.poster,
+                    season = e.seasonNumber,
+                    episode = e.episodeNumber,
+                    percent = (e.progressFraction * 100).toInt().coerceIn(0, 100),
+                    finished = e.isEffectivelyCompleted,
+                    updatedAtMs = e.lastUpdatedEpochMs,
+                )
+            }
+        }
+
+        override suspend fun watched(): List<com.nuvio.app.features.assistant.api.WatchedFact> {
+            val repo = com.nuvio.app.features.watched.WatchedRepository
+            repo.ensureLoaded()
+            return repo.uiState.value.items.map { w ->
+                com.nuvio.app.features.assistant.api.WatchedFact(
+                    id = w.id,
+                    type = w.type,
+                    name = w.name,
+                    posterUrl = w.poster,
+                    year = w.releaseInfo?.take(4)?.toIntOrNull(),
+                    season = w.season,
+                    episode = w.episode,
+                    markedAtMs = w.markedAtEpochMs,
+                )
+            }
+        }
+
+        override suspend fun guide(query: String?, fromMs: Long, toMs: Long, limit: Int): com.nuvio.app.features.assistant.api.GuideRead {
+            val registry = com.nuvio.app.features.iptv.XtreamItemRegistry
+            val accounts = com.nuvio.app.features.iptv.XtreamRepository.uiState.value.accounts.associateBy { it.id }
+            val channels = com.nuvio.app.features.library.LibraryRepository.localItems.value
+                .filter { it.type == "tv" }
+                .mapNotNull { item ->
+                    val parsed = registry.parseId(item.id) ?: return@mapNotNull null
+                    if (parsed.kind != com.nuvio.app.features.iptv.XtreamKind.LIVE) return@mapNotNull null
+                    val account = accounts[parsed.accountId] ?: return@mapNotNull null
+                    val streamId = parsed.id.toIntOrNull() ?: return@mapNotNull null
+                    Triple(item.name, account, streamId)
+                }
+                .take(MAX_GUIDE_CHANNELS)
+            if (channels.isEmpty()) {
+                return com.nuvio.app.features.assistant.api.GuideRead.Nothing(com.nuvio.app.features.assistant.api.GuideEmptyCause.NO_FAVOURITE_CHANNELS)
+            }
+            val words = query?.lowercase()?.trim()?.takeIf { it.length >= 2 }
+            var anyGuide = false
+            var failures = 0
+            val out = ArrayList<com.nuvio.app.features.assistant.api.GuideProgrammeFact>()
+            for ((name, account, streamId) in channels) {
+                val rows = runCatching {
+                    com.nuvio.app.features.iptv.epg.XmltvClient.storedWindow(account, streamId, fromMs, toMs)
+                }.getOrElse { failures++; continue }
+                if (rows.isNotEmpty()) anyGuide = true
+                val channelHit = words != null && name.lowercase().contains(words)
+                rows.filter { words == null || channelHit || it.title.lowercase().contains(words) }.forEach {
+                    out += com.nuvio.app.features.assistant.api.GuideProgrammeFact(name, it.title, it.startMs, it.endMs)
+                }
+            }
+            return when {
+                out.isNotEmpty() -> com.nuvio.app.features.assistant.api.GuideRead.Ok(out.sortedBy { it.startMs }.take(limit))
+                failures == channels.size -> com.nuvio.app.features.assistant.api.GuideRead.Failed
+                !anyGuide -> com.nuvio.app.features.assistant.api.GuideRead.Nothing(com.nuvio.app.features.assistant.api.GuideEmptyCause.NO_GUIDE)
+                else -> com.nuvio.app.features.assistant.api.GuideRead.Nothing(com.nuvio.app.features.assistant.api.GuideEmptyCause.NO_MATCH)
+            }
+        }
+    }
+
+    private const val MAX_GUIDE_CHANNELS = 40
 }

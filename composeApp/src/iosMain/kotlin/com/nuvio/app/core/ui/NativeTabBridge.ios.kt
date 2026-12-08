@@ -19,6 +19,9 @@ private const val nativeProfileNameKey = "NuvioNativeProfileName"
 private const val nativeProfileAvatarColorKey = "NuvioNativeProfileAvatarColor"
 private const val nativeProfileAvatarUrlKey = "NuvioNativeProfileAvatarURL"
 private const val nativeProfileAvatarBackgroundColorKey = "NuvioNativeProfileAvatarBackgroundColor"
+// Fork (DR-56): read by ContentView's AppNavigationCoordinator. Absent = Home, Search, Library, IPTV, Sports.
+private const val nativeTabBarItemsKey = "NuvioNativeTabBarItems"
+private const val nativeAskTipKey = "NuvioNativeAskTip"
 private const val nativeTabChromeDidChangeNotification = "NuvioNativeTabChromeDidChange"
 
 internal actual fun isLiquidGlassNativeTabBarSupported(): Boolean {
@@ -41,6 +44,20 @@ internal actual fun publishNativeSelectedTab(tabName: String) {
 
 internal actual fun publishNativeTabAccentColor(hexColor: String) {
     NSUserDefaults.standardUserDefaults.setObject(hexColor, forKey = nativeTabAccentColorKey)
+    notifyNativeTabChromeChanged()
+}
+
+internal actual fun publishNativeTabBarLayout(items: String) {
+    val defaults = NSUserDefaults.standardUserDefaults
+    if (defaults.stringForKey(nativeTabBarItemsKey) == items) return
+    defaults.setObject(items, forKey = nativeTabBarItemsKey)
+    notifyNativeTabChromeChanged()
+}
+
+internal actual fun publishNativeAskTip(visible: Boolean) {
+    val defaults = NSUserDefaults.standardUserDefaults
+    if (defaults.boolForKey(nativeAskTipKey) == visible) return
+    defaults.setBool(visible, forKey = nativeAskTipKey)
     notifyNativeTabChromeChanged()
 }
 

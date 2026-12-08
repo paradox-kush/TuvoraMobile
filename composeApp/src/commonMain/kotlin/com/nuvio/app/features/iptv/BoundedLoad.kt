@@ -83,6 +83,12 @@ enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutco
      * tool returns what it has. Not IPTV content; failures only.
      */
     ASSISTANT_DEVICE_TOOL("assistant_device_tool", 15_000L, reportsEveryOutcome = false),
+    /**
+     * Ask's "Connect a TV" signer (phone and tablet, PAIRING_CONTRACT §1): one relay call (list this account's open
+     * pairings, deliver the sealed envelope). 20 s per call; the ChatGPT sign-in in between carries its own budget
+     * (DR-53, 3 minutes on phone). Not IPTV content; failures only.
+     */
+    ASSISTANT_SIGNER("assistant_signer", 20_000L, reportsEveryOutcome = false),
 }
 
 sealed interface LoadStatus {
@@ -234,7 +240,8 @@ object BoundedLoad {
         // First-run funnel: BEFORE the per-surface report filter, so a quiet surface's success still counts. Settings and
         // Calendar loads are not IPTV content (a setup-code preview must not use up the one-time step).
         if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR &&
-            surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL
+            surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL &&
+            surface != LoadSurface.ASSISTANT_SIGNER
         ) {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }

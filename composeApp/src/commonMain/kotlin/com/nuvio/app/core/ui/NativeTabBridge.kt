@@ -14,8 +14,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -45,6 +48,33 @@ internal object NativeTabBridge {
 
     fun requestTab(tabName: String) {
         _requestedTabs.tryEmit(NativeNavigationTab.fromName(tabName))
+    }
+
+    // Fork (DR-56 E1): the person ended the SwiftUI tip over the iPhone bar (its close button, or a tap on it). The host
+    // that owns the app runtime forwards it to Ask; Swift never decides anything about the tip.
+    private val _askTipDismissals = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val askTipDismissals: SharedFlow<Boolean> = _askTipDismissals.asSharedFlow()
+
+    fun dismissAskTip(opened: Boolean) {
+        _askTipDismissals.tryEmit(opened)
+    }
+
+    // Fork (DR-55 §5): the Compose host Swift shows in front. Null until Swift reports one. Read by
+    // AskPresenterPolicy so exactly one host presents Ask.
+    private val _frontHost = MutableStateFlow<NativeFrontHost?>(null)
+    val frontHost: StateFlow<NativeFrontHost?> = _frontHost.asStateFlow()
+
+    fun reportFrontHost(stack: String, route: Any?) {
+        _frontHost.value = NativeFrontHost(stack, route)
+    }
+
+    fun publishAskTip(visible: Boolean) {
+        publishNativeAskTip(visible)
+    }
+
+    /** Fork (DR-56): the iPhone system bar's items, as [PhoneNavPolicy] decided them. */
+    fun publishNativeBar(bar: List<NavItem>) {
+        publishNativeTabBarLayout(PhoneNavPolicy.encodeBar(bar))
     }
 
     fun publishSelectedTab(tab: NativeNavigationTab) {
@@ -228,6 +258,23 @@ fun nativeTabSelect(tabName: String) {
     NativeTabBridge.requestTab(tabName)
 }
 
+/** Swift: the tip over the iPhone bar was closed ([opened] false) or tapped to open Search ([opened] true). DR-56 E1. */
+fun nativeAskTipDismissed(opened: Boolean) {
+    NativeTabBridge.dismissAskTip(opened)
+}
+
+/**
+ * Swift: the frontmost Compose host changed (DR-55 §5). [name]: the frontmost stack ("Settings" / "Library" while
+ * that cover is up, else the selected tab); [route]: the `AppRoute` on top of that stack, null at its root. Typed
+ * `Any?` because the route types do not compile for Apple TV, which shares this file.
+ */
+fun nativeFrontHostChanged(name: String, route: Any?) {
+    NativeTabBridge.reportFrontHost(name, route)
+}
+
+/** What Swift shows in front. A plain class on purpose: [route] is compared by identity (AskPresenterPolicy). */
+class NativeFrontHost(val stack: String, val route: Any?)
+
 internal expect fun isLiquidGlassNativeTabBarSupported(): Boolean
 
 internal expect fun publishLiquidGlassNativeTabBarEnabled(enabled: Boolean)
@@ -237,6 +284,12 @@ internal expect fun publishNativeTabBarVisible(visible: Boolean)
 internal expect fun publishNativeSelectedTab(tabName: String)
 
 internal expect fun publishNativeTabAccentColor(hexColor: String)
+
+/** [items]: `PhoneNavPolicy.encodeBar` of the native bar. */
+internal expect fun publishNativeTabBarLayout(items: String)
+
+/** DR-56 E1: whether the SwiftUI tip over the iPhone bar is live. Android has no system bar: no-op there. */
+internal expect fun publishNativeAskTip(visible: Boolean)
 
 internal expect fun publishNativeTabTitles(
     home: String,

@@ -44,6 +44,12 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- Ask: holds the process while the person signs in to ChatGPT in the browser. shortService needs no
+             type-specific permission (only FOREGROUND_SERVICE above) and times out after ~3 min, the phone wait. -->
+        <service
+            android:name="com.nuvio.app.features.assistant.connection.internal.SignInForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
