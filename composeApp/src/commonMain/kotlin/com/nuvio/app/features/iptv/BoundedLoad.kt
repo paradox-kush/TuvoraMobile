@@ -3,10 +3,10 @@ package com.nuvio.app.features.iptv
 import com.nuvio.app.core.telemetry.api.firstContentLoaded
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.trakt.TraktPlatformClock
+import com.nuvio.app.core.concurrent.CallerBoundDispatcher
+import com.nuvio.app.core.concurrent.detachedFromCaller
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -181,7 +181,10 @@ object BoundedLoad {
         // The work runs on the CALLER's dispatcher (same thread semantics as calling it directly, and a test
         // scheduler still drives it) but is NOT the caller's child: the deadline returns without waiting for
         // it, even when the work is a blocking call that ignores cancellation (it is cancelled, not awaited).
-        val detached = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob())
+        // Once the caller leaves, the work moves off the caller's dispatcher: a Swift caller's (SKIE) dispatcher
+        // is stopped when its call returns and a late dispatch onto it is fatal (Apple TV crash, lab C4).
+        val bound = CallerBoundDispatcher.forCurrentCaller()
+        val detached = CoroutineScope(detachedFromCaller(bound) + SupervisorJob())
         val pending = detached.async { runCatching { work() } }
         val outcome: LoadOutcome<T> = try {
             coroutineScope {
@@ -220,6 +223,7 @@ object BoundedLoad {
             // Caller gone (switched playlist, left the screen): nothing will read the work, so stop it.
             // Deadline passed: stop it too, unless it is an import the caller will pick up when it lands.
             if (!pending.isCompleted && (cancelOnTimeout || !timedOut)) pending.cancel()
+            bound?.release()
         }
         reportOutcome(surface, outcome, clock() - startedAt, report)
         return outcome

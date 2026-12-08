@@ -1,6 +1,13 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.concurrent.StoppableDispatcher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -31,6 +38,28 @@ class IptvSourceWaitPolicyTest {
     private val deadHostMs = 60_000L
 
     private fun settled(): CompletableJob = Job().also { it.complete() }
+
+    /** Apple TV crash (lab C4): a cut playlist fetch finishing late must not resume on a Swift caller's stopped dispatcher. */
+    @Test
+    fun aCutFetchThatFinishesLateNeverResumesOnTheCallerDispatcher(): Unit = runBlocking {
+        val caller = StoppableDispatcher(Dispatchers.Default)
+        val gate = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+
+        val result = withContext(caller) {
+            IptvSourceWaitPolicy.await(othersSettled = settled(), budgetMs = 100) {
+                withContext(NonCancellable) { gate.await() } // a connect that ignores cancellation
+                finished.complete(Unit)
+                "late"
+            }
+        }
+        assertNull(result)
+        caller.stop()
+        gate.complete(Unit)
+        withTimeout(5_000) { finished.await() }
+
+        assertEquals(0, caller.lateDispatches, "the cut fetch resumed on the stopped caller dispatcher")
+    }
 
     @Test
     fun theSourceListSettlesAtTheBudgetInsteadOfWaitingForADeadPlaylist() = runTest {

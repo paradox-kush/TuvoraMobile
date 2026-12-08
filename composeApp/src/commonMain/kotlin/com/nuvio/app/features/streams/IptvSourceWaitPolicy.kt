@@ -1,9 +1,10 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.concurrent.CallerBoundDispatcher
+import com.nuvio.app.core.concurrent.detachedFromCaller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -45,7 +46,10 @@ object IptvSourceWaitPolicy {
         // Deliberately NOT a child of the caller: once cut, a fetch parked in a call that ignores
         // cancellation (a blocking socket connect) must not hold the caller until its own timeout.
         // It is still cancelled — in the finally below — never left running unobserved.
-        val work = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { fetch() }
+        // Never on the caller's dispatcher once the caller has returned: a Swift caller's (SKIE) dispatcher is
+        // stopped then, and a cut fetch finishing late would dispatch onto it — a fatal error (Apple TV, lab C4).
+        val bound = CallerBoundDispatcher.forCurrentCaller()
+        val work = CoroutineScope(detachedFromCaller(bound)).async { fetch() }
         try {
             withTimeoutOrNull(budgetMs) { work.await() }?.let { return it }
             return select {
@@ -54,6 +58,7 @@ object IptvSourceWaitPolicy {
             }
         } finally {
             if (!work.isCompleted) work.cancel()
+            bound?.release()
         }
     }
 }
