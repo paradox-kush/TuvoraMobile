@@ -21,9 +21,8 @@ final class AppleBrowserSessionImpl: NSObject, AppleBrowserSession {
         guard let target = URL(string: url), target.scheme == "https" else { return false }
         var presented = false
         let work = {
-            guard let top = Self.topViewController() else { return }
-            let sheet = SFSafariViewController(url: target)
-            sheet.dismissButtonStyle = .cancel
+            guard let top = AssistantSignInSheet.presenter(from: Self.keyWindowRoot()) else { return }
+            let sheet = AssistantSignInSheet.make(url: target)
             top.present(sheet, animated: true)
             self.controller = sheet
             presented = true
@@ -39,12 +38,33 @@ final class AppleBrowserSessionImpl: NSObject, AppleBrowserSession {
         }
     }
 
-    private static func topViewController() -> UIViewController? {
+    private static func keyWindowRoot() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
+        return scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+    }
+}
+
+/// How the ChatGPT sign-in sheet is built and where it is presented (F7, 2026-12-07). With the default (page-sheet)
+/// presentation from the Compose host under the Ask sheet, focusing the email field on auth.openai.com zoomed the page
+/// ~5x, cutting off the field; the same page in Safari did not zoom. A full-screen Safari view, presented from the
+/// frontmost controller that is not on its way out, lays the page out at the screen's own width.
+enum AssistantSignInSheet {
+    static func make(url: URL) -> SFSafariViewController {
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = false
+        configuration.barCollapsingEnabled = false
+        let sheet = SFSafariViewController(url: url, configuration: configuration)
+        sheet.dismissButtonStyle = .cancel
+        sheet.modalPresentationStyle = .fullScreen
+        return sheet
+    }
+
+    /// The frontmost controller above [root] that is not being dismissed (presenting on one that is leaving fails).
+    static func presenter(from root: UIViewController?) -> UIViewController? {
+        var top = root
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         return top
     }
 }
