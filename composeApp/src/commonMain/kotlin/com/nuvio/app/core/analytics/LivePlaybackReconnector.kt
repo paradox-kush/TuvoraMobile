@@ -235,7 +235,9 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
             _status.value = null
             return null
         }
-        if (attemptsWithoutPlayback >= LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK) {
+        // F-3: a refused connection gets one quick retry, not the whole ladder (LiveOpenRetryPolicy.maxAttempts).
+        val budget = LiveOpenRetryPolicy.maxAttempts(message)
+        if (attemptsWithoutPlayback >= budget) {
             gaveUp = true
             _status.value = null
             return null
@@ -243,14 +245,14 @@ class LivePlaybackReconnector(private val reporter: LivePlaybackFreezeReporter) 
         val delay = LiveOpenRetryPolicy.delayMs(attemptsWithoutPlayback)
         attempts += 1
         attemptsWithoutPlayback += 1
-        publishAttempt()
+        publishAttempt(budget)
         return delay
     }
 
-    private fun publishAttempt() {
+    private fun publishAttempt(maxAttempts: Int = LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK) {
         _status.value = LiveReconnectStatus(
-            attempt = attemptsWithoutPlayback.coerceAtMost(LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK),
-            maxAttempts = LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK,
+            attempt = attemptsWithoutPlayback.coerceAtMost(maxAttempts),
+            maxAttempts = maxAttempts,
             reason = lastReason,
         )
     }
