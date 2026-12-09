@@ -36,4 +36,23 @@ class TvLiveOpenRetryTest {
         retry.reset()
         assertEquals(LiveOpenRetryPolicy.delayMs(0), retry.next(false, "HTTP error 503"))
     }
+
+    @Test
+    fun `a refused connection gets one quick retry then the error`() {
+        // F-3 (sim pass 12-09, A-5): a refused port ran five attempts (~58 s) before "Couldn't reach this channel".
+        val retry = TvLiveOpenRetry()
+        val error = "Connection to tcp://host:9 failed: Connection refused"
+        assertEquals(LiveOpenRetryPolicy.delayMs(0), retry.next(started = false, engineError = error))
+        assertEquals(LiveOpenRetryPolicy.REFUSED_OPEN_ATTEMPTS, retry.maxAttempts)
+        assertEquals(true, retry.exhausted)
+        assertNull(retry.next(started = false, engineError = error))
+    }
+
+    @Test
+    fun `a timeout keeps the full ladder`() {
+        val retry = TvLiveOpenRetry()
+        val delays = generateSequence { retry.next(started = false, engineError = "Connection timed out") }.toList()
+        assertEquals(LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK, delays.size)
+        assertEquals(LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK, retry.maxAttempts)
+    }
 }

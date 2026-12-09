@@ -57,6 +57,8 @@ object LiveReconnectReasonPolicy {
         "connection refused",
         "connection reset",
         "connection failed",
+        "could not connect",
+        "couldn't connect",
         "unreachable",
         "no route",
     )
@@ -93,6 +95,27 @@ object LiveReconnectReasonPolicy {
  * and racing a connection cap only makes it worse — those fail at once with the reason and Retry.
  */
 object LiveOpenRetryPolicy {
+
+    /**
+     * F-3 (sim pass 12-09): open retries for a REFUSED connection. A refusal is the host answering "nothing listens
+     * here" within milliseconds, and it answers the same way on every attempt: five attempts on the 2-5-10-20-20 s
+     * backoff kept the viewer on "Reconnecting…" for ~55-80 s before the error. One quick retry still covers a server
+     * that is restarting; then the error + Retry. A timeout or an unresolved host is not deterministic and keeps
+     * the full ladder.
+     */
+    const val REFUSED_OPEN_ATTEMPTS = 1
+
+    private val REFUSED_TEXT = listOf("connection refused", "could not connect to server", "couldn't connect to server")
+
+    /** Whether [message] says the host refused the connection (FFmpeg tcp, libcurl, Media3 / OkHttp ECONNREFUSED). */
+    fun refusedConnection(message: String?): Boolean {
+        val text = message?.lowercase() ?: return false
+        return REFUSED_TEXT.any { it in text } || "econnrefused" in text
+    }
+
+    /** How many retries a failed first open gets: [REFUSED_OPEN_ATTEMPTS] for a refusal, else the shared ladder cap. */
+    fun maxAttempts(message: String?): Int =
+        if (refusedConnection(message)) REFUSED_OPEN_ATTEMPTS else LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK
 
     fun retries(reason: LiveReconnectReason): Boolean =
         reason == LiveReconnectReason.PROVIDER_SERVER_ERROR || reason == LiveReconnectReason.UNREACHABLE

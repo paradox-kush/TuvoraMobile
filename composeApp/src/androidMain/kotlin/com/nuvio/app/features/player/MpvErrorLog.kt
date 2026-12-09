@@ -44,7 +44,10 @@ internal class MpvErrorLog {
         // FFmpeg's module is let through (for a live open) for its "HTTP error NNN" status and its tcp connect failure
         // only: the generic "ffmpeg" module, and its http class, also warn with bare host:port and tcp:// tokens the
         // URL strip below cannot see. A connect failure keeps its fixed cause phrase and nothing else (F-2, 12-09).
-        if ((mpvLogPrefixIsHttpModule(prefix, text) || prefix.trim().equals("ffmpeg", ignoreCase = true)) && !isHttp) {
+        // libcurl's stream module (module "curl", F-2 12-09) is held to the same rule: its status or its cause phrase.
+        val module = prefix.trim()
+        val narrowModule = module.equals("ffmpeg", ignoreCase = true) || module.equals("curl", ignoreCase = true)
+        if ((mpvLogPrefixIsHttpModule(prefix, text) || narrowModule) && !isHttp) {
             val cause = mpvConnectFailureCause(text) ?: return
             logLine = rememberMpvErrorLog(logLine, "[${prefix.trim()}] $cause")
             return
@@ -95,14 +98,20 @@ internal fun mpvLiveEndFileNamesNetworkCause(isLive: Boolean, started: Boolean, 
 internal fun mpvConnectFailureCause(text: String): String? {
     val t = text.trim()
     if (MPV_RESOLVE_FAILURE_REGEX.containsMatchIn(t)) return "Failed to resolve hostname"
+    // libcurl (curl_easy_strerror, via stream_curl's "error: %s"): fixed phrases with no host in them.
+    if (MPV_CURL_CONNECT_REGEX.containsMatchIn(t)) return "Could not connect to server"
+    if (MPV_CURL_RESOLVE_REGEX.containsMatchIn(t)) return "Failed to resolve hostname"
     val tail = MPV_CONNECT_FAILURE_REGEX.find(t)?.groupValues?.getOrNull(1) ?: return null
     return MPV_CONNECT_CAUSES.firstOrNull { tail.contains(it, ignoreCase = true) }
 }
 
 private val MPV_CONNECT_FAILURE_REGEX = Regex("Connection to tcp://\\S+ failed:\\s*(.+)", RegexOption.IGNORE_CASE)
 private val MPV_RESOLVE_FAILURE_REGEX = Regex("Failed to resolve hostname", RegexOption.IGNORE_CASE)
+private val MPV_CURL_CONNECT_REGEX = Regex("Could(?:n't| not) connect to server", RegexOption.IGNORE_CASE)
+private val MPV_CURL_RESOLVE_REGEX = Regex("Could(?:n't| not) resolve host ?name", RegexOption.IGNORE_CASE)
 private val MPV_CONNECT_CAUSES = listOf(
     "Connection refused",
+    "Could not connect to server",
     "Connection timed out",
     "Network is unreachable",
     "No route to host",

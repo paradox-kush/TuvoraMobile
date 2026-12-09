@@ -1327,7 +1327,7 @@ class TvPlayerSession(
                 reconnectTicksBaseline = snapshot.videoProgressTicks
                 val status = com.nuvio.app.core.analytics.LiveReconnectStatus(
                     attempt = openRetry.attempts,
-                    maxAttempts = com.nuvio.app.core.analytics.LivePlaybackRecoveryPolicy.MAX_ATTEMPTS_WITHOUT_PLAYBACK,
+                    maxAttempts = openRetry.maxAttempts,
                     reason = reason,
                 )
                 log.i { "live open failed (${reason.code}): retry ${openRetry.attempts} in ${retryIn} ms" }

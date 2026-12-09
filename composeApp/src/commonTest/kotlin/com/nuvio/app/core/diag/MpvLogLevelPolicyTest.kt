@@ -39,4 +39,14 @@ class MpvLogLevelPolicyTest {
         assertEquals("no", MpvLogLevelPolicy.levelFor("cplayer", MpvLogLevelPolicy.specFor(liveOpen = true)), "cplayer prints the URL")
         assertEquals("warn", MpvLogLevelPolicy.levelFor("vo/gpu", MpvLogLevelPolicy.specFor(liveOpen = true)), "outputs keep their level")
     }
+
+    @Test
+    fun curlErrorsAreAskedForWhileALiveOpenIsPending() {
+        // F-2 (sim pass 12-09): Android's libmpv (mpv-android-lib 0.2.1, -Dlibcurl=enabled) opens HTTP in stream_curl.c,
+        // module "curl". A refused open logs only MP_ERR "error: Could not connect to server" (curl_easy_strerror, no
+        // host); its MP_WARN retry line is not needed. Silenced, END_FILE said only "loading failed".
+        assertEquals("error", MpvLogLevelPolicy.levelFor("curl", MpvLogLevelPolicy.specFor(liveOpen = true)), "live open")
+        assertEquals("no", MpvLogLevelPolicy.levelFor("curl", MpvLogLevelPolicy.specFor(liveOpen = false)), "steady state")
+        assertEquals("no", MpvLogLevelPolicy.levelFor("stream", MpvLogLevelPolicy.specFor(liveOpen = true)), "stream still prints the URL")
+    }
 }

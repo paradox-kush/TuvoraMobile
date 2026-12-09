@@ -334,4 +334,26 @@ class MpvErrorLogTest {
         assertTrue("HTTP error 458" in line, "the status survives: $line")
         assertFalse("example.com" in line || "other.net" in line, "no host survives: $line")
     }
+
+    @Test
+    fun curlConnectFailureNamesANetworkCause() {
+        // F-2 (sim pass 12-09): libcurl's refused open is "[curl] error: Could not connect to server" (curl 8.23
+        // wording; older curl says "Couldn't"), and END_FILE only "loading failed". It must reach the live screen as a
+        // network cause, not "the provider's server sent no video".
+        for (text in listOf("error: Could not connect to server", "error: Couldn't connect to server", "error: Could not resolve hostname")) {
+            val log = MpvErrorLog()
+            log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, text)
+            val line = log.logLine()
+            assertTrue(mpvLiveEndFileNamesNetworkCause(isLive = true, started = false, endReason = "error", logLine = line), "$text -> $line")
+        }
+    }
+
+    @Test
+    fun curlModuleKeepsOnlyTheCauseOrTheStatus() {
+        val log = MpvErrorLog()
+        log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "Server sent back no data at offset 0")
+        assertNull(log.logLine(), "a curl line naming no cause is dropped")
+        log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "HTTP error 458")
+        assertEquals(458, mpvHttpStatusCode(log.logLine()), "the status survives from curl too")
+    }
 }
