@@ -21,4 +21,18 @@ object TvSingleUseLinkPolicy {
     /** Whether the player's own Retry (`bridge.retry()`, a re-open of the loaded url) may run. Never for a spent link. */
     fun allowsPlayerRetry(singleUse: Boolean): Boolean =
         LiveLinkReconnectPolicy.allowsEngineFailover(LiveLinkReconnectPolicy.modeFor(singleUse))
+
+    /** What the viewer's Retry does. */
+    enum class RetryAction { NONE, VOD_RERESOLVE, LIVE_REMINT, REPLAY }
+
+    /**
+     * F-6 (sim pass 12-09): a live Retry never replays the url; it runs the bounded ladder and mints a fresh link,
+     * so a single-use live channel may retry. Only a replay of the loaded url is barred for a spent link.
+     */
+    fun retryAction(singleUse: Boolean, isLive: Boolean, canReresolveVod: Boolean): RetryAction = when {
+        !isLive && canReresolveVod -> RetryAction.VOD_RERESOLVE
+        isLive -> RetryAction.LIVE_REMINT
+        allowsPlayerRetry(singleUse) -> RetryAction.REPLAY
+        else -> RetryAction.NONE
+    }
 }

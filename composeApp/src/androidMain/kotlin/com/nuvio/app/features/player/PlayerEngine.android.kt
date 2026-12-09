@@ -2013,14 +2013,18 @@ private fun LibmpvPlayerSurface(
                             val liveHttpCode = mpvLiveEndFileHttpStatus(
                                 isLiveStream, LivePlaybackStartupPolicy.hasStarted(snapshot), endReason, liveLogLine,
                             )
-                            if (liveHttpCode != null) {
+                            // F-2: a refused or unresolvable host names its cause too, so it is reported the same way.
+                            val liveNetworkCause = mpvLiveEndFileNamesNetworkCause(
+                                isLiveStream, LivePlaybackStartupPolicy.hasStarted(snapshot), endReason, liveLogLine,
+                            )
+                            if (liveHttpCode != null || liveNetworkCause) {
                                 latestOnError.value(
                                     mpvErrorMessage(
                                         fileError = fileError,
                                         logLine = liveLogLine,
                                         codecContext = null,
                                         fallback = getString(Res.string.player_unable_to_play_stream),
-                                        httpExplanation = httpStatusExplanationText(liveHttpCode),
+                                        httpExplanation = liveHttpCode?.let { httpStatusExplanationText(it) }.orEmpty(),
                                         statusExplanation = "",
                                     ),
                                 )

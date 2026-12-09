@@ -27,12 +27,32 @@ class MpvErrorLogTest {
     }
 
     @Test
+    fun liveOpenRefusedByTheHostIsReportedAsANetworkCause() {
+        // Sim pass 12-09 F-2: a live channel whose host refused the connection read "The provider's server sent no
+        // video" after ~69 s of reconnects, because END_FILE carries only "loading failed" and FFmpeg's tcp line
+        // was dropped. The connect failure names the cause; the open must report it.
+        val log = MpvErrorLog()
+        log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "tcp: Connection to tcp://127.0.0.1:9 failed: Connection refused")
+        assertTrue(mpvLiveEndFileNamesNetworkCause(true, false, "error", log.logLine()))
+        assertFalse(log.logLine().orEmpty().contains("127.0.0.1"), "no host in the kept line")
+        val resolve = MpvErrorLog()
+        resolve.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "tcp: Failed to resolve hostname bad.example: Name or service not known")
+        assertEquals("[ffmpeg] Failed to resolve hostname", resolve.logLine())
+        assertTrue(mpvLiveEndFileNamesNetworkCause(true, false, "error", resolve.logLine()))
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "eof", log.logLine()), "a clean end is the freeze ladder's")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, true, "error", log.logLine()), "a played stream that drops keeps the freeze ladder")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(false, false, "error", log.logLine()), "VOD has its own error path")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "error", "[ffmpeg] http: HTTP error 458 "), "a status is reported as a status")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "error", null))
+    }
+
+    @Test
     fun theGenericFfmpegModuleKeepsOnlyTheHttpStatusLine() {
         // The live-open window lets module "ffmpeg" through: its tcp/tls/hls warnings carry hosts and segment URLs.
         val log = MpvErrorLog()
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "tcp: Connection to tcp://203.0.113.9:8080 failed: Connection refused")
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "hls: keepalive request failed for 'seg1.ts' with error: Connection reset")
-        assertNull(log.logLine(), "no non-status ffmpeg line is kept")
+        assertEquals("[ffmpeg] Connection refused", log.logLine(), "a refused connect keeps only its cause, never the host")
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "http: HTTP error 458 ")
         assertEquals(458, mpvHttpStatusCode(log.logLine()))
         assertFalse(log.logLine().orEmpty().contains("203.0.113.9"))

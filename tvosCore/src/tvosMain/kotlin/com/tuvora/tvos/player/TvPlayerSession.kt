@@ -740,8 +740,10 @@ class TvPlayerSession(
     fun retry() {
         if (closed) return
         if (_state.value.livePause.kind == LivePauseView.Kind.Failed) { livePause?.retry(); return }
-        // The player's own Retry re-opens the loaded URL; a spent link needs a fresh mint, which only the guide's Retry runs.
-        if (!TvSingleUseLinkPolicy.allowsPlayerRetry(singleUseLink)) return
+        // A replay of the loaded URL is barred for a spent link; a live Retry re-mints (F-6: the guard used to sit
+        // here for every case, so Retry on a failed Stalker channel did nothing).
+        val action = TvSingleUseLinkPolicy.retryAction(singleUseLink, isLive, canReresolveVod = vodReresolve != null)
+        if (action == TvSingleUseLinkPolicy.RetryAction.NONE) return
         vodRetryFailure = null
         if (vodDeadlineFailed) { vodDeadlineFailed = false; wantsToPlay = true }
         vodClock.reset(clock.elapsedNow().inWholeMilliseconds)

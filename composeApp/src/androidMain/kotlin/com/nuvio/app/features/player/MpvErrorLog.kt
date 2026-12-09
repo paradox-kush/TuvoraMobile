@@ -41,9 +41,14 @@ internal class MpvErrorLog {
     @Synchronized
     fun onLog(prefix: String, level: Int, text: String) {
         val isHttp = MPV_HTTP_ERROR_REGEX.containsMatchIn(text)
-        // FFmpeg's module is let through (for a live open) for its "HTTP error NNN" status only: the generic "ffmpeg"
-        // module, and its http class, also warn with bare host:port and tcp:// tokens the URL strip below cannot see.
-        if ((mpvLogPrefixIsHttpModule(prefix, text) || prefix.trim().equals("ffmpeg", ignoreCase = true)) && !isHttp) return
+        // FFmpeg's module is let through (for a live open) for its "HTTP error NNN" status and its tcp connect failure
+        // only: the generic "ffmpeg" module, and its http class, also warn with bare host:port and tcp:// tokens the
+        // URL strip below cannot see. A connect failure keeps its fixed cause phrase and nothing else (F-2, 12-09).
+        if ((mpvLogPrefixIsHttpModule(prefix, text) || prefix.trim().equals("ffmpeg", ignoreCase = true)) && !isHttp) {
+            val cause = mpvConnectFailureCause(text) ?: return
+            logLine = rememberMpvErrorLog(logLine, "[${prefix.trim()}] $cause")
+            return
+        }
         if (level > MPV.mpvLogLevel.MPV_LOG_LEVEL_INFO) return
         val isInfo = level > MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN
         if (isInfo && !mpvInfoLineIsUseful(text)) return
@@ -71,6 +76,38 @@ private val MPV_HTTP_TEXT_REGEX = Regex("^https?:\\s", RegexOption.IGNORE_CASE)
  */
 internal fun mpvLiveEndFileHttpStatus(isLive: Boolean, started: Boolean, endReason: String?, logLine: String?): Int? =
     if (isLive && !started && endReason.equals("error", ignoreCase = true)) mpvHttpStatusCode(logLine) else null
+
+/**
+ * F-2 (sim pass 12-09): a live OPEN that never [started] and ended in error, whose log names a connect failure
+ * ([mpvConnectFailureCause]) and no HTTP status. libmpv's END_FILE says only "loading failed", so without this the
+ * screen read a refused host as the provider sending no video, after the whole freeze ladder. A status is
+ * [mpvLiveEndFileHttpStatus]'s; a stream that played and then dropped keeps live's own recovery.
+ */
+internal fun mpvLiveEndFileNamesNetworkCause(isLive: Boolean, started: Boolean, endReason: String?, logLine: String?): Boolean =
+    isLive && !started && endReason.equals("error", ignoreCase = true) &&
+        mpvHttpStatusCode(logLine) == null &&
+        MPV_CONNECT_CAUSES.any { logLine.orEmpty().contains(it, ignoreCase = true) }
+
+/**
+ * The fixed cause phrase of FFmpeg's tcp connect failure ("Connection to tcp://host:port failed: Connection refused",
+ * "Failed to resolve hostname host: ..."), or null. Only the phrase is returned: the rest names the host.
+ */
+internal fun mpvConnectFailureCause(text: String): String? {
+    val t = text.trim()
+    if (MPV_RESOLVE_FAILURE_REGEX.containsMatchIn(t)) return "Failed to resolve hostname"
+    val tail = MPV_CONNECT_FAILURE_REGEX.find(t)?.groupValues?.getOrNull(1) ?: return null
+    return MPV_CONNECT_CAUSES.firstOrNull { tail.contains(it, ignoreCase = true) }
+}
+
+private val MPV_CONNECT_FAILURE_REGEX = Regex("Connection to tcp://\\S+ failed:\\s*(.+)", RegexOption.IGNORE_CASE)
+private val MPV_RESOLVE_FAILURE_REGEX = Regex("Failed to resolve hostname", RegexOption.IGNORE_CASE)
+private val MPV_CONNECT_CAUSES = listOf(
+    "Connection refused",
+    "Connection timed out",
+    "Network is unreachable",
+    "No route to host",
+    "Failed to resolve hostname",
+)
 
 internal fun mpvHttpStatusCode(logLine: String?): Int? {
     return logLine

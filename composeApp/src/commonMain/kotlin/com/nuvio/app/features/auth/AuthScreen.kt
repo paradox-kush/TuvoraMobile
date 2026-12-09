@@ -210,6 +210,8 @@ private fun largeAuthFormMetrics(scale: Float): AuthFormMetrics = LargeAuthFormM
 @Composable
 fun AuthScreen(
     modifier: Modifier = Modifier,
+    // F-4: set when a guest opened sign-in from inside the app; Continue Without Account resumes that guest.
+    onContinueAsGuest: (() -> Unit)? = null,
 ) {
     val authError by AuthRepository.error.collectAsStateWithLifecycle()
     val deviceLinkAuthState by DeviceLinkAuthRepository.state.collectAsStateWithLifecycle()
@@ -334,7 +336,7 @@ fun AuthScreen(
                         onContinueWithoutAccount = {
                             focusManager.clearFocus(force = true)
                             DeviceLinkAuthRepository.cancel()
-                            AuthRepository.signInAnonymously()
+                            onContinueAsGuest?.invoke() ?: AuthRepository.signInAnonymously()
                         },
                         onStartDeviceLink = ::startDeviceLink,
                         onCancelDeviceLink = DeviceLinkAuthRepository::cancel,
@@ -368,7 +370,7 @@ fun AuthScreen(
                         onContinueWithoutAccount = {
                             focusManager.clearFocus(force = true)
                             DeviceLinkAuthRepository.cancel()
-                            AuthRepository.signInAnonymously()
+                            onContinueAsGuest?.invoke() ?: AuthRepository.signInAnonymously()
                         },
                         onStartDeviceLink = ::startDeviceLink,
                         onCancelDeviceLink = DeviceLinkAuthRepository::cancel,
