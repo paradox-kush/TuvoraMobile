@@ -32,3 +32,30 @@ object PlayingChannelsAccess {
         holder = PlayingChannelHolder()
     }
 }
+
+/**
+ * Whether a live picture is actually moving in a player right now (not opening, resolving, stalled or reconnecting).
+ * The live player sets it from its own playback state; the day-2 heads-up counts watch time only while it is true.
+ */
+class LivePictureHolder {
+    private val _playing = MutableStateFlow(false)
+    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+
+    fun set(playing: Boolean) {
+        _playing.value = playing
+    }
+}
+
+object LivePictureAccess {
+    private var holder = LivePictureHolder()
+
+    fun register(h: LivePictureHolder) {
+        holder = h
+    }
+
+    fun current(): LivePictureHolder = holder
+
+    fun resetForTest() {
+        holder = LivePictureHolder()
+    }
+}

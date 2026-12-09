@@ -64,6 +64,15 @@ class DayOneViewingLogTest {
     }
 
     @Test
+    fun `a channel only counts while its picture is moving`() {
+        // Device pass 12-09: a channel stuck on "Reconnecting" for over a minute counted as watched and the card asked.
+        assertNull(DayOneViewingLog.countedChannel(setOf("sky"), picturePlaying = false))
+        assertEquals("sky", DayOneViewingLog.countedChannel(setOf("sky"), picturePlaying = true))
+        assertNull(DayOneViewingLog.countedChannel(emptySet(), picturePlaying = true))
+        assertEquals("a", DayOneViewingLog.countedChannel(setOf("b", "a"), picturePlaying = true))
+    }
+
+    @Test
     fun `finishing drops the history for good`() {
         var s = DayOneViewingLog.started(fresh, "sky", "Sky", ms(dayOne, 19, 40), london)
         s = DayOneViewingLog.finished(DayOneViewingLog.stopped(s, ms(dayOne, 20), london))

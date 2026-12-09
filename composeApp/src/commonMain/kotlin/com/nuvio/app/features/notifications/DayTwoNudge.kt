@@ -4,6 +4,7 @@ package com.nuvio.app.features.notifications
 
 import com.nuvio.app.core.contracts.DayTwoGuideAccess
 import com.nuvio.app.core.contracts.LiveChannelNames
+import com.nuvio.app.core.contracts.LivePictureAccess
 import com.nuvio.app.core.contracts.LivePlaybackAccess
 import com.nuvio.app.core.contracts.PlaybackContext
 import com.nuvio.app.core.contracts.PlaybackContextAccess
@@ -80,8 +81,12 @@ internal object DayTwoNudge {
     private fun followLiveTv() {
         scope.launch {
             var lastContext = PlaybackContext.None
-            combine(PlayingChannelsAccess.current().ids, PlaybackContextAccess.current().current) { ids, context ->
-                ids.minOrNull() to context
+            combine(
+                PlayingChannelsAccess.current().ids,
+                LivePictureAccess.current().playing,
+                PlaybackContextAccess.current().current,
+            ) { ids, picturePlaying, context ->
+                DayOneViewingLog.countedChannel(ids, picturePlaying) to context
             }
                 .distinctUntilChanged()
                 .takeWhile { _state.value?.let { it.isNewInstall && !it.done } == true }

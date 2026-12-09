@@ -58,6 +58,13 @@ internal data class DayTwoState(
  * that is not new or once day one is over.
  */
 internal object DayOneViewingLog {
+    /**
+     * The channel whose time counts right now: one is open in a player AND its picture is moving. Opening, resolving,
+     * a stall or "Reconnecting" is not watching (device pass 12-09: a dead channel earned the day-2 card).
+     */
+    fun countedChannel(onScreen: Set<String>, picturePlaying: Boolean): String? =
+        if (picturePlaying) onScreen.minOrNull() else null
+
     /** Records the first launch of an install. [existingInstall] (user data already on disk) makes it never eligible. */
     fun begin(state: DayTwoState?, nowMs: Long, existingInstall: Boolean): DayTwoState = when {
         state != null -> state
