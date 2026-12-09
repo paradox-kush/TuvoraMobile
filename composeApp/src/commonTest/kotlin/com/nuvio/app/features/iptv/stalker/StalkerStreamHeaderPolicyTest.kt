@@ -23,18 +23,31 @@ class StalkerStreamHeaderPolicyTest {
         token = "TOKEN123",
     )
 
-    private fun split(streamUrl: String, ua: String? = null, id: StalkerStreamIdentity = identity) =
-        StalkerStreamHeaderPolicy.headersFor(id, streamUrl, ua)
+    private fun split(
+        streamUrl: String,
+        ua: String? = null,
+        id: StalkerStreamIdentity = identity,
+        profile: StalkerStreamProfile = StalkerStreamProfile.IDENTITY,
+    ) = StalkerStreamHeaderPolicy.headersFor(id, streamUrl, ua, profile)
 
     /** Everything the Media3 lane sends on a credential-safe hop: public plus origin-bound. */
-    private fun headers(streamUrl: String, ua: String? = null, id: StalkerStreamIdentity = identity) =
-        split(streamUrl, ua, id).let { it.public + it.originBound }
+    private fun headers(
+        streamUrl: String,
+        ua: String? = null,
+        id: StalkerStreamIdentity = identity,
+        profile: StalkerStreamProfile = StalkerStreamProfile.IDENTITY,
+    ) = split(streamUrl, ua, id, profile).let { it.public + it.originBound }
 
-    private fun assertNoCredentials(h: Map<String, String>, context: String) {
+    /**
+     * [userAgentPairAllowed]: B275, the IDENTITY profile on a plain http(s) foreign host sends the MAG User-Agent pair
+     * (not a credential); everything that fails closed sends not even that.
+     */
+    private fun assertNoCredentials(h: Map<String, String>, context: String, userAgentPairAllowed: Boolean = false) {
         val keys = h.keys.map { it.lowercase() }
         assertFalse("cookie" in keys, "$context: no Cookie")
         assertFalse("authorization" in keys, "$context: no Authorization")
-        assertFalse("x-user-agent" in keys, "$context: no MAG X-User-Agent")
+        assertFalse("referer" in keys || "origin" in keys, "$context: no portal Referer/Origin")
+        if (!userAgentPairAllowed) assertFalse("x-user-agent" in keys, "$context: no MAG X-User-Agent")
         assertFalse(h.values.any { "00%3A1A" in it || "00:1A" in it || "TOKEN123" in it }, "$context: no mac or token in any value")
     }
 
@@ -95,13 +108,14 @@ class StalkerStreamHeaderPolicyTest {
     fun `an https portal handing out an http stream is a downgrade and gets no credentials`() {
         val secure = identity.copy(portalBaseUrl = "https://portal.example")
         val h = headers("http://portal.example/live/ch1.ts", id = secure)
-        assertNoCredentials(h, "https to http downgrade")
-        assertEquals(StalkerStreamHeaderPolicy.PLAYER_USER_AGENT, h["User-Agent"], "player profile UA")
+        assertNoCredentials(h, "https to http downgrade", userAgentPairAllowed = true)
+        val neutral = headers("http://portal.example/live/ch1.ts", id = secure, profile = StalkerStreamProfile.NEUTRAL)
+        assertEquals(StalkerStreamHeaderPolicy.PLAYER_USER_AGENT, neutral["User-Agent"], "neutral: player profile UA")
     }
 
     @Test
     fun `a foreign host gets the credential free player profile`() {
-        val h = headers("http://cdn.other.example/live/ch1.ts?token=xyz")
+        val h = headers("http://cdn.other.example/live/ch1.ts?token=xyz", profile = StalkerStreamProfile.NEUTRAL)
         assertEquals(
             mapOf("User-Agent" to StalkerStreamHeaderPolicy.PLAYER_USER_AGENT, "Accept" to "*/*"),
             h,
@@ -111,10 +125,25 @@ class StalkerStreamHeaderPolicyTest {
     }
 
     @Test
+    fun `B275 the identity profile on a foreign host sends only the MAG user agent pair`() {
+        // MAC portals that hand out streams on another host and gate them on the set-top-box User-Agent (the field
+        // report played in a MAG-emulating app). The User-Agent pair is not a credential; the mac cookie, the token
+        // and the portal Referer/Origin still never leave the portal host.
+        val split = split("http://cdn.other.example/live/ch1.ts?token=xyz")
+        assertEquals(
+            mapOf("User-Agent" to identity.magUserAgent, "X-User-Agent" to identity.xUserAgent),
+            split.public,
+            "foreign host, identity profile: the MAG User-Agent pair only",
+        )
+        assertEquals(emptyMap(), split.originBound, "nothing origin bound off the portal host")
+        assertTrue(split.profileFallback, "a foreign host may fall back to the other profile too")
+    }
+
+    @Test
     fun `a look alike host is foreign`() {
-        assertNoCredentials(headers("http://portal.example.evil.test/live/ch1.ts"), "suffix trick")
-        assertNoCredentials(headers("http://evilportal.example/live/ch1.ts"), "prefix trick")
-        assertNoCredentials(headers("http://portal.example@evil.test/live/ch1.ts"), "userinfo trick")
+        assertNoCredentials(headers("http://portal.example.evil.test/live/ch1.ts"), "suffix trick", userAgentPairAllowed = true)
+        assertNoCredentials(headers("http://evilportal.example/live/ch1.ts"), "prefix trick", userAgentPairAllowed = true)
+        assertNoCredentials(headers("http://portal.example@evil.test/live/ch1.ts"), "userinfo trick", userAgentPairAllowed = true)
     }
 
     @Test
@@ -148,7 +177,7 @@ class StalkerStreamHeaderPolicyTest {
     @Test
     fun `a blank override is no override`() {
         assertEquals(identity.magUserAgent, headers("http://portal.example/x.ts", ua = "   ")["User-Agent"], "same origin")
-        assertEquals(StalkerStreamHeaderPolicy.PLAYER_USER_AGENT, headers("http://cdn.other.example/x.ts", ua = "")["User-Agent"], "foreign")
+        assertEquals(StalkerStreamHeaderPolicy.PLAYER_USER_AGENT, headers("http://cdn.other.example/x.ts", ua = "", profile = StalkerStreamProfile.NEUTRAL)["User-Agent"], "foreign")
     }
 
     @Test

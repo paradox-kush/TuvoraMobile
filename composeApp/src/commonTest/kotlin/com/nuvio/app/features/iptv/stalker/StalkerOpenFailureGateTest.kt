@@ -19,13 +19,13 @@ class StalkerOpenFailureGateTest {
     }
 
     @Test
-    fun `an ended snapshot then a named 404 does not switch`() {
+    fun `an ended snapshot then a named 503 does not switch`() {
         val (gate, fallback) = gate()
         val first = gate.onEndedAtOpen()
         assertTrue(first is StalkerOpenFailureGate.Step.Wait, "a switch is still possible: wait for the text")
         assertEquals(StalkerOpenFailureGate.GRACE_MS, (first as StalkerOpenFailureGate.Step.Wait).scheduleMs, "first wait schedules the grace")
         assertEquals(StalkerOpenFailureGate.Step.Wait(null), gate.onEndedAtOpen(), "later ended ticks keep waiting, no second timer")
-        assertEquals(StalkerOpenFailureGate.Step.Proceed, gate.onErrorText("[ffmpeg] http: HTTP error 404 Not Found"), "404: today's failure path")
+        assertEquals(StalkerOpenFailureGate.Step.Proceed, gate.onErrorText("[ffmpeg] http: HTTP error 503 Service Unavailable"), "503: today's failure path")
         assertEquals(StalkerOpenFailureGate.Step.None, gate.onGraceElapsed(), "the text already decided")
         assertEquals(StalkerStreamProfile.NEUTRAL, fallback.profile, "no switch")
     }

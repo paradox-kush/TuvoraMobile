@@ -67,8 +67,33 @@ class StalkerStreamIdentityPolicyTest {
     }
 
     @Test
+    fun `B275 a refusal shaped failure before the first frame tries the other profile`() {
+        // Field reports (MAC portals that play in MAG-emulating apps): the stream answers 404 to a request without the
+        // MAG identity, or answers 200 with a non-media body that no demuxer recognises.
+        for (
+            message in listOf(
+                "Source error (HTTP 404)",
+                "[ffmpeg] http: HTTP error 404 Not Found",
+                "Source error: UnrecognizedInputFormatException: None of the available extractors could read the stream",
+                "[ffmpeg/demuxer] Failed to recognize file format.",
+                "Source error: ParserException: malformed playlist",
+            )
+        ) {
+            val fallback = opened()
+            assertTrue(fallback.onOpenFailure(message), "$message: one identity trial")
+            assertEquals(StalkerStreamProfile.IDENTITY, fallback.profile, "$message: the trial carries the MAG identity")
+        }
+    }
+
+    @Test
     fun `an open failure that names another cause does not switch`() {
-        for (message in listOf("Source error (HTTP 404)", "Source error (HTTP 503)", "Connection timed out", "unsupported codec")) {
+        for (
+            message in listOf(
+                "Source error (HTTP 503)", "Source error (HTTP 500)", "Source error (HTTP 429)", "HTTP error 458",
+                "Source error (HTTP 410)",
+                "Source error (HTTP 408)", "Connection timed out", "unsupported codec", "decoder init failed",
+            )
+        ) {
             val fallback = opened()
             assertFalse(fallback.onOpenFailure(message), "$message is not the profile being refused")
             assertEquals(StalkerStreamProfile.NEUTRAL, fallback.profile, "$message keeps the default")
@@ -78,7 +103,7 @@ class StalkerStreamIdentityPolicyTest {
     @Test
     fun `a named failure ends eligibility so a later unnamed one does not switch`() {
         val fallback = opened()
-        assertFalse(fallback.onOpenFailure("[ffmpeg] http: HTTP error 404 Not Found"), "404 is not a refusal")
+        assertFalse(fallback.onOpenFailure("Source error (HTTP 503)"), "503 is the server, not the profile")
         assertFalse(fallback.onOpenFailure(null), "the same attempt's ended snapshot must not switch after the text")
         assertEquals(StalkerStreamProfile.NEUTRAL, fallback.profile)
     }
@@ -161,15 +186,19 @@ class StalkerStreamIdentityPolicyTest {
     }
 
     @Test
-    fun `only a portal host open with no override may switch`() {
+    fun `any open with no override may switch`() {
         assertTrue(StalkerStreamHeaderPolicy.headersFor(identity, sameHost, null).profileFallback, "same host, MAG identity")
         assertTrue(
             StalkerStreamHeaderPolicy.headersFor(identity, sameHost, null, StalkerStreamProfile.NEUTRAL).profileFallback,
             "a remembered neutral on the portal host may try identity",
         )
+        assertTrue(
+            StalkerStreamHeaderPolicy.headersFor(identity, "http://edge.cdn.example/live/1.ts", null, StalkerStreamProfile.NEUTRAL).profileFallback,
+            "B275: a foreign host may try the MAG User-Agent too",
+        )
         assertFalse(
-            StalkerStreamHeaderPolicy.headersFor(identity, "http://edge.cdn.example/live/1.ts", null).profileFallback,
-            "a foreign host is always neutral",
+            StalkerStreamHeaderPolicy.headersFor(identity, "http://edge.cdn.example/live/1.ts", "IBOPlayer/1.0", StalkerStreamProfile.NEUTRAL).profileFallback,
+            "an override is never second-guessed",
         )
     }
 
