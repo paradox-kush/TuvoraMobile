@@ -23,6 +23,7 @@ import com.nuvio.app.features.watching.domain.WatchingContentRef
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import com.nuvio.app.features.watchprogress.continueWatchingRemovalPlan
 import com.nuvio.app.features.watchprogress.WatchProgressClock
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -72,6 +73,23 @@ object TvHome {
     private var inProgress: List<TvCwItem> = emptyList()
     private var nextUp: List<TvCwItem> = emptyList()
     private var resumeFirst = false
+
+    /**
+     * "Remove from Continue Watching" (B325), the phone's rule: an in-progress card removes the
+     * title's progress, and a series also dismisses its Next Up so it can't come straight back as
+     * "Up Next"; a Next Up card is dismissed and keeps progress.
+     */
+    fun removeContinueWatching(item: TvCwItem) {
+        val plan = continueWatchingRemovalPlan(
+            parentMetaId = item.parentMetaId,
+            parentMetaType = item.parentMetaType,
+            isNextUp = item.isNextUp,
+            seasonNumber = item.seasonNumber,
+            episodeNumber = item.episodeNumber,
+        )
+        plan.dismissNextUpKey?.let(ContinueWatchingPreferencesRepository::addDismissedNextUpKey)
+        plan.removeProgressForContentId?.let { WatchProgressRepository.removeProgress(contentId = it) }
+    }
 
     fun start() {
         if (started) return

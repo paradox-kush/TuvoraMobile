@@ -80,8 +80,7 @@ struct ContinueWatchingRow: View {
                 ConfirmDialog(title: "Remove from Continue Watching?", subtitle: "Your progress for this title is deleted.",
                               confirmTitle: "Remove", onConfirm: {
                     if let item = pendingRemove {
-                        WatchProgressRepository.shared.removeProgress(
-                            contentId: item.parentMetaId, seasonNumber: item.seasonNumber, episodeNumber: item.episodeNumber)
+                        TvHome.shared.removeContinueWatching(item: item)
                     }
                     pendingRemove = nil
                 }, onCancel: { pendingRemove = nil })
