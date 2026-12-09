@@ -3184,6 +3184,16 @@
     <string name="alert_prompt_accept">Alert me</string>
     <string name="alert_prompt_decline">Not now</string>
     <string name="alert_prompt_change_in_settings">Change this in Settings › Notifications</string>
+    <!-- DR-57: the day-2 "what's on your channels" notification for a new phone install. -->
+    <string name="day_two_title">%1$s at %2$s</string>
+    <string name="day_two_body">On %1$s, which you watched yesterday</string>
+    <string name="day_two_private_title">Something's on your channels at %1$s</string>
+    <string name="day_two_private_body">On a channel you watched yesterday</string>
+    <string name="day_two_prompt_title">Want a heads-up tomorrow?</string>
+    <string name="day_two_prompt_body">We'll send one notification tomorrow about what's on the channels you just watched. Just the once.</string>
+    <string name="day_two_prompt_accept">Yes, tell me</string>
+    <string name="settings_day_two_title">Tomorrow on your channels</string>
+    <string name="settings_day_two_description">One notification on your second day about what's on the channels you watched. Sent once.</string>
     <string name="calendar_alert_chip_on">Alert me · On</string>
     <string name="calendar_alert_chip_off">Alert me · Off</string>
     <string name="calendar_alert_change_in_settings">Change in Settings</string>

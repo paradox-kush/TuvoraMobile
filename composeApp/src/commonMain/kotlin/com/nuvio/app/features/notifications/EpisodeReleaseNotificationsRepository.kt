@@ -136,6 +136,8 @@ object EpisodeReleaseNotificationsRepository {
         ensureLoaded()
         // F5: drop passed programme reminders and re-arm the rest (Android alarms do not survive a reboot).
         ProgrammeReminders.onAppOpened()
+        // DR-57: an open on day two is reported; a day two that is over is closed for good.
+        DayTwoNudge.onAppOpened()
         scope.launch {
             val now = Clock.System.now()
             val authorized = runCatching { EpisodeReleaseNotificationPlatform.notificationsAuthorized() }.getOrDefault(false)
@@ -749,8 +751,10 @@ object EpisodeReleaseNotificationsRepository {
             // The away reminder is its own choice: it needs the OS permission but not the episode-alert switch.
             val episodeAlertsOn = _uiState.value.isEnabled
             val awayDays = AwayReminderPolicy.effective(preferences.awayReminder, permissionGranted, episodeAlertsOn).days
+            // The day-2 "what's on your channels" notification (DR-57): its own switch, needs only the permission.
+            val dayTwo = planDayTwo(permissionGranted)
             // "Pause everything" beats every other choice: nothing is planned and what was scheduled is cleared.
-            if (preferences.allPaused || (!episodeAlertsOn && awayDays == 0) || !permissionGranted) {
+            if (preferences.allPaused || (!episodeAlertsOn && awayDays == 0 && dayTwo == null) || !permissionGranted) {
                 runCatching { EpisodeReleaseNotificationPlatform.clearScheduledEpisodeReleaseNotifications() }
                     .onFailure { error ->
                         log.w { "Failed to clear scheduled episode release notifications: ${error.message}" }
@@ -783,6 +787,18 @@ object EpisodeReleaseNotificationsRepository {
             )
 
             val wantedShows = trackedShowsByKey.values.filter { showIsOn(it) }
+            if (wantedShows.isEmpty() && dayTwo != null) {
+                // A new install follows no shows yet: the day-2 notification is the only thing to schedule.
+                scheduleRequests(listOf(dayTwo.second), reason)
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    scheduledCount = 0,
+                    testTargetTitle = currentTestTarget()?.name,
+                    errorMessage = null,
+                )
+                _revision.value = _revision.value + 1
+                return
+            }
             if (wantedShows.isEmpty()) {
                 runCatching { EpisodeReleaseNotificationPlatform.clearScheduledEpisodeReleaseNotifications() }
                 lastScheduled = null
@@ -888,17 +904,11 @@ object EpisodeReleaseNotificationsRepository {
                 )
             }
 
-            val allRequests = requests + listOfNotNull(awayRequest)
-            // A progress tick that plans exactly what is already scheduled has nothing to say to the platform.
-            val unchanged = reason == AlertRefreshReason.ProgressTick && allRequests == lastScheduled
-            if (!unchanged) {
-                runCatching {
-                    EpisodeReleaseNotificationPlatform.scheduleEpisodeReleaseNotifications(allRequests)
-                }.onFailure { error ->
-                    log.e(error) { "Failed to schedule episode release notifications" }
-                }
-                lastScheduled = allRequests
-            }
+            // Never two on one day: an episode alert or the away reminder on day two wins over the day-2 heads-up.
+            val takenDates = planned.map { it.fireDate }.toSet() + listOfNotNull(away?.fireDate)
+            val dayTwoRequest = dayTwo?.takeIf { it.first.fireDate !in takenDates }?.second
+            val allRequests = requests + listOfNotNull(awayRequest, dayTwoRequest)
+            val unchanged = scheduleRequests(allRequests, reason)
             AlertTelemetry.send(
                 AlertTelemetry.counters(
                     planned = if (unchanged) 0 else planned.size + (if (away != null) 1 else 0),
@@ -926,6 +936,78 @@ object EpisodeReleaseNotificationsRepository {
     }
 
     private fun parseIsoDate(value: String): LocalDate? = runCatching { LocalDate.parse(value) }.getOrNull()
+
+    /**
+     * Hands [allRequests] to the OS unless a progress tick would schedule exactly what is already there. Returns true
+     * when nothing changed. Reports the day-2 notification the first time it is scheduled at a given moment.
+     */
+    private suspend fun scheduleRequests(allRequests: List<EpisodeReleaseNotificationRequest>, reason: AlertRefreshReason): Boolean {
+        val unchanged = reason == AlertRefreshReason.ProgressTick && allRequests == lastScheduled
+        if (unchanged) return true
+        val dayTwo = allRequests.firstOrNull { it.requestId == DayTwoNudge.REQUEST_ID }
+        val dayTwoIsNew = dayTwo != null && lastScheduled.orEmpty().none {
+            it.requestId == DayTwoNudge.REQUEST_ID && it.fireAtEpochMs == dayTwo.fireAtEpochMs
+        }
+        runCatching {
+            EpisodeReleaseNotificationPlatform.scheduleEpisodeReleaseNotifications(allRequests)
+        }.onFailure { error ->
+            log.e(error) { "Failed to schedule episode release notifications" }
+        }
+        lastScheduled = allRequests
+        if (dayTwoIsNew) AlertTelemetry.send(AlertTelemetry.dayTwo(AlertTelemetry.DayTwoStep.Planned))
+        return false
+    }
+
+    /** The day-2 notification to schedule now (DR-57), or null. */
+    private suspend fun planDayTwo(permissionGranted: Boolean): Pair<PlannedDayTwo, EpisodeReleaseNotificationRequest>? =
+        runCatching {
+            DayTwoNudge.plannedRequest(
+                now = Clock.System.now(),
+                zone = TimeZone.currentSystemDefault(),
+                permissionGranted = permissionGranted,
+                allPaused = preferences.allPaused,
+                quietHours = preferences.quietHours,
+                openedDates = runtime.openedDates.mapNotNull(::parseIsoDate).toSet(),
+                otherAlertDates = runtime.sentDates.mapNotNull(::parseIsoDate).toSet(),
+                privateNames = preferences.privateNames,
+            )
+        }.onFailure { error -> log.w { "Day-2 notification not planned: ${error.message}" } }.getOrNull()
+
+    /** What the day-2 card needs to decide whether to ask (DR-57 b). */
+    internal class DayTwoPromptContext(
+        val permissionGranted: Boolean,
+        val permissionCanBeRequested: Boolean,
+        val allPaused: Boolean,
+    )
+
+    internal suspend fun dayTwoPromptContext(): DayTwoPromptContext {
+        ensureLoaded()
+        val granted = runCatching { EpisodeReleaseNotificationPlatform.notificationsAuthorized() }.getOrDefault(false)
+        return DayTwoPromptContext(
+            permissionGranted = granted,
+            permissionCanBeRequested = !runtime.permissionAsked,
+            allPaused = preferences.allPaused,
+        )
+    }
+
+    /** "Yes" on the day-2 card: ask the OS now, report the answer, and plan with it. */
+    internal fun requestPermissionForDayTwo() {
+        scope.launch {
+            ensureLoaded()
+            val granted = runCatching { EpisodeReleaseNotificationPlatform.requestAuthorization() }
+                .onFailure { error -> log.e(error) { "Failed to request notification permission for the day-2 notification" } }
+                .getOrDefault(false)
+            markPermissionAsked()
+            AlertTelemetry.send(AlertTelemetry.permissionResult(granted, AlertTelemetry.PermissionEntry.DayTwo))
+            publish()
+            refreshAsync(AlertRefreshReason.SettingsChange)
+        }
+    }
+
+    /** The day-2 switch changed in Settings. */
+    internal fun refreshAfterDayTwoChange() {
+        refreshAsync(AlertRefreshReason.SettingsChange)
+    }
 
     private fun updateTestTargetState() {
         _uiState.value = _uiState.value.copy(

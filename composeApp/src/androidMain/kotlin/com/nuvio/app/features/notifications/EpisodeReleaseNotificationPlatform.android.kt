@@ -53,6 +53,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
     internal const val workerQuietStartKey = "quiet_start_minute"
     internal const val workerQuietEndKey = "quiet_end_minute"
     internal const val workerAwayReminderKey = "away_reminder"
+    internal const val workerExpiresAtKey = "expires_at_epoch_ms"
     private const val lastOpenedKey = "last_app_open_epoch_ms"
     private const val lastAlertSentKey = "last_alert_sent_epoch_ms"
     private const val lateSuffix = ":late"
@@ -167,6 +168,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
                     .putInt(workerQuietStartKey, request.quietHours.startMinute)
                     .putInt(workerQuietEndKey, request.quietHours.endMinute)
                     .putBoolean(workerAwayReminderKey, request.isAwayReminder)
+                    .putLong(workerExpiresAtKey, request.expiresAtEpochMs)
                     .build()
 
                 val workRequest = OneTimeWorkRequestBuilder<EpisodeReleaseNotificationWorker>()
