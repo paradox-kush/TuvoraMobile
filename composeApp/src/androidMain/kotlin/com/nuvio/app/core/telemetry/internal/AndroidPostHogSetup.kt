@@ -14,7 +14,13 @@ internal object AndroidPostHogSetup {
     private const val PROJECT_TOKEN = "phc_o824qv3fcxKW9NvF4K6mYKX3rScK5CBQzrSx4RQ5b6ye"
     private const val HOST = "https://us.i.posthog.com"
 
+    /** True once [setup] ran in this process. Host tests assert it stays false (see AndroidHostTestGate). */
+    @Volatile
+    var isSetUp: Boolean = false
+        private set
+
     fun setup(app: Application, crashReportsEnabled: Boolean) {
+        isSetUp = true
         val config = PostHogAndroidConfig(apiKey = PROJECT_TOKEN, host = HOST).apply {
             // Capture uncaught exceptions as $exception events (where the app breaks).
             errorTrackingConfig.autoCapture = true
