@@ -266,6 +266,9 @@ fun LiveTvScreen(
     // from playbackError so the one-shot automatic re-resolve below does not re-open the ladder.
     var reconnectGaveUp by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(PlayerPlaybackSnapshot()) }
+    // Day-2 heads-up (DR-57): watch time counts only while the picture moves, never while opening or reconnecting.
+    LaunchedEffect(snapshot.isPlaying) { com.nuvio.app.core.contracts.LivePictureAccess.current().set(snapshot.isPlaying) }
+    DisposableEffect(Unit) { onDispose { com.nuvio.app.core.contracts.LivePictureAccess.current().set(false) } }
     var userPausedPlain by remember { mutableStateOf(false) }
     var controller by remember { mutableStateOf<PlayerEngineController?>(null) }
     // Live TV hosts its own player surface rather than going through PlayerScreen, so the

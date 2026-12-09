@@ -151,6 +151,7 @@ import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
+import com.nuvio.app.features.notifications.DayTwoNudge
 import com.nuvio.app.features.settings.SettingsPage
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.usenet.UsenetPlayback
@@ -1126,6 +1127,24 @@ internal fun MainAppContent(
                         navController.navigate(PartyRoute(code = deepLink.code, title = watchPartyTitle)) {
                             launchSingleTop = true
                         }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    is AppDeepLink.LiveChannel -> {
+                        // The day-2 notification (DR-57): back to the tabs, then play the channel it named.
+                        appGateController?.appReady?.first { it }
+                        if (deepLink.fromDayTwo) DayTwoNudge.onNotificationOpened()
+                        var guard = navController.routes.size
+                        while (navController.currentRoute !is TabsRoute && guard-- > 0) {
+                            if (!navController.popBackStack()) break
+                        }
+                        val info = com.nuvio.app.core.contracts.LivePlaybackAccess.current().channelInfoFor(deepLink.contentId)
+                        playLiveXtreamChannel(
+                            contentId = deepLink.contentId,
+                            name = info?.name ?: com.nuvio.app.core.contracts.GENERIC_LIVE_CHANNEL_NAME,
+                            logo = info?.logo,
+                            url = info?.streamUrl,
+                        )
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
@@ -2668,6 +2687,15 @@ internal fun MainAppContent(
                     .align(Alignment.BottomCenter)
                     .zIndex(15f),
             )
+
+            // Fork (DR-57): "Want a heads-up tomorrow?", once, after a new install's first Live TV watch. Only over the tabs.
+            if (navController.currentRoute is TabsRoute) {
+                com.nuvio.app.features.notifications.DayTwoPrompt(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(16f),
+                )
+            }
 
             // Fork: in-app sports alerts. A sibling of the nav host, so the banner also shows over the player.
             com.nuvio.app.core.contracts.SportsAlertsHostAccess.current()?.Render(

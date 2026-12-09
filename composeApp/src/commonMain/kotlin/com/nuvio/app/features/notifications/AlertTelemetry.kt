@@ -13,6 +13,9 @@ internal object AlertTelemetry {
     const val PERMISSION_RESULT = "alert_permission_result"
     const val AFTERMATH = "alert_aftermath"
 
+    /** The day-2 "what's on your channels" notification (DR-57): a handful per install, ever. */
+    const val DAY_TWO = "day_two_nudge"
+
     const val PLANNED = "alerts_planned"
     const val SKIPPED_OPENED_TODAY = "alerts_skipped_opened_today"
     const val DELAYED_QUIET = "alerts_delayed_quiet"
@@ -20,7 +23,7 @@ internal object AlertTelemetry {
     const val META_FETCHES = "alert_meta_fetches"
 
     /** The events sent one by one. */
-    val sentEvents: Set<String> = setOf(SETTING_CHANGED, PERMISSION_RESULT, AFTERMATH)
+    val sentEvents: Set<String> = setOf(SETTING_CHANGED, PERMISSION_RESULT, AFTERMATH, DAY_TWO)
 
     /** The events counted into `session_health`. The property `n` is how many (default 1). */
     val counterEvents: Set<String> = setOf(PLANNED, SKIPPED_OPENED_TODAY, DELAYED_QUIET, CAPPED, META_FETCHES)
@@ -38,6 +41,7 @@ internal object AlertTelemetry {
         TimingMode("timing_mode"),
         AwayReminder("away_reminder"),
         EndOfEpisodePrompt("end_of_episode_prompt"),
+        DayTwo("day_two"),
     }
 
     /** Which control asked for the OS permission. */
@@ -46,6 +50,17 @@ internal object AlertTelemetry {
         Settings("settings"),
         Bell("bell"),
         Chip("chip"),
+        DayTwo("day_two"),
+    }
+
+    /** The steps of the day-2 notification, in the order a viewer meets them. */
+    enum class DayTwoStep(val wire: String) {
+        Asked("asked"),
+        Accepted("accepted"),
+        Declined("declined"),
+        Planned("planned"),
+        Opened("opened"),
+        ReturnedDayTwo("returned_day_two"),
     }
 
     class Event(val name: String, val props: Map<String, Any>)
@@ -74,6 +89,13 @@ internal object AlertTelemetry {
             "backoff_tier" to summary.backoffTier.coerceIn(0, 2),
         ),
     )
+
+    /** One day-2 step. [watched]: for [DayTwoStep.ReturnedDayTwo], whether live TV played on day one. */
+    fun dayTwo(step: DayTwoStep, watched: Boolean? = null): Event =
+        Event(DAY_TWO, buildMap {
+            put("step", step.wire)
+            if (watched != null) put("watched_day_one", watched)
+        })
 
     /** The counters one planning pass earns. Zeroes are left out: an idle pass reports nothing. */
     fun counters(planned: Int, stats: GateStats, metaFetches: Int): List<Event> = listOf(

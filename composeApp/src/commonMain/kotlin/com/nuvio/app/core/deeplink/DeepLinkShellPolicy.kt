@@ -14,6 +14,7 @@ internal object DeepLinkShellPolicy {
             is AppDeepLink.Meta,
             AppDeepLink.Downloads,
             is AppDeepLink.AddonInstall,
+            is AppDeepLink.LiveChannel,
             -> true
             AppDeepLink.Home,
             is AppDeepLink.SetupCode,

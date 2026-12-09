@@ -37,6 +37,15 @@ internal sealed interface AppDeepLink {
     data class Party(
         val code: String,
     ) : AppDeepLink
+
+    /**
+     * Plays one live channel (the day-2 notification's target, DR-57). [fromDayTwo]: opened from that notification,
+     * which is reported once.
+     */
+    data class LiveChannel(
+        val contentId: String,
+        val fromDayTwo: Boolean = false,
+    ) : AppDeepLink
 }
 
 internal object AppDeepLinkRepository {
@@ -79,6 +88,13 @@ fun buildMetaDeepLinkUrl(
 fun buildDownloadsDeepLinkUrl(): String = "$APP_URL_SCHEME://downloads"
 
 fun buildHomeDeepLinkUrl(): String = "$APP_URL_SCHEME://home"
+
+/** Plays [contentId], a live channel id; marked as opened from the day-2 notification. */
+fun buildLiveChannelDeepLinkUrl(contentId: String): String = buildString {
+    append("$APP_URL_SCHEME://live?id=")
+    append(contentId.trim().encodeURLParameter())
+    append("&from=day_two")
+}
 
 /** The scheme of every app link Tuvora generates. Both [APP_URL_SCHEMES] open the app on every platform. */
 const val APP_URL_SCHEME = "tuvora"
@@ -131,6 +147,10 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "downloads" -> AppDeepLink.Downloads
 
         "home" -> AppDeepLink.Home
+
+        "live" -> firstParameter(parsedUrl, "id")?.trim()?.takeIf { it.isNotBlank() }?.let { id ->
+            AppDeepLink.LiveChannel(contentId = id, fromDayTwo = firstParameter(parsedUrl, "from") == "day_two")
+        }
 
         // nuvio://s/<code> — the same setup link in the app's own scheme.
         "s" -> pathSegments.firstOrNull()?.let(AppDeepLink::SetupCode)
