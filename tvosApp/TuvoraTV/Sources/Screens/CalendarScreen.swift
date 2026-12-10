@@ -153,23 +153,26 @@ struct CalendarScreen: View {
         .scrollClipDisabled()
     }
 
+    /// Two rows, as on Android TV: title, view switch and settings on top; the content filters below. One row
+    /// squeezed the chips to "M…"/"Sh…" and the title to "Calenda / r" (12-10 validation pass).
     private func header(_ screen: TvCalendarScreen) -> some View {
-        HStack(spacing: dp(12)) {
-            // Never wrap or truncate the title or the trailing chip: the flexible Spacer gives way instead ("Calenda/r", "Calen…").
-            Text(ui: "Calendar").font(NuvioType.headlineSmall).foregroundStyle(colors.textPrimary)
-                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            Spacer().frame(width: dp(24))
-            HubChip(title: "List", selected: !screen.monthView) { TvCalendar.shared.setMonthView(on: false) }
-            HubChip(title: "Month", selected: screen.monthView) { TvCalendar.shared.setMonthView(on: true) }
-            Spacer().frame(width: dp(24))
-            HubChip(title: "Shows", selected: screen.showShows) { TvCalendar.shared.setFilter(filter: "SHOWS", on: !screen.showShows) }
-            HubChip(title: "Movies", selected: screen.showMovies) { TvCalendar.shared.setFilter(filter: "MOVIES", on: !screen.showMovies) }
-            if screen.sportsChip {
-                HubChip(title: "Sports", selected: screen.showSports) { TvCalendar.shared.setFilter(filter: "SPORTS", on: !screen.showSports) }
+        VStack(alignment: .leading, spacing: dp(16)) {
+            HStack(spacing: dp(12)) {
+                Text(ui: "Calendar").font(NuvioType.headlineSmall).foregroundStyle(colors.textPrimary)
+                    .lineLimit(1).fixedSize()
+                Spacer(minLength: dp(24))
+                HubChip(title: "List", selected: !screen.monthView) { TvCalendar.shared.setMonthView(on: false) }.fixedSize()
+                HubChip(title: "Month", selected: screen.monthView) { TvCalendar.shared.setMonthView(on: true) }.fixedSize()
+                HubChip(title: "Calendar settings", selected: settingsOpen) { settingsOpen.toggle() }.fixedSize()
             }
-            Spacer()
-            HubChip(title: "Calendar settings", selected: settingsOpen) { settingsOpen.toggle() }
-                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: dp(12)) {
+                HubChip(title: "Shows", selected: screen.showShows) { TvCalendar.shared.setFilter(filter: "SHOWS", on: !screen.showShows) }.fixedSize()
+                HubChip(title: "Movies", selected: screen.showMovies) { TvCalendar.shared.setFilter(filter: "MOVIES", on: !screen.showMovies) }.fixedSize()
+                if screen.sportsChip {
+                    HubChip(title: "Sports", selected: screen.showSports) { TvCalendar.shared.setFilter(filter: "SPORTS", on: !screen.showSports) }.fixedSize()
+                }
+            }
+            .focusSection()
         }
         .padding(.horizontal, CalendarMetrics.gutter)
     }

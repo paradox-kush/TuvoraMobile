@@ -204,7 +204,7 @@ struct MainShell: View {
         // DR-30: no `.ignoresSafeArea()` on the shell. The background and the drawer's dim bleed on their
         // own; content, the rail and the toast stay inside Apple's 60/80 pt safe area.
         .onChange(of: contentFocus.railRequests) { _, _ in openRail() }
-        .overlay(alignment: .bottom) { PlaybackToast() }
+        .overlay(alignment: .bottom) { PlaybackToast().environmentObject(playback) } // the overlay sits outside the shell's own .environmentObject
         // Sports alerts: top-right, outside the focus system (text only, no hit testing). The window-level hold
         // recognizer is armed only while a banner exists, and acts only while one is on screen (shell or player).
         .overlay(alignment: .topTrailing) {
