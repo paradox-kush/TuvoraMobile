@@ -120,6 +120,9 @@ internal object ProviderRemovalTombstonePolicy {
     /** Tracker-side removal retries per tombstone; after this it only keeps hiding the row. */
     const val MAX_REMOVAL_ATTEMPTS = 3
 
+    /** A removal still in flight is not a failed one: no retry before this long after it was made. */
+    const val MIN_RETRY_AGE_MS = 60_000L
+
     fun record(
         pending: Map<String, PendingProgressDelete>,
         removed: Collection<WatchProgressEntry>,
@@ -179,6 +182,7 @@ internal object ProviderRemovalTombstonePolicy {
         pending: Map<String, PendingProgressDelete>,
         providerId: String,
         remoteEntries: List<WatchProgressEntry>,
+        nowEpochMs: Long,
     ): Pair<Map<String, PendingProgressDelete>, List<WatchProgressEntry>> {
         val remoteKeys = remoteEntries.mapTo(HashSet()) { it.resolvedProgressKey() }
         val next = LinkedHashMap(pending)
@@ -186,6 +190,7 @@ internal object ProviderRemovalTombstonePolicy {
         pending.forEach { (mapKey, tombstone) ->
             if (tombstone.providerId != providerId) return@forEach
             if (tombstone.removalAttempts >= MAX_REMOVAL_ATTEMPTS) return@forEach
+            if (nowEpochMs - tombstone.deletedAtEpochMs < MIN_RETRY_AGE_MS) return@forEach
             if (tombstone.entry.resolvedProgressKey() !in remoteKeys) return@forEach
             next[mapKey] = tombstone.copy(removalAttempts = tombstone.removalAttempts + 1)
             toRetry += tombstone.entry

@@ -72,9 +72,10 @@ class ProviderRemovalTombstoneTest {
             emptyMap(), listOf(entry("a", lastUpdatedEpochMs = 100L)), trakt, nowEpochMs = 200L,
         )
         val remote = listOf(entry("a", lastUpdatedEpochMs = 100L))
+        val later = 200L + ProviderRemovalTombstonePolicy.MIN_RETRY_AGE_MS
         var retries = 0
         repeat(ProviderRemovalTombstonePolicy.MAX_REMOVAL_ATTEMPTS + 2) {
-            val (next, toRetry) = ProviderRemovalTombstonePolicy.planRetry(pending, trakt, remote)
+            val (next, toRetry) = ProviderRemovalTombstonePolicy.planRetry(pending, trakt, remote, later)
             pending = next
             retries += toRetry.size
         }
@@ -89,7 +90,19 @@ class ProviderRemovalTombstoneTest {
             emptyMap(), listOf(entry("a", lastUpdatedEpochMs = 100L)), trakt, nowEpochMs = 200L,
         )
 
-        assertTrue(ProviderRemovalTombstonePolicy.planRetry(pending, trakt, emptyList()).second.isEmpty())
+        val later = 200L + ProviderRemovalTombstonePolicy.MIN_RETRY_AGE_MS
+        assertTrue(ProviderRemovalTombstonePolicy.planRetry(pending, trakt, emptyList(), later).second.isEmpty())
+    }
+
+    @Test
+    fun `a removal still in flight is not retried`() {
+        val pending = ProviderRemovalTombstonePolicy.record(
+            emptyMap(), listOf(entry("a", lastUpdatedEpochMs = 100L)), trakt, nowEpochMs = 200L,
+        )
+
+        val (_, toRetry) = ProviderRemovalTombstonePolicy.planRetry(pending, trakt, listOf(entry("a", 100L)), 300L)
+
+        assertTrue(toRetry.isEmpty())
     }
 
     @Test

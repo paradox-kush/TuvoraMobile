@@ -70,7 +70,7 @@ internal object ContinueWatchingSettingsMerge {
         if (remote != null && merged == keysOf(remote)) return remote
         if (merged.isEmpty() && remote == null) return local?.takeIf { keysOf(it).isEmpty() }
         if (local != null && merged == keysOf(local)) return local
-        return JsonArray(merged.sorted().map(::JsonPrimitive))
+        return JsonArray(merged.sorted().map { JsonPrimitive(it) })
     }
 
     private fun keysOf(element: JsonElement?): Set<String> =

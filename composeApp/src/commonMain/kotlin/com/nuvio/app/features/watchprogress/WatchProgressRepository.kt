@@ -588,7 +588,9 @@ object WatchProgressRepository {
         val providerId = provider.providerId.storageId
         val (changed, toRetry) = synchronized(entriesLock) {
             val reconciled = ProviderRemovalTombstonePolicy.reconcile(pendingDeletes, providerId, remoteEntries)
-            val (next, toRetry) = ProviderRemovalTombstonePolicy.planRetry(reconciled, providerId, remoteEntries)
+            val (next, toRetry) = ProviderRemovalTombstonePolicy.planRetry(
+                reconciled, providerId, remoteEntries, WatchProgressClock.nowEpochMs(),
+            )
             val changed = next != pendingDeletes
             pendingDeletes = next
             changed to toRetry
