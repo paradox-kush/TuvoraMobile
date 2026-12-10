@@ -11,6 +11,15 @@ private let nuvioBackgroundColor = UIColor(
     alpha: 1.0
 )
 
+/// The iPhone corner profile avatar's geometry, shared by the avatar and the tab-root hosts that make room for it.
+enum NativeCornerAvatar {
+    static let topPadding: CGFloat = 4
+    static let size: CGFloat = 30
+    /// Extra top safe area on tab roots: the avatar's height plus its padding, less the screens' own top spacing that
+    /// already clears part of it.
+    static let reservedTop: CGFloat = topPadding + size - 12
+}
+
 private enum NuvioComposeHost {
     static let registerPlayerBridge: Void = {
         NuvioPlayerRegistration.register()
@@ -414,8 +423,11 @@ enum NuvioAppTab: String, CaseIterable, Hashable {
     case sports = "Sports"
     case settings = "Settings"
 
+    /// Shown until Compose sends the localized titles. The raw value is a Kotlin route name ("Iptv"), not copy:
+    /// the section is always written IPTV (DR-41), which the first frame showed as "Iptv" (12-10 sim pass, UX448).
     var fallbackTitle: String {
-        String(localized: String.LocalizationValue(rawValue))
+        if self == .iptv { return "IPTV" }
+        return String(localized: String.LocalizationValue(rawValue))
     }
 
     /// Tabs shown in the bottom bar. iOS only fits 5 before an overflow "More", so Profile/Settings
@@ -996,13 +1008,20 @@ struct NativeNavComposeView: UIViewControllerRepresentable {
             nativeProfileSwitcherController: appCoordinator.profileSwitcherController,
             verticalBar: verticalBar
         )
-        return NuvioComposeHost.wrap(
+        let host = NuvioComposeHost.wrap(
             controller,
             verticalBar: verticalBar,
             onTabBarControllerAvailable: { tabBarController in
                 appCoordinator.profileTabInteraction.attach(to: tabBarController)
             }
         )
+        // UX448 (12-10): with the native 5-tab bar the profile avatar floats in the top-right corner of every tab root
+        // (padding 4 + 30 pt) and sat on each tab's first card. Reserve its height in the safe area, which Compose reads
+        // as the top inset, so the content starts below it. Pushed routes have no avatar and use their own host.
+        if usesNativeTabBar {
+            host.additionalSafeAreaInsets.top = NativeCornerAvatar.reservedTop
+        }
+        return host
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
@@ -1766,7 +1785,7 @@ struct NativeNavContentView: View {
             if appCoordinator.isAppReady && appCoordinator.activeTabIsAtRoot && usesNativeTabBar {
                 profileAvatarButton
                     .padding(.trailing, 16)
-                    .padding(.top, 4)
+                    .padding(.top, NativeCornerAvatar.topPadding)
             }
         }
         .fullScreenCover(isPresented: $appCoordinator.isSettingsPresented, onDismiss: {

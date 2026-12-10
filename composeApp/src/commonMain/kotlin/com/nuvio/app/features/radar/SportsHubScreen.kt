@@ -1261,7 +1261,7 @@ private fun SportsLiveRail(
 /**
  * The hub header's spoiler controls: "Scores shown" / "Scores hidden" (one press toggles) and, while shown,
  * "Delay: Off / 15 s / 30 s / 60 s" (one press cycles). Both flip the per-profile, synced setting. Beside them the
- * sports-alerts bell: "Alerts on" / "Alerts off" (one press toggles; disabled with "Sign in for alerts" when signed out).
+ * sports-alerts bell: "Alerts on" / "Alerts off" (one press toggles; signed out it reads "Sign in for alerts" and opens sign-in).
  */
 @Composable
 private fun ScoreSpoilerChips(state: RadarUiState, modifier: Modifier = Modifier) {
@@ -1277,7 +1277,8 @@ private fun ScoreSpoilerChips(state: RadarUiState, modifier: Modifier = Modifier
             label = alerts.label,
             selected = alerts.selected,
             enabled = alerts.enabled,
-            onClick = com.nuvio.app.features.radar.alerts.SportsAlerts::toggleEnabled,
+            onClick = if (alerts.opensSignIn) com.nuvio.app.features.radar.alerts.SportsAlerts::requestSignIn
+            else com.nuvio.app.features.radar.alerts.SportsAlerts::toggleEnabled,
         )
     }
 }

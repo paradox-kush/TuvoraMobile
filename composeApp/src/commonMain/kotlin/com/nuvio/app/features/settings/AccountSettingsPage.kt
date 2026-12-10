@@ -74,7 +74,7 @@ private fun AccountSettingsBody(
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteErrorMessage by remember { mutableStateOf<String?>(null) }
     val deleteAccountFallbackMessage = stringResource(Res.string.auth_account_deletion_failed)
-    val canDeleteAccount = AppFeaturePolicy.accountDeletionEnabled && authState is AuthState.Authenticated
+    val canDeleteAccount = GuestSignInPolicy.accountOffersDelete(authState, AppFeaturePolicy.accountDeletionEnabled)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NuvioSurfaceCard {
@@ -130,7 +130,8 @@ private fun AccountSettingsBody(
             )
         }
 
-        if (authState is AuthState.Authenticated) {
+        // UX446: a guest has nothing to sign out of or delete (GuestSignInPolicy).
+        if (GuestSignInPolicy.accountOffersSignOut(authState)) {
             NuvioPrimaryButton(
                 text = stringResource(Res.string.settings_account_sign_out),
                 onClick = { showSignOutConfirm = true },

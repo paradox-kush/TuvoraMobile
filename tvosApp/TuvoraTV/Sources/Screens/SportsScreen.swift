@@ -200,11 +200,13 @@ struct SportsScreen: View {
                     if spoiler.shown {
                         ScoreChip(label: spoiler.delayLabel, systemImage: "timer") { TvSports.shared.cycleScoreDelay() }
                     }
-                    // `Alerts on` / `Alerts off`; signed out it reads `Sign in for alerts` and can't take focus.
+                    // `Alerts on` / `Alerts off`; signed out it reads `Sign in for alerts` and opens Settings › Account (UX447).
                     let alertChip = TvSportsAlerts.shared.hubChip()
+                    let _ = alertsSignedIn // re-reads the chip when sign-in changes
                     ScoreChip(label: alertChip.label, systemImage: alertChip.selected ? "bell" : "bell.slash",
-                              enabled: alertChip.enabled && alertsSignedIn) {
-                        TvSportsAlerts.shared.toggleEnabled()
+                              enabled: alertChip.enabled) {
+                        if alertChip.opensSignIn { DeepLinkCenter.shared.openSignIn = true }
+                        else { TvSportsAlerts.shared.toggleEnabled() }
                     }
                 }
                 .focusSection()

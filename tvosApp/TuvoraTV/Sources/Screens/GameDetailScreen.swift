@@ -315,6 +315,8 @@ struct GameDetailScreen: View {
 
     private func alertsChip(_ chip: AlertChip) -> some View {
         GameAlertsChip(chip: chip, settable: fixture.startEpochMs != nil, focus: $focus) {
+            // Signed out the chip reads `Sign in for alerts` (UX447): close the game and open Settings › Account.
+            if chip.opensSignIn { DeepLinkCenter.shared.openSignIn = true; dismiss(); return }
             guard let kickoff = fixture.startEpochMs?.int64Value else { return }
             TvSportsAlerts.shared.cycleGame(eventId: gameKey, kickoffMs: kickoff)
             refreshAlertChip()
@@ -493,7 +495,7 @@ private struct RevealScoresChip: View {
 }
 
 /// `Alerts: Default / All / Off` for a followed game: OK moves to the next level. Signed out it reads
-/// `Sign in for alerts`, dims and can't take focus; same house focus treatment as the reveal chip.
+/// `Sign in for alerts` and OK opens sign-in (UX447); same house focus treatment as the reveal chip.
 private struct GameAlertsChip: View {
     let chip: AlertChip
     /// A fixture without a kick-off time can't hold a per-game level (it expires from kick-off): shown, not settable.
@@ -502,7 +504,7 @@ private struct GameAlertsChip: View {
     let action: () -> Void
     @Environment(\.nuvio) private var colors
     private var focused: Bool { focus.wrappedValue == .alerts }
-    private var enabled: Bool { chip.enabled && settable }
+    private var enabled: Bool { chip.opensSignIn || (chip.enabled && settable) }
 
     var body: some View {
         Button(action: action) {

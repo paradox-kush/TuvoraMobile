@@ -39,4 +39,28 @@ class GuestSignInPolicyTest {
         assertFalse(GuestSignInPolicy.accountOffersSignIn(AuthState.Loading))
         assertFalse(GuestSignInPolicy.canResumeGuest(AuthState.Loading))
     }
+
+    // UX446 (iPhone sim pass 12-10): a guest saw Sign Out and a red Delete Account. A guest's data is local only;
+    // Sign Out then Continue Without Account mints a NEW guest id and strands that data, and there is no account to
+    // delete. Only a real account gets them.
+    @Test
+    fun aGuestIsNotOfferedSignOutOrDeleteAccount() {
+        assertFalse(GuestSignInPolicy.accountOffersSignOut(guest))
+        assertFalse(GuestSignInPolicy.accountOffersDelete(guest, deletionEnabled = true))
+    }
+
+    @Test
+    fun aMemberIsOfferedSignOutAndDeleteWhenDeletionIsEnabled() {
+        assertTrue(GuestSignInPolicy.accountOffersSignOut(member))
+        assertTrue(GuestSignInPolicy.accountOffersDelete(member, deletionEnabled = true))
+        assertFalse(GuestSignInPolicy.accountOffersDelete(member, deletionEnabled = false))
+    }
+
+    @Test
+    fun signedOutOrLoadingIsOfferedNeitherSignOutNorDelete() {
+        for (state in listOf(AuthState.Unauthenticated, AuthState.Loading)) {
+            assertFalse(GuestSignInPolicy.accountOffersSignOut(state))
+            assertFalse(GuestSignInPolicy.accountOffersDelete(state, deletionEnabled = true))
+        }
+    }
 }

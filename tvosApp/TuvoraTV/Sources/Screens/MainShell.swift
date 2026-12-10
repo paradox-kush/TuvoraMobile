@@ -271,6 +271,12 @@ struct MainShell: View {
             destination = .iptv
         }
         .onReceive(DeepLinkCenter.shared.$partyCode) { code in if code != nil { destination = .settings } }
+        .onReceive(DeepLinkCenter.shared.$openSignIn) { open in
+            guard open else { return }
+            DeepLinkCenter.shared.openSignIn = false
+            contentFocus.expectContentFocus()
+            destination = .settings
+        }
         // Watch party news (joins, leaves, the party ending, what someone did to playback) as the shell's toast.
         .task { for await text in TvParty.shared.messages { playback.notify(text) } }
         .onReceive(DeepLinkCenter.shared.$pendingLive) { link in

@@ -21,4 +21,14 @@ object GuestSignInPolicy {
      * one: only for a guest (Continue Without Account and Back resume it; no new guest id).
      */
     fun canResumeGuest(state: AuthState): Boolean = (state as? AuthState.Authenticated)?.isAnonymous == true
+
+    /**
+     * Whether the Account page offers Sign Out: only a real account (UX446, 12-10). A guest's data is local only, and
+     * signing a guest out then continuing again mints a new guest id that strands it.
+     */
+    fun accountOffersSignOut(state: AuthState): Boolean = (state as? AuthState.Authenticated)?.isAnonymous == false
+
+    /** Whether the Account page offers Delete Account: a real account, when the build allows deletion (UX446). */
+    fun accountOffersDelete(state: AuthState, deletionEnabled: Boolean): Boolean =
+        deletionEnabled && accountOffersSignOut(state)
 }

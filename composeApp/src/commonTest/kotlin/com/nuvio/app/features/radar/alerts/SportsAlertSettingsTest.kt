@@ -168,7 +168,9 @@ class SportsAlertSettingsTest {
         val s = SportsAlertSettings()
         assertEquals(AlertChip("Alerts on", selected = true, enabled = true), SportsAlertLabels.hubChip(s, signedIn = true), "on")
         assertEquals(AlertChip("Alerts off", selected = false, enabled = true), SportsAlertLabels.hubChip(s.copy(enabled = false), signedIn = true), "off")
-        assertEquals(AlertChip(SportsAlertLabels.SIGN_IN, selected = false, enabled = false), SportsAlertLabels.hubChip(s, signedIn = false), "signed out")
+        // UX447: signed out, the chip stays pressable and opens sign-in (it was disabled with no way forward).
+        assertEquals(AlertChip(SportsAlertLabels.SIGN_IN, selected = false, enabled = true, opensSignIn = true), SportsAlertLabels.hubChip(s, signedIn = false), "signed out")
+        assertEquals(true, SportsAlertLabels.gameChip(s, "e1", followed = true, signedIn = false, nowMs = 0)?.opensSignIn, "game chip signed out")
         assertNull(SportsAlertLabels.gameChip(s, "e1", followed = false, signedIn = true, nowMs = 0), "not a followed game")
         assertEquals("Alerts: Default", SportsAlertLabels.gameChip(s, "e1", followed = true, signedIn = true, nowMs = 0)?.label, "default")
         val all = s.withGame("e1", AlertLevel.All, expMs = 100, nowMs = 0)

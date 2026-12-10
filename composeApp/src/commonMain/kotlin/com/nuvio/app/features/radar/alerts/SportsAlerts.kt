@@ -175,6 +175,9 @@ object SportsAlerts {
 
     // --- settings (every change is synced per profile through radar_prefs) ---------------------------------------
 
+    /** The alerts chips' signed-out press (UX447). */
+    fun requestSignIn() = AuthRepository.requestSignIn()
+
     val signedIn: StateFlow<Boolean> by lazy {
         AuthRepository.state.map { it.signedIn() }.stateIn(ioScope, SharingStarted.Eagerly, AuthRepository.state.value.signedIn())
     }
@@ -198,6 +201,8 @@ object SportsAlerts {
 
     /** The game page chip: Default → All → Off → Default. The override expires 24 h after kick-off. */
     fun cycleGame(eventId: String, kickoffMs: Long) {
+        // Signed out the chip reads "Sign in for alerts" (UX447): the press opens sign-in.
+        if (!signedIn.value) return requestSignIn()
         val now = RadarTime.nowMs()
         update { s ->
             val next = SportsAlertLabels.nextGameLevel(s.gameOverride(eventId, now))

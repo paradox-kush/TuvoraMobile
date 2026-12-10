@@ -160,4 +160,6 @@ final class DeepLinkCenter: ObservableObject {
     @Published var openIptvTab = false
     /// A watch-party link (tuvora://party/<code>): the shell opens Settings › Watch party with the code typed in.
     @Published var partyCode: String?
+    /// A signed-out "Sign in for alerts" chip was pressed (UX447): the shell opens Settings, where Account signs in.
+    @Published var openSignIn = false
 }

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.features.tracking.TrackingSourceNoticePolicy
+import com.nuvio.app.features.tracking.DEFAULT_LIBRARY_SOURCE_MODE
+import com.nuvio.app.features.tracking.DEFAULT_WATCH_PROGRESS_SOURCE
+import com.nuvio.app.features.trakt.DEFAULT_MORE_LIKE_THIS_SOURCE
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -237,7 +241,7 @@ private fun TrackingDataSources(
     val effectiveProgressSource = effectiveWatchProgressSource(settingsUiState.watchProgressSource) { provider ->
         provider in connectedProviders
     }
-    val libraryFallback = if (effectiveLibrarySource != settingsUiState.librarySourceMode) {
+    val libraryFallback = if (TrackingSourceNoticePolicy.showFallback(settingsUiState.librarySourceMode, effectiveLibrarySource, DEFAULT_LIBRARY_SOURCE_MODE)) {
         stringResource(
             Res.string.settings_tracking_source_fallback,
             librarySourceModeLabel(settingsUiState.librarySourceMode),
@@ -246,7 +250,7 @@ private fun TrackingDataSources(
     } else {
         null
     }
-    val progressFallback = if (effectiveProgressSource != settingsUiState.watchProgressSource) {
+    val progressFallback = if (TrackingSourceNoticePolicy.showFallback(settingsUiState.watchProgressSource, effectiveProgressSource, DEFAULT_WATCH_PROGRESS_SOURCE)) {
         stringResource(
             Res.string.settings_tracking_source_fallback,
             watchProgressSourceLabel(settingsUiState.watchProgressSource),
@@ -292,7 +296,7 @@ private fun TrackingDataSources(
                 source = settingsUiState.moreLikeThisSource,
                 traktConnected = traktConnected,
             )
-            val recommendationsFallback = if (effectiveRecommendationsSource != settingsUiState.moreLikeThisSource) {
+            val recommendationsFallback = if (TrackingSourceNoticePolicy.showFallback(settingsUiState.moreLikeThisSource, effectiveRecommendationsSource, DEFAULT_MORE_LIKE_THIS_SOURCE)) {
                 stringResource(
                     Res.string.settings_tracking_source_fallback,
                     moreLikeThisSourceLabel(settingsUiState.moreLikeThisSource),
