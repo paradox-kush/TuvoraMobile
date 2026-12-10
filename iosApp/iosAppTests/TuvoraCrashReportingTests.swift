@@ -3,7 +3,7 @@ import XCTest
 #if os(tvOS)
 @testable import TuvoraTV
 #else
-@testable import Nuvio
+@testable import Tuvora
 #endif
 
 /// Pins what the Apple apps' Sentry setup collects (shared by the iPhone and Apple TV targets). The published privacy policy describes this list: a flag
