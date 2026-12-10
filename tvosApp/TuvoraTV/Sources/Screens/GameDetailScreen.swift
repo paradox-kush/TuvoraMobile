@@ -285,7 +285,7 @@ struct GameDetailScreen: View {
             if let basketball = screen.basketball { BasketballStripCard(strip: basketball, board: screen.scoreboard, flashes: flashes, animated: !reduceMotion) }
             if let hockey = screen.hockey { HockeyStripCard(strip: hockey, board: screen.scoreboard, animated: !reduceMotion) }
             if screen.leftFit.showLastPlay, let play = screen.lastPlay { LastPlayCard(play: play, fresh: freshPlayKey == play.key) }
-            if let win = screen.winCard { WinChanceCard(card: win, showChart: screen.leftFit.showChart, animated: !reduceMotion) }
+            if let win = screen.winCard { WinChanceCard(card: win, showChart: screen.leftFit.showChart, chartHeight: dp(CGFloat(screen.chartDp)), animated: !reduceMotion) }
             Spacer(minLength: 0)
             watchRow()
                 .focusSection()
@@ -664,6 +664,8 @@ private struct LastPlayCard: View {
 private struct WinChanceCard: View {
     let card: TvWinCard
     var showChart: Bool = true
+    /// The chart's drawn height: the left column's spare height, 48 to 96 (DR-67), from core.
+    var chartHeight: CGFloat = dp(48)
     var animated = true
     @Environment(\.nuvio) private var colors
 
@@ -691,7 +693,8 @@ private struct WinChanceCard: View {
                 .animation(animated ? GameMotion.move : nil, value: home)
             if showChart, card.chart.count >= 2 {
                 WinChart(points: card.chart.map { $0.floatValue }, tint: card.leaderSide == "home" ? homeTint : awayTint, reference: CGFloat(card.reference),
-                         markers: card.markers, dividers: card.dividers, homeTint: homeTint, awayTint: awayTint, animated: animated)
+                         markers: card.markers, dividers: card.dividers, homeTint: homeTint, awayTint: awayTint, animated: animated,
+                         low: Int(card.rangeLow), high: Int(card.rangeHigh), referenceInRange: card.referenceInRange, height: chartHeight)
             }
             if let line = chance.line {
                 Text(verbatim: line).font(NuvioType.labelSmall).foregroundStyle(colors.textSecondary).lineLimit(1)
@@ -740,9 +743,21 @@ private struct WinChart: View {
     var homeTint: Color = .white
     var awayTint: Color = .white
     var animated = true
+    /// The visible y-window in percentage points (DR-67): scaled to the data, at least 20 points tall, from core. Labelled top and bottom.
+    var low = 0
+    var high = 100
+    /// False when the even-chance line lies outside the window: nothing is drawn in its place.
+    var referenceInRange = true
+    var height: CGFloat = dp(48)
     @Environment(\.nuvio) private var colors
 
     private let inset = dp(10)
+
+    /// 0 = bottom, 1 = top of the window; clamped so an outlier never leaves the chart.
+    private func fraction(_ value: Float) -> CGFloat {
+        let span = CGFloat(max(1, high - low))
+        return min(1, max(0, (CGFloat(value) * 100 - CGFloat(low)) / span))
+    }
 
     var body: some View {
         VStack(spacing: dp(1)) {
@@ -750,22 +765,28 @@ private struct WinChart: View {
                 let w = geo.size.width, h = geo.size.height
                 ZStack(alignment: .topLeading) {
                     Path { p in
-                        let y = inset + (h - inset * 2) * (1 - reference)
-                        p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                        for y in [inset, h - inset] { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
                     }
-                    .stroke(colors.border, style: StrokeStyle(lineWidth: 1, dash: [dp(3), dp(3)]))
-                    .opacity(0.8)
+                    .stroke(colors.border.opacity(0.5), lineWidth: 1)
+                    if referenceInRange {
+                        Path { p in
+                            let y = inset + (h - inset * 2) * (1 - fraction(Float(reference)))
+                            p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                        }
+                        .stroke(colors.border, style: StrokeStyle(lineWidth: 1, dash: [dp(3), dp(3)]))
+                        .opacity(0.8)
+                    }
                     ForEach(Array(dividers.enumerated()), id: \.offset) { _, d in
                         Rectangle().fill(colors.border.opacity(0.6)).frame(width: dp(1), height: h)
                             .position(x: w * CGFloat(d.x), y: h / 2)
                     }
-                    ChartLine(points: points, shown: Double(points.count))
+                    ChartLine(points: points.map { Float(fraction($0)) }, shown: Double(points.count))
                         .stroke(tint, style: StrokeStyle(lineWidth: dp(2.5), lineCap: .round, lineJoin: .round))
                         .padding(.vertical, inset)
                         .animation(animated ? GameMotion.count : nil, value: points.count)
                     ForEach(markers, id: \.key) { m in
                         let color = teamColor(m.colorHex, fallback: tint)
-                        let y = inset + (h - inset * 2) * (1 - CGFloat(m.y))
+                        let y = inset + (h - inset * 2) * (1 - fraction(m.y))
                         ZStack {
                             Circle().fill(colors.backgroundCard).frame(width: dp(8), height: dp(8))
                                 .overlay(Circle().stroke(color, lineWidth: dp(2)))
@@ -776,9 +797,15 @@ private struct WinChart: View {
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    Text(verbatim: "\(high)%").font(NuvioType.labelSmall).foregroundStyle(colors.textTertiary).fixedSize().offset(y: inset + dp(1))
+                }
+                .overlay(alignment: .bottomLeading) {
+                    Text(verbatim: "\(low)%").font(NuvioType.labelSmall).foregroundStyle(colors.textTertiary).fixedSize().offset(y: -inset - dp(1))
+                }
                 .animation(animated ? GameMotion.quick : nil, value: markers.map(\.key))
             }
-            .frame(height: dp(48))
+            .frame(height: height)
             if !dividers.isEmpty {
                 GeometryReader { geo in
                     ForEach(Array(dividers.enumerated()), id: \.offset) { _, d in

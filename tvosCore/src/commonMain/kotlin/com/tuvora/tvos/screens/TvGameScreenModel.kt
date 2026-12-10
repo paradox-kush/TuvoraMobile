@@ -32,6 +32,7 @@ import com.nuvio.app.features.sportsdetail.internal.Moment
 import com.nuvio.app.features.sportsdetail.internal.StandingsWindow
 import com.nuvio.app.features.sportsdetail.internal.TeamColor
 import com.nuvio.app.features.sportsdetail.internal.roundLabel
+import com.nuvio.app.features.sportsdetail.internal.WinChanceRange
 import com.nuvio.app.features.sportsdetail.internal.WinChanceSeries
 
 /** Sections the right-hand panel can show (OVERVIEW is not a chip on TV: its content is the left column). */
@@ -96,6 +97,11 @@ data class TvWinCard(
     /** At most 5 on TV; empty when the chartMarkers switch is off, there is no market series or no key events. */
     val markers: List<TvChartMarker> = emptyList(),
     val dividers: List<TvChartDivider> = emptyList(),
+    /** The chart's y-window in percentage points (DR-67): scaled to the data, at least 20 points tall; the top and bottom gridlines are labelled with these. */
+    val rangeLow: Int = 0,
+    val rangeHigh: Int = 100,
+    /** False when [reference] lies outside the window: then no dashed line is drawn. */
+    val referenceInRange: Boolean = true,
 )
 
 data class TvPlayRow(
@@ -187,6 +193,8 @@ data class TvGameScreenModel(
     val basketball: TvBasketballStrip? = null,
     val hockey: TvHockeyStrip? = null,
     val leftFit: TvLeftFit = TvLeftFit(showChart = true, showLastPlay = true),
+    /** The win chart's drawn height in dp: the left column's spare height, 48..96 (DR-67). */
+    val chartDp: Int = TvLeftColumnFit.CHART_MIN,
     /** VoiceOver: posted only on a score change, once per update ("Dallas 2, Buffalo 0"). */
     val announcement: String?,
     /** "Watch highlights" (S4); null when the feed has none for this game state. */
@@ -215,16 +223,25 @@ data class TvGameScreenModel(
             val board = scoreboard(detail, sides, colors, soccer = detail.blocks.filterIsInstance<SoccerStripBlock>().firstOrNull())
             val win = winCard(detail, sides, colors, nowMs)
             val last = lastPlay(detail)
+            val stripDp = when {
+                field != null -> TvStrips.fieldDp(field); soccer != null -> TvStrips.SOCCER_DP
+                basketball != null -> TvStrips.BASKETBALL_DP; hockey != null -> TvStrips.HOCKEY_DP; else -> 0
+            }
+            val scorerLines = maxOf(board.home?.scorers?.size ?: 0, board.away?.scorers?.size ?: 0)
+            val hasLine = win?.chance?.line != null
+            val hasDividers = win?.dividers?.isNotEmpty() == true
+            val hasStale = win?.chance?.staleLabel != null
+            val timeoutDots = field?.let { it.homeTimeouts != null || it.awayTimeouts != null } == true
             val leftFit = TvLeftColumnFit.fit(
-                stripDp = when {
-                    field != null -> TvStrips.fieldDp(field); soccer != null -> TvStrips.SOCCER_DP
-                    basketball != null -> TvStrips.BASKETBALL_DP; hockey != null -> TvStrips.HOCKEY_DP; else -> 0
-                },
-                scorerLines = maxOf(board.home?.scorers?.size ?: 0, board.away?.scorers?.size ?: 0),
-                hasLine = win?.chance?.line != null, hasChart = (win?.chart?.size ?: 0) >= 2, hasLastPlay = last != null,
-                hasDividers = win?.dividers?.isNotEmpty() == true,
-                hasStaleLabel = win?.chance?.staleLabel != null,
-                timeoutDots = field?.let { it.homeTimeouts != null || it.awayTimeouts != null } == true,
+                stripDp = stripDp, scorerLines = scorerLines,
+                hasLine = hasLine, hasChart = (win?.chart?.size ?: 0) >= 2, hasLastPlay = last != null,
+                hasDividers = hasDividers, hasStaleLabel = hasStale, timeoutDots = timeoutDots,
+            )
+            val chartDp = TvLeftColumnFit.chartDp(
+                usedDp = TvLeftColumnFit.height(
+                    stripDp, scorerLines, hasLine, hasStale, timeoutDots, lastPlay = leftFit.showLastPlay, chart = leftFit.showChart, hasDividers = hasDividers,
+                ),
+                showChart = leftFit.showChart,
             )
             return TvGameScreenModel(
                 gameId = detail.gameId,
@@ -236,7 +253,7 @@ data class TvGameScreenModel(
                 situationLine = detail.blocks.filterIsInstance<SituationBlock>().firstOrNull()?.line?.takeIf { it.isNotBlank() },
                 updatedLabel = GameDetailUiPolicy.staleLabel(detail.asOf, nowMs) ?: if (stale) "Updating…" else null,
                 moments = moments.mapNotNull(::moment),
-                field = field, soccer = soccer, pitch = pitch, basketball = basketball, hockey = hockey, leftFit = leftFit,
+                field = field, soccer = soccer, pitch = pitch, basketball = basketball, hockey = hockey, leftFit = leftFit, chartDp = chartDp,
                 announcement = announcement(detail, moments),
                 highlights = TvHighlights.of(detail.blocks.filterIsInstance<com.nuvio.app.features.sportsdetail.api.HighlightsBlock>().firstOrNull()),
             )
@@ -309,10 +326,12 @@ data class TvGameScreenModel(
         private fun winCard(d: GameDetail, sides: Pair<Side, Side>?, colors: Pair<String?, String?>, nowMs: Long): TvWinCard? {
             val block = d.blocks.filterIsInstance<WinProbabilityBlock>().firstOrNull() ?: return null
             val spec = WinChanceSeries.specOf(block)
+            val chart = if (WinChanceSeries.isVisible(block.history)) WinChanceSeries.chart(block.history, spec).orEmpty() else emptyList()
+            val range = WinChanceRange.forPlot(chart)
             return TvWinCard(
                 chance = TvWinChanceCard.from(block, d, nowMs),
                 homeColorHex = colors.first, awayColorHex = colors.second,
-                chart = if (WinChanceSeries.isVisible(block.history)) WinChanceSeries.chart(block.history, spec).orEmpty() else emptyList(), leaderSide = spec.leaderSide, reference = spec.reference,
+                chart = chart, rangeLow = range.low, rangeHigh = range.high, referenceInRange = range.contains(spec.reference), leaderSide = spec.leaderSide, reference = spec.reference,
                 markers = TvStrips.markers(d, colors), dividers = TvStrips.dividers(d),
                 homeName = sides?.first?.let { it.short?.takeIf(String::isNotBlank) ?: it.name }.orEmpty(),
                 awayName = sides?.second?.let { it.short?.takeIf(String::isNotBlank) ?: it.name }.orEmpty(),

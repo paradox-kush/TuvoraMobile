@@ -78,3 +78,50 @@ internal object WinChanceSeries {
     fun chart(history: List<WinPoint>, spec: WinChanceSpec): List<Float>? =
         GameDetailUiPolicy.chartSeries(withDrawFilled(history, spec))?.map { valueOf(it, spec) }
 }
+
+/**
+ * The visible y-window of the win-chance chart (DR-67, UX379): scaled to the data so a 52-61 % market is not a flat line across 0-100,
+ * but never so tight that noise looks like a swing. One rule for Mobile, Desktop and Apple TV; [low] / [high] are percentage points.
+ */
+internal data class WinChanceRange(val low: Int, val high: Int) {
+    val span: Int get() = high - low
+
+    /** Where a 0..1 plotted [value] sits in this window: 0 = bottom, 1 = top; clamped so an outlier never leaves the chart. */
+    fun fractionOf(value: Float): Float = ((value * 100f - low) / span).coerceIn(0f, 1f)
+
+    /** True when the 0..1 [reference] line (the even-chance line) lies inside the window and so may be drawn. */
+    fun contains(reference: Float): Boolean = reference * 100f >= low - EPS && reference * 100f <= high + EPS
+
+    companion object {
+        const val FULL_SPAN_AT = 60f
+        const val MIN_SPAN = 20f
+        const val PAD = 3f
+        const val SNAP = 5
+        private const val EPS = 0.001f
+        val FULL = WinChanceRange(0, 100)
+
+        /** [values] are percentage points 0..100 (the plotted 0..1 values times 100). */
+        fun forSeries(values: List<Float>): WinChanceRange {
+            if (values.isEmpty()) return FULL
+            val min = values.min().coerceIn(0f, 100f)
+            val max = values.max().coerceIn(0f, 100f)
+            if (max - min >= FULL_SPAN_AT) return FULL
+            var lo = min - PAD
+            var hi = max + PAD
+            if (hi - lo < MIN_SPAN) {
+                val mid = (min + max) / 2f
+                lo = mid - MIN_SPAN / 2f
+                hi = mid + MIN_SPAN / 2f
+            }
+            // Slide the window (never shrink it) when it runs off an edge.
+            if (lo < 0f) { hi -= lo; lo = 0f }
+            if (hi > 100f) { lo -= hi - 100f; hi = 100f }
+            val low = (kotlin.math.floor(lo / SNAP) * SNAP).toInt().coerceAtLeast(0)
+            val high = (kotlin.math.ceil(hi / SNAP) * SNAP).toInt().coerceAtMost(100)
+            return WinChanceRange(low, high)
+        }
+
+        /** Convenience for the plotted 0..1 series. */
+        fun forPlot(points: List<Float>): WinChanceRange = forSeries(points.map { it * 100f })
+    }
+}

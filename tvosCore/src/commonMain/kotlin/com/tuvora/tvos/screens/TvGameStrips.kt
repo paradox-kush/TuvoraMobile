@@ -95,6 +95,17 @@ object TvLeftColumnFit {
     private const val TIMEOUT_DOTS = 8         // football: the dots row under a team's name
     private const val GAP = 7
 
+    /** The chart's drawn height in dp: 48 at least, up to 96 when the column has spare height (DR-67 / UX379). */
+    const val CHART_MIN = 48
+    const val CHART_MAX = 96
+
+    /**
+     * The chart's height given the column's [usedDp] with the chart at its minimum (from [height]). The spare height of the fixed
+     * column goes to the chart, never below [CHART_MIN] and never past [CHART_MAX]; a hidden chart keeps the minimum (unused).
+     */
+    fun chartDp(usedDp: Int, showChart: Boolean): Int =
+        if (!showChart) CHART_MIN else (CHART_MIN + (AVAILABLE - usedDp)).coerceIn(CHART_MIN, CHART_MAX)
+
     /** The drawn height of the left column for one combination (scoreboard, optional strip, last play, win card, optional chart, Play row, gaps). */
     fun height(
         stripDp: Int, scorerLines: Int, hasLine: Boolean, hasStaleLabel: Boolean, timeoutDots: Boolean,
