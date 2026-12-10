@@ -286,6 +286,49 @@ object XtreamRepository : IptvCatalog {
     }
 
     /**
+     * UX360 / DR-64: the saved playlist that adding [input] would silently replace (same login = same playlist
+     * key), or null. A PROVIDER-managed playlist keeps its own guard in [verifyAndSave] and is not reported here.
+     * An M3U file never collides (every add mints a new id).
+     */
+    internal fun duplicateOf(input: XtreamFormInput): XtreamAccount? {
+        val candidate = when (input.sourceType) {
+            SOURCE_TYPE_M3U_FILE -> return null
+            SOURCE_TYPE_M3U_URL -> recogniseXtreamPanelInM3uField(input) ?: m3uAccountFromForm(input)
+            SOURCE_TYPE_STALKER -> stalkerAccountFromForm(input)
+            else -> xtreamAccountFromForm(input)
+        } ?: return null
+        val accounts = _uiState.value.accounts
+        val found = PlaylistDuplicatePolicy.find(candidate.id, accounts) ?: return null
+        return found.takeUnless { isManagedPlaylist(it.id) }
+    }
+
+    /**
+     * The add path the form uses: a login that is already saved is reported to [onDuplicate] and NOTHING is
+     * changed (the person chooses Open it / Update it / Cancel); anything else goes through [addFromForm].
+     */
+    internal fun addFromFormChecked(
+        input: XtreamFormInput,
+        onDuplicate: (XtreamAccount) -> Unit,
+        onResult: (Boolean) -> Unit,
+    ) {
+        val duplicate = duplicateOf(input)
+        if (duplicate != null) {
+            onDuplicate(duplicate)
+            return
+        }
+        addFromForm(input, onResult)
+    }
+
+    /**
+     * "Update it": run the EDIT path on the saved playlist, not a fresh record. The saved name is kept unless the
+     * form's Name field was filled in; content choices, hidden items, favourites and order are keyed by the
+     * unchanged id and carry over ([carryPlaylistOptions]).
+     */
+    internal fun updateDuplicate(existing: XtreamAccount, input: XtreamFormInput, onResult: (Boolean) -> Unit) {
+        editFromForm(existing.id, input.copy(name = input.name?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name), onResult)
+    }
+
+    /**
      * Add/replace an M3U-FILE playlist: build the account (stable id), copy the picked file into app
      * storage at `{id}.m3u`, THEN verify (which ingests the LOCAL copy). The copy happens before verify
      * so the ingest has bytes to read; a failed verify leaves the copy in place harmlessly (it'll be

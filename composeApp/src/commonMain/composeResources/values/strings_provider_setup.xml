@@ -145,4 +145,13 @@
     <string name="provider_details_refresh_reload_on_open">This playlist reloads each time you open it in the IPTV tab.</string>
     <string name="provider_details_refresh_needs_file">This device has no copy of the file. Re-import it to update.</string>
     <string name="provider_details_refresh_slow">Still working in the background. Check back in a few minutes.</string>
+    <!-- UX360 / DR-64: adding a playlist whose login is already saved never replaces it silently. -->
+    <string name="iptv_duplicate_title">This playlist is already added</string>
+    <string name="iptv_duplicate_body_stalker">‘%1$s’ uses the same portal and MAC address.</string>
+    <string name="iptv_duplicate_body_xtream">‘%1$s’ uses the same server and username.</string>
+    <string name="iptv_duplicate_body_m3u">‘%1$s’ uses the same link.</string>
+    <string name="iptv_duplicate_body_keep">Update it to keep its name, hidden channels and favourites.</string>
+    <string name="iptv_duplicate_open">Open it</string>
+    <string name="iptv_duplicate_update">Update it</string>
+    <string name="iptv_duplicate_cancel">Cancel</string>
 </resources>
