@@ -11,8 +11,21 @@ package com.nuvio.app.features.player
 internal object ResumeLoadPolicy {
     const val START_OVER_OFFER_AFTER_MS = 15_000L
 
-    fun isResumeLoad(initialPositionMs: Long, isLive: Boolean): Boolean =
-        !isLive && initialPositionMs > 0L
+    /**
+     * A resume opens at a saved position, or — for a percent-only resume (MDBList/Simkl, which know a
+     * percentage but not the stream's runtime) — at 0 ms with a fraction the first seek places on the
+     * stream's own duration. Both are resumes.
+     */
+    fun isResumeLoad(initialPositionMs: Long, initialProgressFraction: Float?, isLive: Boolean): Boolean =
+        !isLive && (initialPositionMs > 0L || (initialProgressFraction ?: 0f) > 0f)
+
+    /** Where the resume lands, for "Resuming at…"; null while a percent-only resume's duration is unknown. */
+    fun resumeAtMs(initialPositionMs: Long, initialProgressFraction: Float?, durationMs: Long): Long? = when {
+        initialPositionMs > 0L -> initialPositionMs
+        initialProgressFraction != null && initialProgressFraction > 0f && durationMs > 0L ->
+            (durationMs * initialProgressFraction.toDouble()).toLong()
+        else -> null
+    }
 
     fun offerStartOver(isResumeLoad: Boolean, firstFrameShown: Boolean, loadingForMs: Long): Boolean =
         isResumeLoad && !firstFrameShown && loadingForMs >= START_OVER_OFFER_AFTER_MS

@@ -24,6 +24,7 @@ internal data class ResumeLoadingUi(
 internal fun PlayerScreenRuntime.resumeLoadingUi(): ResumeLoadingUi {
     val isResume = ResumeLoadPolicy.isResumeLoad(
         initialPositionMs = activeInitialPositionMs,
+        initialProgressFraction = activeInitialProgressFraction,
         isLive = activeStreamType.equals("live", ignoreCase = true),
     )
     // Keyed on the first real frame, not on the file opening: a slow provider stalls after the open,
@@ -39,7 +40,12 @@ internal fun PlayerScreenRuntime.resumeLoadingUi(): ResumeLoadingUi {
         )
     }
     if (!isResume || resumePlaybackStarted) return ResumeLoadingUi(null, null, null)
-    val at = formatPlaybackTime(activeInitialPositionMs)
+    val at = ResumeLoadPolicy.resumeAtMs(
+        initialPositionMs = activeInitialPositionMs,
+        initialProgressFraction = activeInitialProgressFraction,
+        durationMs = playbackSnapshot.durationMs,
+    )?.let(::formatPlaybackTime)
+        ?: "${((activeInitialProgressFraction ?: 0f) * 100).toInt()}%"
     return if (startOverOffered) {
         ResumeLoadingUi(
             message = stringResource(Res.string.player_loading_resuming_slow, at),

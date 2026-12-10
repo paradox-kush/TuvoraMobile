@@ -841,7 +841,12 @@ class TvPlayerSession(
         ) playbackStarted = true
         val loadingFor = clock.elapsedNow().inWholeMilliseconds - loadStartedAtMs
         val offer = ResumeLoadPolicy.offerStartOver(
-            isResumeLoad = ResumeLoadPolicy.isResumeLoad(resumeTargetMs, isLive),
+            isResumeLoad = ResumeLoadPolicy.isResumeLoad(
+                resumeTargetMs,
+                // The Apple TV launch carries no percent-only (fraction) resume: it always opens at a position.
+                initialProgressFraction = null,
+                isLive = isLive,
+            ),
             firstFrameShown = playbackStarted,
             loadingForMs = loadingFor,
         ) && _state.value.errorMessage == null
