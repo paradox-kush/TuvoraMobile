@@ -462,14 +462,57 @@ object StalkerClient : IptvClient {
             StalkerRowWindow(shown.map { movieOf(acc, it) }.filter { it.streamId > 0 }, hasMore, consumed)
         }
 
-    /** B294: the Series counterpart of [vodMoviesWindow] - one `get_ordered_list` page, split by dialect like [seriesRows]. */
+    /**
+     * Test seam: how long the series module gets before the vod variant is tried. Production:
+     * [StalkerSeriesRowPolicy.SOURCE_BUDGET_MS].
+     */
+    internal var sourceBudgetMs: Long = StalkerSeriesRowPolicy.SOURCE_BUDGET_MS
+
+    /**
+     * B294: the Series counterpart of [vodMoviesWindow] - one `get_ordered_list` page. The portal's dialect
+     * picks the source, but the FIRST window of a row tries the documented variants in order
+     * ([StalkerSeriesRowPolicy]): a portal that lists `type=series` categories yet fails or hangs on
+     * `type=series` rows is asked again under `type=vod` (`is_series`). The first variant that shows series
+     * wins; if none does and any failed or hung, the row FAILS (Retry) - never reads as empty.
+     */
     internal suspend fun seriesWindow(acc: XtreamAccount, categoryId: String?, offset: Int): StalkerRowWindow<XtreamSeriesItem> {
-        val ministra = seriesDialect(acc) == StalkerSeriesDialect.Dialect.MINISTRA
-        val (shown, hasMore, consumed) = shownWindow(acc, if (ministra) "vod" else "series", categoryId, offset) { rows ->
-            if (ministra) rows.filter(StalkerSeriesDialect::isSeriesRow) else rows
+        val dialect = seriesDialect(acc)
+        val sources = StalkerSeriesRowPolicy.sources(dialect)
+        var failure: Throwable? = null
+        var empty: ShownWindow? = null
+        for ((index, source) in sources.withIndex()) {
+            val hasNext = index < sources.lastIndex
+            val read: suspend () -> ShownWindow = {
+                shownWindow(acc, source.type, categoryId, offset) { rows ->
+                    if (source == StalkerSeriesRowPolicy.Source.VOD_FLAGGED) rows.filter(StalkerSeriesDialect::isSeriesRow) else rows
+                }
+            }
+            val attempt = runCatchingCancellable {
+                if (hasNext && offset <= 0) kotlinx.coroutines.withTimeoutOrNull(sourceBudgetMs) { read() } else read()
+            }
+            val window = attempt.getOrNull()
+            val outcome = when {
+                attempt.isFailure -> StalkerSeriesRowPolicy.Outcome.FAILED
+                window == null -> StalkerSeriesRowPolicy.Outcome.TIMED_OUT
+                window.shown.isNotEmpty() -> StalkerSeriesRowPolicy.Outcome.SHOWED_SERIES
+                else -> StalkerSeriesRowPolicy.Outcome.EMPTY
+            }
+            if (outcome == StalkerSeriesRowPolicy.Outcome.SHOWED_SERIES && window != null) {
+                // The vod rows answered where the series module did not: this portal's series live under vod.
+                if (index > 0 && source == StalkerSeriesRowPolicy.Source.VOD_FLAGGED) rememberDialect(acc, StalkerSeriesDialect.Dialect.MINISTRA)
+                writeThroughSeries(acc, window.shown)
+                return StalkerRowWindow(window.shown.map { seriesOf(acc, it) }.filter { it.seriesId > 0 }, window.hasMore, window.consumed)
+            }
+            if (outcome == StalkerSeriesRowPolicy.Outcome.EMPTY) empty = empty ?: window
+            if (outcome == StalkerSeriesRowPolicy.Outcome.FAILED) failure = failure ?: attempt.exceptionOrNull()
+            if (outcome == StalkerSeriesRowPolicy.Outcome.TIMED_OUT) {
+                failure = failure ?: StalkerSessionUnavailableException("${acc.name} did not answer the ${source.type} series page in time")
+            }
+            if (!hasNext || !StalkerSeriesRowPolicy.tryNextSource(outcome, offset)) break
         }
-        writeThroughSeries(acc, shown)
-        return StalkerRowWindow(shown.map { seriesOf(acc, it) }.filter { it.seriesId > 0 }, hasMore, consumed)
+        failure?.let { throw it }
+        val window = empty ?: ShownWindow(emptyList(), false, 0)
+        return StalkerRowWindow(emptyList(), window.hasMore, window.consumed)
     }
 
     private data class ShownWindow(val shown: List<JsonObject>, val hasMore: Boolean, val consumed: Int)
@@ -477,7 +520,7 @@ object StalkerClient : IptvClient {
     /**
      * One portal page per window - except when [keep] filters the whole page away (a Ministra portal shares
      * `vod` rows between Movies and Series) while the category goes on: then read on, up to
-     * [MAX_EMPTY_WINDOW_PAGES] more pages, so a row never comes back empty (loadMore fires only from a
+     * [StalkerSeriesRowPolicy.MAX_EMPTY_WINDOW_PAGES] more pages (and no longer than its time budget), so a row never comes back empty (loadMore fires only from a
      * non-empty row). `consumed` sums the RAW rows of every page read. A failed page throws.
      */
     private suspend fun shownWindow(
@@ -486,18 +529,19 @@ object StalkerClient : IptvClient {
     ): ShownWindow {
         var consumed = 0
         var extraPages = 0
+        val startedAt = TraktPlatformClock.nowEpochMs()
         while (true) {
             val page = orderedWindow(acc, type, categoryId, offset + consumed)
             consumed += page.rows.size
             val shown = keep(page.rows)
-            if (shown.isNotEmpty() || !page.hasMore || page.rows.isEmpty() || extraPages >= MAX_EMPTY_WINDOW_PAGES) {
+            if (shown.isNotEmpty() || !page.hasMore || page.rows.isEmpty() ||
+                !StalkerSeriesRowPolicy.mayReadOnForSeries(extraPages, TraktPlatformClock.nowEpochMs() - startedAt)
+            ) {
                 return ShownWindow(shown, page.hasMore, consumed)
             }
             extraPages++
         }
     }
-
-    private const val MAX_EMPTY_WINDOW_PAGES = 4
 
     private class OrderedWindow(val rows: List<JsonObject>, val hasMore: Boolean)
 
@@ -581,10 +625,50 @@ object StalkerClient : IptvClient {
 
     /** F48: the same search, but a failed request throws — the IPTV hub's search ends Failed + Retry instead of "no matches". */
     suspend fun searchSeriesOrThrow(acc: XtreamAccount, query: String): List<XtreamSeriesItem> = run {
-        val items = seriesRows(acc, null, search = query, maxItems = SEARCH_UI_ITEMS, failFast = true)
+        // B294: the variants in order, like the hub row. A Ministra series search shares the `vod` result list with
+        // Movies, so it reads a few more pages (until enough series) instead of the 28 rows that were all movies.
+        val sources = StalkerSeriesRowPolicy.sources(seriesDialect(acc))
+        var failure: Throwable? = null
+        var items: List<JsonObject> = emptyList()
+        for ((index, source) in sources.withIndex()) {
+            val attempt = runCatchingCancellable { searchSource(acc, source, query) }
+            val found = attempt.getOrNull().orEmpty()
+            if (found.isNotEmpty()) { items = found; break }
+            attempt.exceptionOrNull()?.let { failure = failure ?: it }
+            if (!StalkerSeriesRowPolicy.searchTryNextOnEmpty(index, sources.size)) break
+        }
+        if (items.isEmpty()) {
+            // A portal failure ends Failed + Retry; only a portal that ANSWERED with nothing falls back to what this
+            // device has already browsed from it (the write-through store), so a broken `search` param still finds those.
+            failure?.let { throw it }
+            return@run storedSeriesMatches(acc, query)
+        }
         writeThroughSeries(acc, items)
         items.map { seriesOf(acc, it) }.filter { it.seriesId > 0 }
     }
+
+    /** One variant of the series search: `series` module rows as they come, or the series among the shared `vod` hits. */
+    private suspend fun searchSource(acc: XtreamAccount, source: StalkerSeriesRowPolicy.Source, query: String): List<JsonObject> {
+        val vod = source == StalkerSeriesRowPolicy.Source.VOD_FLAGGED
+        val rows = orderedList(
+            acc, source.type, null, search = query,
+            maxItems = StalkerSeriesRowPolicy.searchPages(source) * StalkerRowPaging.DEFAULT_PAGE_SIZE,
+            failFast = true,
+            enough = if (vod) ({ read: List<JsonObject> -> StalkerSeriesRowPolicy.searchHasEnough(read.count(StalkerSeriesDialect::isSeriesRow)) }) else null,
+        )
+        return if (vod) rows.filter(StalkerSeriesDialect::isSeriesRow) else rows
+    }
+
+    /** Series this device already browsed from the portal that match [query] (a local read; a miss is simply no match). */
+    private suspend fun storedSeriesMatches(acc: XtreamAccount, query: String): List<XtreamSeriesItem> =
+        runCatchingCancellable { IptvContentDb.searchByName(acc.id, IptvContentKind.SERIES, query, SEARCH_UI_ITEMS) }
+            .getOrNull().orEmpty()
+            .map { row ->
+                XtreamSeriesItem(
+                    seriesId = row.sid, name = row.name, poster = row.logo?.let { absolutize(acc, it) },
+                    categoryId = row.categoryId, plot = null, rating = null, tmdb = null, year = null,
+                )
+            }.filter { it.seriesId > 0 }
 
     private fun movieOf(acc: XtreamAccount, item: JsonObject) = XtreamMovie(
         streamId = item.int("id") ?: 0,
@@ -1416,6 +1500,8 @@ object StalkerClient : IptvClient {
         /** F48: a failed FIRST page throws (the hub search shows Failed + Retry) instead of reading as an empty list. */
         failFast: Boolean = false,
         onPage: (() -> Unit)? = null,
+        /** B294: stop paging once the rows read so far are enough (a series search that already has its hits). */
+        enough: ((List<JsonObject>) -> Boolean)? = null,
     ): List<JsonObject> {
         val out = ArrayList<JsonObject>()
         var page = 1
@@ -1434,6 +1520,7 @@ object StalkerClient : IptvClient {
             out += rows
             onPage?.invoke()
             if (stopWhen != null && rows.any(stopWhen)) break   // found the target — stop paging
+            if (enough != null && enough(out)) break
             page++
         }
         return out
