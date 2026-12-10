@@ -224,6 +224,7 @@ object XmltvClient {
         guideRows: MutableList<EpgGuideChannelRow>,
     ): GuideChannelMatcher.Result {
         // M3U catch-up: a channel that replays N days keeps N days of guide history (capped), not six hours.
+        // Legit fallbacks (catch-up days, manual picks): ingest enrichments; unreadable ones keep the default six hours.
         val catchUpDays = if (acc.sourceType == SOURCE_TYPE_M3U_URL || acc.sourceType == SOURCE_TYPE_M3U_FILE) {
             runCatching { IptvContentDb.liveCatchUpDays(acc.id) }.getOrDefault(emptyMap())
         } else {

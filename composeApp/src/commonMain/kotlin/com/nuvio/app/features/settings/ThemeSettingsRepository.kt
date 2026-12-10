@@ -5,6 +5,7 @@ import com.nuvio.app.core.ui.CustomThemeColors
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.ThemeColors
 import com.nuvio.app.features.membership.resolveCustomThemeColors
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,25 +59,22 @@ object ThemeSettingsRepository {
         _navBarStyle.value = NavBarStyle.ADAPTIVE
     }
 
-    private fun loadFromDisk() {
-        hasLoaded = true
-        val stored = ThemeSettingsStorage.loadSelectedTheme()
-        val theme = if (stored != null) {
-            try {
-                AppTheme.valueOf(stored)
-            } catch (_: IllegalArgumentException) {
-                AppTheme.MARIGOLD
-            }
-        } else {
-            AppTheme.MARIGOLD
-        }
+    /** Upstream 36b768c9a: the picked profile's theme applies on tap, before its switch completes. Marigold default. */
+    fun applyProfileTheme(profileId: Int) {
+        val stored = ThemeSettingsStorage.loadSelectedTheme(profileId)
+        val theme = AppTheme.entries.firstOrNull { it.name == stored } ?: AppTheme.MARIGOLD
         _selectedTheme.value = theme
-        val customColors = CustomThemeColors.decode(ThemeSettingsStorage.loadCustomThemeColors())
+        val customColors = CustomThemeColors.decode(ThemeSettingsStorage.loadCustomThemeColors(profileId))
         _customThemePreference.value = customColors
         // Membership is inert in the fork, so upstream's free-tier rule applies: a synced gradient's
         // stops are kept as the preference, but the applied colour is solid.
         _customThemeColors.value = resolveCustomThemeColors(customColors, memberTier = null)
         publishAccent(theme)
+    }
+
+    private fun loadFromDisk() {
+        hasLoaded = true
+        applyProfileTheme(ProfileRepository.activeProfileId)
         _amoledEnabled.value = ThemeSettingsStorage.loadAmoledEnabled() ?: false
         val liquidGlassEnabled = ThemeSettingsStorage.loadLiquidGlassNativeTabBarEnabled() ?: false
         _liquidGlassNativeTabBarEnabled.value = liquidGlassEnabled

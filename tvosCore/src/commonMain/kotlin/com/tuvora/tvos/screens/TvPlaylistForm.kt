@@ -9,6 +9,7 @@ import com.nuvio.app.features.iptv.XtreamFormInput
 import com.nuvio.app.features.iptv.parseXtreamAccount
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
+import com.nuvio.app.features.iptv.stalker.StalkerIdentityDisclosure
 import kotlin.random.Random
 
 /**
@@ -211,6 +212,14 @@ object TvPlaylistFormPolicy {
     /** Whether the Device ID / Device ID 2 text fields apply (Automatic only). */
     fun showsDeviceIdFields(wire: String): Boolean =
         StalkerDeviceIdPolicy.showsDeviceIdFields(StalkerDeviceIdMode.fromWire(wire))
+
+    /** UX146: whether the Stalker "Advanced" identity section starts open (any saved identity value). */
+    fun identityStartsOpen(form: TvPlaylistForm): Boolean = StalkerIdentityDisclosure.startsOpen(
+        serial = form.serialNumber, deviceId = form.deviceId, deviceId2 = form.deviceId2,
+        deviceIdMode = StalkerDeviceIdMode.fromWire(form.deviceIdMode), sendDeviceId = form.sendDeviceId,
+        signature = form.signature, stbModel = form.stbModel, hwVersion = form.hwVersion,
+        portalUsername = form.stalkerUsername, portalPassword = form.stalkerPassword,
+    )
 
     /** A virtual STB MAC in Infomir's 00:1A:79 range (NuvioTV randomStbMac). */
     fun randomStbMac(): String = randomStbMac(Random.Default)

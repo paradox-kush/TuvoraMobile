@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.auth.GuestSignInPolicy
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
@@ -121,17 +122,18 @@ private fun AccountSettingsBody(
             }
         }
 
+        // F-4: a guest (Continue Without Account) is offered Sign In too; Ask's "Sign in to Tuvora" lands here.
+        if (GuestSignInPolicy.accountOffersSignIn(authState)) {
+            NuvioPrimaryButton(
+                text = stringResource(Res.string.settings_account_sign_in),
+                onClick = { AuthRepository.requestSignIn() },
+            )
+        }
+
         if (authState is AuthState.Authenticated) {
             NuvioPrimaryButton(
                 text = stringResource(Res.string.settings_account_sign_out),
                 onClick = { showSignOutConfirm = true },
-            )
-        }
-
-        if (authState is AuthState.Unauthenticated) {
-            NuvioPrimaryButton(
-                text = stringResource(Res.string.settings_account_sign_in),
-                onClick = { AuthRepository.requestSignIn() },
             )
         }
 

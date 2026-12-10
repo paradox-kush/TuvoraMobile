@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 
 /** Reads and edits a playlist's hidden channels and groups (F02). A seam so the controller tests without I/O. */
 internal interface IptvHiddenItemsSource {
-    suspend fun load(account: XtreamAccount): List<HiddenItem>
+    /** Throws when the catalog cannot be read: the controller's [com.nuvio.app.features.iptv.BoundedLoad] ends Failed. */
+    suspend fun loadOrThrow(account: XtreamAccount): List<HiddenItem>
     fun unhide(account: XtreamAccount, item: HiddenItem)
     fun hideGroup(account: XtreamAccount, contentType: String, categoryName: String)
 }
@@ -37,24 +38,29 @@ internal object IptvHiddenItems : IptvHiddenItemsSource {
     /**
      * The overlay stores only hashed keys, so the list is rebuilt from the playlist's catalog: the
      * channels are read only when some channel is hidden, the categories only when some category is.
+     * A catalog read that FAILS throws (see [IptvHiddenItemsRebuild]): the dialog shows Failed with Retry.
      */
-    override suspend fun load(account: XtreamAccount): List<HiddenItem> {
-        val overlay = IptvOverlayStore.snapshot(ProfileRepository.activeProfileId)
-        val channels = if (overlay.channels.values.any { it.hidden }) {
-            runCatching { XtreamSearchIndex.liveChannelsFor(account) }.getOrDefault(emptyList())
-                .map { CatalogChannel(IptvIdentity.entityId(account.id, it.name, it.epgChannelId), it.name) }
-        } else {
-            emptyList()
-        }
-        val categories = if (overlay.categories.values.any { it.hidden }) {
-            TYPES.flatMap { type ->
-                categoryNames(account, type).map { CatalogCategory(type, IptvIdentity.categoryKey(account.id, type, it.name), it.name) }
-            }
-        } else {
-            emptyList()
-        }
-        return IptvHiddenItemsPolicy.hiddenItems(channels, categories, overlay)
-    }
+    override suspend fun loadOrThrow(account: XtreamAccount): List<HiddenItem> =
+        IptvHiddenItemsRebuild.rebuild(
+            overlay = IptvOverlayStore.snapshot(ProfileRepository.activeProfileId),
+            readChannels = {
+                XtreamSearchIndex.liveChannelsOrThrow(account)
+                    .map { CatalogChannel(IptvIdentity.entityId(account.id, it.name, it.epgChannelId), it.name) }
+            },
+            readCategories = {
+                TYPES.flatMap { type ->
+                    categoryNamesOrThrow(account, type).map { CatalogCategory(type, IptvIdentity.categoryKey(account.id, type, it.name), it.name) }
+                }
+            },
+        )
+
+    /**
+     * [loadOrThrow] that never throws, for Apple TV only: tvosCore's TvIptvPersonalize.hiddenItems calls this from Swift
+     * without `@Throws`, where a Kotlin exception is fatal. KNOWN GAP (DS lane M1 follow-up): give that facade
+     * `@Throws(Exception::class)`, call [loadOrThrow], and show Failed with Retry in tvosApp; then delete this.
+     */
+    suspend fun load(account: XtreamAccount): List<HiddenItem> =
+        com.nuvio.app.features.iptv.GuideRead.softly(emptyList()) { loadOrThrow(account) }
 
     override fun unhide(account: XtreamAccount, item: HiddenItem) = when (item.kind) {
         HiddenKind.GROUP -> IptvOverlayRepository.setCategoryHidden(account.id, item.contentType, item.key, hidden = false)
@@ -76,25 +82,49 @@ internal object IptvHiddenItems : IptvHiddenItemsSource {
             ),
         )
 
-    /** A playlist's category names for [contentType]: the local catalog for Xtream, else one category request. */
-    suspend fun categoryNames(account: XtreamAccount, contentType: String): List<NamedCategory> {
+    /**
+     * A playlist's category names for [contentType]: the local catalog for Xtream, else one category request.
+     * Best effort (search's hidden-group filter, the guide's B65 filter): an unreadable list hides nothing.
+     */
+    suspend fun categoryNames(account: XtreamAccount, contentType: String): List<NamedCategory> =
+        runCatching { categoryNamesOrThrow(account, contentType) }.getOrNull().orEmpty()
+
+    /** [categoryNames] for a screen that draws the result: a failed request throws instead of reading as "no groups". */
+    suspend fun categoryNamesOrThrow(account: XtreamAccount, contentType: String): List<NamedCategory> {
         val kind = when (contentType) {
             CONTENT_TYPE_LIVE -> MatchKind.LIVE
             CONTENT_TYPE_MOVIES -> MatchKind.MOVIE
             else -> MatchKind.SERIES
         }
         if (account.sourceType == SOURCE_TYPE_XTREAM) {
+            // Legit fallback: an unreadable local index falls through to the provider request below.
             val stored = runCatching { XtreamMatchIndex.categoriesFor(account.id, kind) }.getOrDefault(emptyList())
             if (stored.isNotEmpty()) return stored.map { NamedCategory(it.first, it.second) }
         }
         val client = IptvClient.forAccount(account)
-        return runCatching {
-            when (kind) {
-                MatchKind.LIVE -> client.liveCategories(account)
-                MatchKind.MOVIE -> client.vodCategories(account)
-                MatchKind.SERIES -> client.seriesCategories(account)
-            }.getOrNull()
-        }.getOrNull().orEmpty().map { NamedCategory(it.id, it.name) }
+        return when (kind) {
+            MatchKind.LIVE -> client.liveCategories(account)
+            MatchKind.MOVIE -> client.vodCategories(account)
+            MatchKind.SERIES -> client.seriesCategories(account)
+        }.getOrThrow().map { NamedCategory(it.id, it.name) }
+    }
+}
+
+/**
+ * Rebuilds the "Hidden channels & groups" list from the catalog reads. Pure apart from the two reads, so it tests
+ * without I/O. The overlay keeps only hashed keys, so a read that FAILED cannot name anything the user hid; it used to
+ * fall back to an empty catalog, and the list read "nothing hidden". Now the failure propagates, [BoundedLoad] ends the
+ * load as Failed, and the dialog offers Retry.
+ */
+internal object IptvHiddenItemsRebuild {
+    suspend fun rebuild(
+        overlay: OverlaySnapshot,
+        readChannels: suspend () -> List<CatalogChannel>,
+        readCategories: suspend () -> List<CatalogCategory>,
+    ): List<HiddenItem> {
+        val channels = if (overlay.channels.values.any { it.hidden }) readChannels() else emptyList()
+        val categories = if (overlay.categories.values.any { it.hidden }) readCategories() else emptyList()
+        return IptvHiddenItemsPolicy.hiddenItems(channels, categories, overlay)
     }
 }
 
@@ -122,7 +152,7 @@ internal class IptvHiddenItemsController(
                 com.nuvio.app.features.iptv.LoadSurface.SETTINGS,
                 isEmpty = { it.isEmpty() },
                 report = mapOf("row" to "hidden_items"),
-            ) { source.load(account) }
+            ) { source.loadOrThrow(account) }
             mutableState.value = HiddenItemsUiState(load = outcome.status, items = outcome.valueOrNull().orEmpty())
         }
     }

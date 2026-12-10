@@ -5,10 +5,10 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /**
- * Which header profile a live Stalker stream on the PORTAL'S OWN HOST opens with ([StalkerStreamHeaderPolicy]).
+ * Which header profile a live Stalker stream opens with ([StalkerStreamHeaderPolicy]).
  *
- * [IDENTITY]: the MAG User-Agent pair, plus the portal cookie / token / Referer / Origin on the Media3
- * lane. [NEUTRAL] (the default, the pre-1.20.3 request shape): the credential-free player profile a foreign-host
+ * [IDENTITY]: the MAG User-Agent pair, plus (on the PORTAL'S OWN HOST only) the portal cookie / token / Referer /
+ * Origin on the Media3 lane; a stream on another host gets the User-Agent pair alone (B275). [NEUTRAL] (the default, the pre-1.20.3 request shape): the credential-free player profile a foreign-host
  * stream already gets (the playlist UA or `libmpv`, and an Accept of any type; no X-User-Agent, nothing origin-bound).
  */
 enum class StalkerStreamProfile { IDENTITY, NEUTRAL }
@@ -20,8 +20,8 @@ enum class StalkerStreamProfile { IDENTITY, NEUTRAL }
  * 200 + video). So NEUTRAL is the default again, and IDENTITY is the one-shot fallback for providers that gate their
  * streams on it:
  *
- *  - a LIVE portal-host stream (no playlist UA override: the viewer set that one on purpose) that fails AT OPEN,
- *    before its first frame, with an auth rejection or no named cause is re-minted at once (a create_link is
+ *  - a LIVE stream (no playlist UA override: the viewer set that one on purpose) that fails AT OPEN, before its
+ *    first frame, with an auth rejection, a refusal or no named cause is re-minted at once (a create_link is
  *    single-use with a 5 s life) with the OTHER profile, once per tune, as a one-shot trial;
  *  - the trial's first frame is what the playlist learns (in memory, per process): an IDENTITY frame remembers
  *    IDENTITY, a NEUTRAL frame forgets it. A playlist that learned IDENTITY may so try NEUTRAL again;
@@ -29,8 +29,11 @@ enum class StalkerStreamProfile { IDENTITY, NEUTRAL }
  *    ladder re-mints with the starting profile and its usual spacing);
  *  - VOD, series, catch-up and recordings send no Stalker header set at all, exactly as before 1.20.3.
  *
- * Engines and the trigger. Media3 names the status ("Source error (HTTP 401)"), so a named 401/403 switches and any
- * other named cause (404, 5xx, network, codec) does not. libmpv ends a failed open with "loading failed" and no
+ * Engines and the trigger. Media3 names the status ("Source error (HTTP 401)"), so a named 401/403 switches. B275
+ * widened it to a REFUSAL-shaped failure: a 4xx that is not a rate limit, a timeout or an expired link (404 above all:
+ * MAC portals that play in MAG-emulating apps answer the plain request with it), or a body no demuxer recognises (the
+ * provider answered 200 with an error page). 5xx, 408/410/429/458, the network and codecs never switch: the request's
+ * identity cannot change them. libmpv ends a failed open with "loading failed" and no
  * status on the live lanes (Android mpv reports only an ended snapshot), so a failed open that names NO cause is
  * treated as the trigger too ([StalkerOpenFailureGate] first waits briefly for the engine's text); it is still one
  * switch per tune.
@@ -47,6 +50,9 @@ object StalkerStreamIdentityPolicy {
         /** Nothing names a cause (libmpv's "loading failed", an ended snapshot with no message). */
         UNNAMED,
 
+        /** B275: a 404-style refusal, or a non-media body (an error page) where the stream should be. */
+        REFUSED,
+
         /** A different, named cause: another status, the network, the stream itself. */
         OTHER,
     }
@@ -57,8 +63,10 @@ object StalkerStreamIdentityPolicy {
         val status = STATUS.find(m)?.groupValues?.get(1)?.toIntOrNull()
         return when {
             status == 401 || status == 403 -> OpenFailure.AUTH_REJECTED
+            status != null && status in 400..499 && status !in NOT_A_REFUSAL -> OpenFailure.REFUSED
             status != null -> OpenFailure.OTHER
             AUTH_TEXT.any { it in m } -> OpenFailure.AUTH_REJECTED
+            REFUSED_TEXT.any { it in m } -> OpenFailure.REFUSED
             OTHER_TEXT.any { it in m } -> OpenFailure.OTHER
             else -> OpenFailure.UNNAMED
         }
@@ -82,9 +90,18 @@ object StalkerStreamIdentityPolicy {
 
     private val STATUS = Regex("""(?:response code|http(?: error| status| status code)?|status(?: code)?|returned)\s*[:=(]?\s*(\d{3})\b""")
     private val AUTH_TEXT = listOf("unauthorized", "forbidden")
+
+    /** 4xx a request identity cannot change: a timeout, an expired link (its own refresh ladder), rate and connection limits. */
+    private val NOT_A_REFUSAL = setOf(408, 410, 429, 458)
+
+    /** The answer was not media: an error page where a stream should be (Media3 extractors, FFmpeg probing, playlists). */
+    private val REFUSED_TEXT = listOf(
+        "unrecognizedinputformat", "unrecognized input format", "could read the stream",
+        "failed to recognize file format", "invalid data found", "malformed",
+    )
     private val OTHER_TEXT = listOf(
         "unable to resolve", "unknownhost", "timeout", "timed out", "connection refused", "connection reset",
-        "unreachable", "no route", "network", "unrecognized", "unsupported", "decoder", "decoding", "malformed",
+        "unreachable", "no route", "network", "unrecognized", "unsupported", "decoder", "decoding",
     )
 }
 

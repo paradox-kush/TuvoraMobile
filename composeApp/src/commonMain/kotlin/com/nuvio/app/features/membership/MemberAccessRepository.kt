@@ -30,6 +30,8 @@ object MemberAccessRepository {
     private val refreshGeneration = MutableStateFlow(0L)
     private val _access = MutableStateFlow(MemberAccess.None)
     val access: StateFlow<MemberAccess> = _access.asStateFlow()
+    private val _verifiedAccess = MutableStateFlow<MemberAccess?>(null)
+    val verifiedAccess: StateFlow<MemberAccess?> = _verifiedAccess.asStateFlow()
     private var started = false
     private var verifiedUserId: String? = null
     private var verifiedAtMs = 0L
@@ -62,6 +64,7 @@ object MemberAccessRepository {
 
     fun clearLocalState() {
         _access.value = MemberAccess.None
+        _verifiedAccess.value = null
         verifiedUserId = null
         verifiedAtMs = 0L
         checkedScope = null
@@ -96,6 +99,7 @@ object MemberAccessRepository {
         val remote = fetchWithRetry() ?: return
         val effective = saveRemote(account.userId, remote)
         _access.value = effective
+        _verifiedAccess.value = effective
         warmMemberAssets(effective)
         verifiedUserId = account.userId
         verifiedAtMs = EpisodeReleaseDatePlatform.nowEpochMs()

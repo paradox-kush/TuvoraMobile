@@ -18,10 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.mdblist.MdbListMetadataService
+import com.nuvio.app.features.mdblist.MdbListRatingsHint
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
+import nuvio.composeapp.generated.resources.settings_mdb_ratings_off_hint
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_credentials_required
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_key_override_description
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_connected_account
@@ -59,7 +61,11 @@ internal fun LazyListScope.mdbListSettingsContent(
             SettingsGroup(isTablet = isTablet) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_mdb_enable_ratings),
-                    description = stringResource(Res.string.settings_mdb_enable_ratings_description),
+                    // UX158: a saved key does not turn ratings on; say so while the switch is off.
+                    description = stringResource(
+                        if (MdbListRatingsHint.showsRatingsOffHint(settings)) Res.string.settings_mdb_ratings_off_hint
+                        else Res.string.settings_mdb_enable_ratings_description,
+                    ),
                     checked = settings.enabled,
                     isTablet = isTablet,
                     onCheckedChange = MdbListSettingsRepository::setEnabled,

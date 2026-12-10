@@ -59,6 +59,11 @@ data class LiveChannelSource(
      * re-mint it once with the other header profile ([com.nuvio.app.features.iptv.stalker.StalkerStreamFallback]).
      */
     val profileFallback: Boolean = false,
+    /**
+     * B275: the closed categories of a Stalker live source (`stalker_identity`, `stalker_link`, `stream_host`) for
+     * the playback-failure report; empty for every other source. Never a host, URL or credential.
+     */
+    val failureFacts: Map<String, String> = emptyMap(),
 )
 
 /** A live stream's request headers, split by where they may go (see [LiveChannelSource.originBoundHeaders]). */
@@ -211,6 +216,21 @@ object LiveTvData {
         return LiveChannelSource(
             url = playback.url, headers = headers.engine, singleUseLink = singleUse,
             originBoundHeaders = headers.originBound, profileFallback = headers.profileFallback,
+            failureFacts = if (singleUse) stalkerFailureFacts(contentId, immediate, headers.engine, forceMint) else emptyMap(),
+        )
+    }
+
+    /** B275: the Stalker failure-report categories of a live resolve ([StalkerFailureFactsPolicy]); hosts compared here, never kept. */
+    private fun stalkerFailureFacts(
+        contentId: String, resolvedUrl: String, requestHeaders: Map<String, String>, forceMint: Boolean,
+    ): Map<String, String> {
+        val account = accountFor(contentId)?.first ?: return emptyMap()
+        return com.nuvio.app.features.iptv.stalker.StalkerFailureFactsPolicy.facts(
+            requestHeaders = requestHeaders,
+            staticUrl = com.nuvio.app.features.iptv.stalker.StalkerClient.lastLiveLinkWasStatic(account),
+            forceMint = forceMint,
+            portalBaseUrl = com.nuvio.app.features.iptv.stalker.StalkerClient.streamPortalBase(account),
+            streamUrl = resolvedUrl,
         )
     }
 
@@ -287,6 +307,9 @@ object LiveTvData {
     /**
      * Live channels for the account that owns [contentId], for the guide's channel column. The
      * current channel's own category is surfaced first so the guide opens on relevant neighbours.
+     * THROWS when the playlist's lineup cannot be read (it used to read as an empty guide): callers run it under
+     * [com.nuvio.app.features.iptv.BoundedLoad] (the docked guide, Apple TV's TvLiveGuide) or record the failure
+     * (recording rules), so a dead provider shows Failed with Retry, never "no channels".
      */
     suspend fun guideChannels(contentId: String): List<LiveGuideChannel> =
         // B302: the whole lineup is mapped (a SHA-256 identity per channel), sorted and overlaid here, and the
@@ -409,8 +432,7 @@ object LiveTvData {
         XtreamRepository.ensureLoaded()
         val account = XtreamRepository.uiState.value.accounts
             .firstOrNull { it.id == parsed.accountId } ?: return emptyList()
-        val allChannels = runCatching { XtreamSearchIndex.liveChannelsFor(account) }
-            .getOrDefault(emptyList())
+        val allChannels = XtreamSearchIndex.liveChannelsOrThrow(account)
         if (allChannels.isEmpty()) return emptyList()
         val channels = visibleGuideChannels(account, allChannels, currentStreamId = parsed.id)
 
@@ -482,6 +504,7 @@ object LiveTvData {
         channels: List<XtreamChannel>,
         currentStreamId: String,
     ): List<XtreamChannel> {
+        // Legit fallback: an unreadable overlay hides nothing (the guide shows unfiltered, never empty).
         val overlay = runCatching {
             com.nuvio.app.features.iptv.overlay.IptvOverlayStore
                 .snapshot(com.nuvio.app.features.profiles.ProfileRepository.activeProfileId)
@@ -536,6 +559,8 @@ object LiveTvData {
             manual = EpgSourceLadder.ManualResolver { _, sid, _ ->
                 runCatching { com.nuvio.app.features.iptv.epg.XmltvClient.manualNowNext(account, sid, limit) }.getOrNull()
             },
+            // Legit fallback (store and mirror rungs): an unreadable local rung answers empty and the ladder
+            // falls through to the next rung; the provider rung keeps "failed" (null) apart from "empty".
             store = {
                 runCatching {
                     com.nuvio.app.features.iptv.epg.XmltvClient.storedNowNext(account, streamId, limit)
@@ -620,17 +645,29 @@ object LiveTvData {
         CatchUpEpgRepository.ensureHistory(account, streamId, userRetry)
     }
 
-    /** Stored programmes overlapping a guide window — the only source of PAST rows. */
-    suspend fun historyProgrammes(contentId: String, fromMs: Long, toMs: Long): List<XtreamProgram> {
+    /**
+     * Stored programmes overlapping a guide window — the only source of PAST rows. For the grid (and Apple TV's catch-up
+     * row): an unreadable store answers empty and the grid falls back to the panel's now/next ([GuideWindowSource]).
+     * A caller that must tell "failed" from "nothing there" (Record series) uses [historyProgrammesOrThrow].
+     */
+    suspend fun historyProgrammes(contentId: String, fromMs: Long, toMs: Long): List<XtreamProgram> =
+        com.nuvio.app.features.iptv.GuideRead.softly(emptyList()) { historyProgrammesOrThrow(contentId, fromMs, toMs) }
+
+    /**
+     * [historyProgrammes] that lets a database failure through. Both sources used to swallow it (`getOrDefault`, and
+     * the catch-up table's soft `window`), so Record series' "never nothing here" check ([readStoredGuide]) could
+     * never see a failure and saved a rule over an unreadable guide as if it had no airings.
+     */
+    suspend fun historyProgrammesOrThrow(contentId: String, fromMs: Long, toMs: Long): List<XtreamProgram> {
         val (account, streamId) = accountFor(contentId) ?: return emptyList()
         // An M3U channel's past is its own XMLTV guide on disk (6 h for every channel, the whole archive for a
         // catch-up one); without catch-up the past shows but has nothing to replay. See [GuideHistorySource].
         val isM3u = account.sourceType == SOURCE_TYPE_M3U_URL || account.sourceType == SOURCE_TYPE_M3U_FILE
-        return when (GuideHistorySource.forChannel(isM3u, hasCatchUp = false)) {
-            GuideHistorySource.Source.STORED_XMLTV ->
-                runCatching { XmltvClient.storedWindow(account, streamId, fromMs, toMs) }.getOrDefault(emptyList())
-            GuideHistorySource.Source.CATCHUP_TABLE -> CatchUpEpgRepository.window(account, streamId, fromMs, toMs)
-        }
+        return GuideHistoryRead.read(
+            source = GuideHistorySource.forChannel(isM3u, hasCatchUp = false),
+            storedXmltv = { XmltvClient.storedWindow(account, streamId, fromMs, toMs) },
+            catchUpTable = { CatchUpEpgRepository.windowOrThrow(account, streamId, fromMs, toMs) },
+        )
     }
 
     /** The whole synopsis for the programme sheet — truncated everywhere else. */
@@ -831,5 +868,34 @@ internal object LiveGuidePinnedMoves {
         if (writes.isEmpty()) return null
         val playlistId = com.nuvio.app.features.iptv.XtreamItemRegistry.parseId(channel.contentId)?.accountId
         return { com.nuvio.app.features.iptv.overlay.IptvOverlayRepository.setChannelPositions(playlistId, writes) }
+    }
+}
+
+/** Picks the stored-guide source for a channel's past and lets its failure through (pure; tested without a database). */
+internal object GuideHistoryRead {
+    suspend fun read(
+        source: GuideHistorySource.Source,
+        storedXmltv: suspend () -> List<XtreamProgram>,
+        catchUpTable: suspend () -> List<XtreamProgram>,
+    ): List<XtreamProgram> = when (source) {
+        GuideHistorySource.Source.STORED_XMLTV -> storedXmltv()
+        GuideHistorySource.Source.CATCHUP_TABLE -> catchUpTable()
+    }
+}
+
+/**
+ * What the docked guide's channel column shows for its lineup load. A failed read with nothing on screen is [Show.FAILED]
+ * (message + Retry); it used to come back as an empty lineup and the column drew an empty guide. A re-run that fails
+ * (an overlay edit re-reads the lineup) keeps the lineup already shown.
+ */
+internal object LiveGuideColumnPolicy {
+    enum class Show { LINEUP, LOADING, FAILED }
+
+    fun show(status: com.nuvio.app.features.iptv.LoadStatus, channelCount: Int): Show = when {
+        channelCount > 0 -> Show.LINEUP
+        status is com.nuvio.app.features.iptv.LoadStatus.Failed -> Show.FAILED
+        status is com.nuvio.app.features.iptv.LoadStatus.Loading || status == com.nuvio.app.features.iptv.LoadStatus.Idle -> Show.LOADING
+        // Loaded or Empty: a playlist that really has no live channels draws the (empty) grid.
+        else -> Show.LINEUP
     }
 }

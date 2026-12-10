@@ -5,8 +5,10 @@ import com.nuvio.app.features.iptv.match.IndexedItem
 import com.nuvio.app.features.iptv.match.TitleNormalizer
 import com.nuvio.app.features.iptv.match.XtreamCatalogIndexParser
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.Dispatchers
 import io.ktor.http.encodeURLPathPart
 import io.ktor.util.decodeBase64String
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -109,7 +111,10 @@ object XtreamClient : IptvClient {
             )
         }.let { rows ->
             // B179: provider divider rows ("BG: #### Bulgaria Channels") are not streams.
-            ChannelSeparatorPolicy.withoutSeparators(rows, { it.name }, { it.epgChannelId }, { it.hasArchive })
+            // B322: a whole lineup is filtered off the caller's (Main) thread.
+            withContext(Dispatchers.Default) {
+                ChannelSeparatorPolicy.withoutSeparators(rows, { it.name }, { it.epgChannelId }, { it.hasArchive })
+            }
         }
     }
 
@@ -561,10 +566,14 @@ object XtreamClient : IptvClient {
             val u = url(a)
             // Guarded like panelGetText (WP6). A parser throw classifies as HTTP_RESPONSE — body
             // bytes arrived, which is all the breaker measures.
-            IptvPanelGuard.guard.guardedPanelRequest(u) {
-                IptvTransport.current.streamLines(u, userAgent = null, dnsProvider = a.dnsProvider) { parser.accept(it) }
+            // B322: row mapping (stream URLs etc.) runs inside the transport callback, which on iOS
+            // is the CALLER's dispatcher (Main from a screen scope) - keep it off the UI thread.
+            withContext(Dispatchers.Default) {
+                IptvPanelGuard.guard.guardedPanelRequest(u) {
+                    IptvTransport.current.streamLines(u, userAgent = null, dnsProvider = a.dnsProvider) { parser.accept(it) }
+                }
+                parser.finish()
             }
-            parser.finish()
         }
 
     /**
@@ -581,13 +590,15 @@ object XtreamClient : IptvClient {
         return PlaylistServerFailover.run(acc, canRetry = { !delivered }, probe = ::failoverProbe) { a ->
             val parser = XtreamCatalogIndexParser(json, map, sink = onItem)
             val u = url(a)
-            IptvPanelGuard.guard.guardedPanelRequest(u) {
-                IptvTransport.current.streamLines(u, userAgent = null, dnsProvider = a.dnsProvider) {
-                    delivered = true
-                    parser.accept(it)
+            withContext(Dispatchers.Default) { // B322: off the caller's (Main) thread, as streamArray
+                IptvPanelGuard.guard.guardedPanelRequest(u) {
+                    IptvTransport.current.streamLines(u, userAgent = null, dnsProvider = a.dnsProvider) {
+                        delivered = true
+                        parser.accept(it)
+                    }
                 }
+                parser.finishCount()
             }
-            parser.finishCount()
         }
     }
 

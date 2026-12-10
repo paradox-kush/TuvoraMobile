@@ -52,6 +52,14 @@ class AppUrlBridgeTest {
     }
 
     @Test
+    fun `the day two link plays its channel and says where it came from`() {
+        val id = "xtream:acc 1:live:42"
+        assertEquals(AppDeepLink.LiveChannel(id, fromDayTwo = true), parseAppDeepLink(buildLiveChannelDeepLinkUrl(id)))
+        assertEquals(AppDeepLink.LiveChannel("abc", fromDayTwo = false), parseAppDeepLink("nuvio://live?id=abc"))
+        assertEquals(null, parseAppDeepLink("tuvora://live"))
+    }
+
+    @Test
     fun `the home link opens home in either scheme`() {
         assertEquals(AppDeepLink.Home, parseAppDeepLink("tuvora://home"))
         assertEquals(AppDeepLink.Home, parseAppDeepLink("nuvio://home"))

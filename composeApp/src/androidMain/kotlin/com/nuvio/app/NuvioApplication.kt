@@ -52,7 +52,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         initializeAndroidProcessStorage(this)
         // Feature-contribution bootstrap (once per process — see FeatureWiring.kt). Must run
         // before anything reads a port — including the memory tier resolved just below.
-        registerFeatureContributions()
+        registerAndroidFeatureContributions(this)
         // Startup journal — application-scoped so it is ready on EVERY process start, including a
         // headless WorkManager cold start with no Activity (where MainActivity's runStartup never
         // runs). initialize() is idempotent (just sets the storage dir); decideStartupMode() is

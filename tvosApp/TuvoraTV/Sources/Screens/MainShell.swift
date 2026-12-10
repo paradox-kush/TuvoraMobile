@@ -1,17 +1,32 @@
 import SwiftUI
 import TuvoraCore
 
+/// Where to land when the shell is rebuilt after the profile picker (which replaces it): set by the
+/// screen that opened the picker, taken once by the new shell, so Back returns the viewer to that screen.
+enum ShellResume {
+    private static var destination: MainShell.Destination?
+    private static var settingsCategory: String?
+    static func set(destination: MainShell.Destination, settingsCategory: String? = nil) {
+        self.destination = destination
+        self.settingsCategory = settingsCategory
+    }
+    static func takeDestination() -> MainShell.Destination? { defer { destination = nil }; return destination }
+    static func takeSettingsCategory() -> String? { defer { settingsCategory = nil }; return settingsCategory }
+}
+
 /// NuvioTV's legacy sidebar shell (MainActivity.kt:1414-1812), translated: a 72dp icon rail that opens
 /// into a 196dp labelled drawer when it takes focus (LEFT from content), dimming the content; RIGHT or
 /// a selection closes it. Content sits 54dp in from the left edge.
 struct MainShell: View {
     enum Destination: String, CaseIterable, Identifiable {
-        case home, search, library, iptv, sports, calendar, settings
+        // `ask` opens the Ask panel over the current screen; it is never a destination of its own (DR-47 entry 1).
+        case home, search, ask, library, iptv, sports, calendar, settings
         var id: String { rawValue }
         var title: String {
             switch self {
             case .home: return "Home"
             case .search: return "Search"
+            case .ask: return TvAskCopy.shared.ENTRY_LABEL
             case .library: return "Library"
             case .iptv: return "IPTV"
             case .sports: return "Sports"
@@ -24,6 +39,7 @@ struct MainShell: View {
             switch self {
             case .home: return "md_home"
             case .search: return "sidebar_search"
+            case .ask: return "md_auto_awesome"
             case .library: return "sidebar_library"
             case .iptv: return "md_live_tv"
             case .sports: return "md_sports_soccer"
@@ -37,8 +53,9 @@ struct MainShell: View {
     @StateObject private var theme = NuvioThemeModel()
     /// Simulator smoke hook: `-smokeTab <home|search|library|iptv|sports|calendar|settings>`.
     @State private var destination: Destination = {
+        if let resumed = ShellResume.takeDestination() { return resumed }
         let args = AppArguments.list
-        if let i = args.firstIndex(of: "-smokeTab"), i + 1 < args.count, let d = Destination(rawValue: args[i + 1]) { return d }
+        if let i = args.firstIndex(of: "-smokeTab"), i + 1 < args.count, let d = Destination(rawValue: args[i + 1]), d != .ask { return d }
         return .home
     }()
     @FocusState private var railFocus: Destination?
@@ -47,6 +64,11 @@ struct MainShell: View {
     /// The drawer's profile item (NuvioTV SidebarProfileItem): shown with 2+ profiles, opens the picker.
     @FocusState private var profileFocused: Bool
     /// Simulator smoke hook: `-smokeDetails <type>:<id>` opens a title's details.
+    /// Ask (the panel over the current screen) and whether this profile/account may use it (`TvAsk.visible`).
+    @State private var askOpen = false
+    @State private var askVisible = false
+    /// A pick chosen in Ask: its details open once the Ask cover has gone (two covers cannot present at once).
+    @State private var askPick: PreviewBox?
     @State private var smokeDetails: PreviewBox? = {
         let args = AppArguments.list
         guard let i = args.firstIndex(of: "-smokeDetails"), i + 1 < args.count else { return nil }
@@ -63,6 +85,10 @@ struct MainShell: View {
     /// The drawer is open only when the viewer brought focus there (LEFT at the edge, or Menu). Collapsed
     /// items cannot take focus, exactly as NuvioTV's `canFocus = expanded`, so launch focus lands in content.
     @State private var railEngaged = false
+    /// The rail's gap from the screen edge (NuvioTV dp(12)), folded into the safe area (DR-30): 0 inside it.
+    static let railLeading = NuvioSafeArea.leading(dp(12))
+    /// The collapsed glass panel: a dp(48) item plus dp(10) padding each side.
+    static let railWidth = dp(68)
     /// Open exactly while engaged: tying it to "an item has focus" collapsed the drawer for the instant
     /// a fence held focus, removing the profile item the fence was bouncing back to.
     private var expanded: Bool { railEngaged }
@@ -86,7 +112,7 @@ struct MainShell: View {
         // Enabling the drawer lets tvOS grab its nearest item (the profile item, level with content at the
         // top of the screen) after the first assignment: the drawer always opens on the current tab.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            if railEngaged && profileFocused { railFocus = destination }
+            if railEngaged && (profileFocused || railFocus == nil) { railFocus = destination }
         }
     }
 
@@ -98,7 +124,10 @@ struct MainShell: View {
             content
                 // "Collapse Sidebar" hides the drawer until LEFT/Menu: the content then takes the full width
                 // (it kept the drawer's inset, leaving an empty strip - tester report 2026-10-01).
-                .padding(.leading, collapseSidebar ? 0 : dp(80))
+                // DR-30: the content sits in the system safe area and starts where the collapsed rail ends
+                // (NuvioTV: dp(12) + the dp(68) panel = dp(80) from the screen edge; here the rail's own dp(12)
+                // is folded into the 80 pt safe edge, so content starts at 216 pt instead of 160 pt).
+                .padding(.leading, collapseSidebar ? 0 : Self.railLeading + Self.railWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .overlay(Color.black.opacity(expanded ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea())
                 .animation(NuvioTokens.Motion.medium, value: expanded)
@@ -128,6 +157,7 @@ struct MainShell: View {
 
             Sidebar(destination: $destination, focus: $railFocus, profileFocus: $profileFocused, expanded: expanded, engaged: railEngaged,
                     profile: profile, profileSwitchable: profileCount > 1,
+                    askVisible: askVisible, onAsk: { askOpen = true },
                     onSwitchProfile: {
                         railEngaged = false
                         railFocus = nil
@@ -161,6 +191,8 @@ struct MainShell: View {
                 // leftmost cards (now at the 104 pt gutter), and the focus engine skips covered views.
                 .frame(width: collapseSidebar ? 40 : dp(70))
                 .frame(maxHeight: .infinity)
+                // Invisible focus geometry, not content: it keeps its place at the screen edge.
+                .ignoresSafeArea(edges: .leading)
                 .focusable(contentFocus.everFocused && !contentFocus.leftEdgeOwned)
                 .focused($edgeFocused)
                 .onChange(of: edgeFocused) { _, now in if now { openRail() } }
@@ -169,7 +201,8 @@ struct MainShell: View {
         }
         .environment(\.nuvio, colors)
         .environmentObject(playback)
-        .ignoresSafeArea()
+        // DR-30: no `.ignoresSafeArea()` on the shell. The background and the drawer's dim bleed on their
+        // own; content, the rail and the toast stay inside Apple's 60/80 pt safe area.
         .onChange(of: contentFocus.railRequests) { _, _ in openRail() }
         .overlay(alignment: .bottom) { toast(colors) }
         // Sports alerts: top-right, outside the focus system (text only, no hit testing). The window-level hold
@@ -194,6 +227,33 @@ struct MainShell: View {
         }
         .onDisappear { alerts.shellMounted = false }
         .onChange(of: theme.colors.secondary, initial: true) { _, _ in playback.palette = theme.colors }
+        // Ask: the K3 TV panel over the current screen; the screen behind stays put.
+        .fullScreenCover(isPresented: $askOpen, onDismiss: {
+            guard let pick = askPick else { return }
+            askPick = nil
+            smokeDetails = pick
+        }) {
+            AskPanel(dismiss: { askOpen = false }, openTitle: { target in
+                askPick = PreviewBox(preview: MetaPreview(id: target.id, type: target.type, name: target.name, poster: nil, banner: nil, logo: nil,
+                                                          posterShape: .poster, description: nil, releaseInfo: nil, rawReleaseDate: nil,
+                                                          popularity: nil, voteCount: nil, imdbRating: nil, genres: [], pinned: false,
+                                                          rawPosterUrl: nil, landscapePoster: nil, rawLandscapePosterUrl: nil,
+                                                          runtime: nil, status: nil, ageRating: nil, language: nil, externalRatings: []))
+                askOpen = false
+            }, openSignIn: {
+                // F17: Settings is where Account (and its QR sign-in) lives.
+                contentFocus.expectContentFocus()
+                destination = .settings
+            })
+                .environment(\.nuvio, colors)
+                .presentationBackground(.clear)
+        }
+        .task {
+            for await visible in TvAsk.shared.visible {
+                askVisible = visible.boolValue
+                if !askVisible { askOpen = false }   // a Kids profile or a self-hosted backend: no Ask (a signed-out TV still gets Ask, on its account gate)
+            }
+        }
         .fullScreenCover(item: $smokeDetails) { box in
             TitleDetailsScreen(preview: box.preview).environmentObject(playback).environment(\.nuvio, colors)
         }
@@ -261,6 +321,7 @@ struct MainShell: View {
         switch destination {
         case .home: HomeScreen()
         case .search: SearchScreen()
+        case .ask: EmptyView()   // never a destination: choosing Ask opens the panel
         case .library: LibraryScreen()
         case .iptv: IptvHubScreen()
         case .sports: SportsScreen()
@@ -278,7 +339,7 @@ struct MainShell: View {
                 .padding(.horizontal, dp(20)).padding(.vertical, dp(10))
                 .background(colors.backgroundElevated, in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
                 .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-                .padding(.bottom, dp(32))
+                .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
                 .transition(.opacity)
         }
     }
@@ -292,10 +353,18 @@ private struct Sidebar: View {
     let engaged: Bool
     let profile: NuvioProfile?
     let profileSwitchable: Bool
+    let askVisible: Bool
+    let onAsk: () -> Void
     let onSwitchProfile: () -> Void
     /// Hand focus to the chosen tab: close the drawer at once (items stop being focus targets).
     let onChoose: () -> Void
     @Environment(\.nuvio) private var colors
+    /// The drawer item focus last rested on while the drawer was open. The top fence bounces to it, so UP
+    /// past Home stays on Home; with none yet (the drawer just opened) it bounces to the current tab, not Home.
+    @State private var lastItem: MainShell.Destination?
+
+    /// The rail's items: Ask only where `TvAsk.visible` allows it (no Kids, no self-hosted, a real account).
+    private var items: [MainShell.Destination] { MainShell.Destination.allCases.filter { $0 != .ask || askVisible } }
 
     /// NuvioTV's Modern floating sidebar (ModernSidebarBlurPanel.kt), drawn in Liquid Glass: a rounded
     /// (30dp) panel inset from the edge, icons only until focus arrives, then labels.
@@ -304,7 +373,7 @@ private struct Sidebar: View {
             // Top fence above the profile item when there is one, so UP from Home can reach it.
             SidebarFence(active: engaged) {
                 if profileSwitchable && profile != nil { profileFocus.wrappedValue = true }
-                else { focus.wrappedValue = MainShell.Destination.allCases.first! }
+                else { focus.wrappedValue = lastItem ?? destination }
             }
             if profileSwitchable, expanded, let profile {
                 // Only while the drawer is open, and removed instantly (no transition): a fading view
@@ -318,19 +387,19 @@ private struct Sidebar: View {
             } else if expanded {
                 header.padding(.bottom, dp(12)).transition(.opacity)
             }
-            ForEach(MainShell.Destination.allCases) { item in
+            ForEach(items) { item in
                 SidebarItem(item: item, selected: destination == item, expanded: expanded, focused: focus.wrappedValue == item) {
-                    destination = item
+                    if item == .ask { onAsk() } else { destination = item }
                     onChoose()
                 }
                 .focused(focus, equals: item)
                 .disabled(!engaged)
             }
-            fence(bouncesTo: MainShell.Destination.allCases.last!)
+            fence(bouncesTo: items.last!)
         }
         .padding(dp(10))
         .navigationGlass(in: RoundedRectangle(cornerRadius: dp(30), style: .continuous))
-        .padding(.leading, dp(12))
+        .padding(.leading, MainShell.railLeading)
         .frame(maxHeight: .infinity)
         .focusSection()
         .defaultFocus(focus, destination, priority: .userInitiated)
@@ -338,6 +407,8 @@ private struct Sidebar: View {
         .onMoveCommand { direction in
             if direction == .right { focus.wrappedValue = nil }
         }
+        .onChange(of: focus.wrappedValue) { _, item in if let item { lastItem = item } }
+        .onChange(of: engaged) { _, now in if !now { lastItem = nil } }
     }
 
     /// UP from the first item / DOWN from the last must stay in the drawer (tvOS would otherwise hand
@@ -470,14 +541,5 @@ extension Color {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         let value = UInt32(cleaned, radix: 16) ?? 0x1E88E5
         self.init(argb: cleaned.count == 6 ? 0xFF000000 | value : (cleaned.count == 8 ? value : 0xFF1E88E5))
-    }
-}
-
-struct PlaceholderScreen: View {
-    let title: String
-    @Environment(\.nuvio) private var colors
-    var body: some View {
-        Text(ui: title).font(NuvioType.headlineMedium).foregroundStyle(colors.textSecondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

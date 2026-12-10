@@ -1,5 +1,8 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.contracts.DayTwoGuideAccess
+import com.nuvio.app.features.iptv.XtreamDayTwoGuide
+import com.nuvio.app.features.notifications.DayTwoNudge
 import com.nuvio.app.core.db.DbSlowOpAccess
 import com.nuvio.app.core.diag.installLogRedaction
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
@@ -112,6 +115,10 @@ fun registerLogicFeatureContributions() {
     // What is playing (None / Vod / LiveTv), fed by the player and Live TV routes; read by sports alerts.
     PlaybackContextAccess.register(PlaybackContextStack())
     LivePlaybackAccess.register(XtreamLivePlaybackProvider)
+    // DR-57: the day-2 "what's on your channels" notification reads the stored guide through this port, and
+    // decides new vs existing install once, here, with the same probe as the first-run funnel.
+    DayTwoGuideAccess.register(XtreamDayTwoGuide)
+    DayTwoNudge.start(FirstRunExistingInstallProbe::hasUserState)
     // F17: public subtitle ids for IPTV movies/episodes (OpenSubtitles in the IPTV section).
     IptvSubtitleIdAccess.register(XtreamSubtitleIdResolver)
     // B205: playlists redeemed from a setup code with no account move into the account once one signs in.

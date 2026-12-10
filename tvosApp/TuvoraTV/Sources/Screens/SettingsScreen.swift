@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TuvoraCore
 
 /// NuvioTV's Settings, CLASSIC style (ui/screens/settings/SettingsScreen.kt + SettingsDesignSystem.kt):
@@ -62,6 +63,7 @@ struct SettingsScreen: View {
     @StateObject private var party = PartyModel()
     /// Simulator smoke hook: `-smokeSettings <category>` opens a category, `-smokeSettingsDialog <addPlaylist|signOut|engine|playlistDetails|setupCode>` a dialog.
     @State private var selected: Category = {
+        if let resumed = ShellResume.takeSettingsCategory(), let c = Category(rawValue: resumed), Category.visible.contains(c) { return c }
         let args = AppArguments.list
         if let i = args.firstIndex(of: "-smokeSettings"), i + 1 < args.count, let c = Category(rawValue: args[i + 1]),
            Category.visible.contains(c) { return c }
@@ -102,12 +104,13 @@ struct SettingsScreen: View {
                             }
                             SettingsDialogView(entry: entry, model: model, dialogs: dialogs)
                         }
-                        .padding(.vertical, fullScreen ? -60 : 0)
+                        // A full-screen page used to cancel the 60 pt padding to reach the screen edge; it now
+                        // stays in the system safe area like everything else (DR-30).
                         .opacity(top || fullScreen ? 1 : 0)
                         .disabled(!top)
                     }
                 }
-                .padding(.vertical, 60)
+                .padding(.vertical, NuvioSafeArea.top(60))   // DR-30: the safe area now supplies the 60 pt
                 .focusSection()
                 .focusScope(dialogScope)
                 .onExitCommand { dialogs.pop() }
@@ -164,16 +167,25 @@ struct SettingsScreen: View {
             .focusSection()
             .defaultFocus($railFocus, selected)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                detail
-                    .id(selected)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: dp(40))), removal: .opacity))
-                    .frame(maxWidth: dp(880), alignment: .topLeading)
-                    .padding(.vertical, dp(4))
-                    .padding(.horizontal, dp(6))
+            ScrollViewReader { scroll in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.detailTop)
+                        detail
+                            .id(selected)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: dp(40))), removal: .opacity))
+                            .frame(maxWidth: dp(880), alignment: .topLeading)
+                            .padding(.vertical, dp(4))
+                            .padding(.horizontal, dp(6))
+                    }
+                }
+                // Simulator smoke hook: `-smokeScrollBottom` opens the pane scrolled to its end.
+                .defaultScrollAnchor(AppArguments.list.contains("-smokeScrollBottom") ? .bottom : .top)
+                .accessibilityIdentifier("settings.detail")
+                // An Integrations page replaces the hub inside the same scroll view, which kept the hub's offset
+                // and cut the page title at the card's top edge: start each page at its top.
+                .onChange(of: integrationsNav.section) { _, _ in scroll.scrollTo(Self.detailTop, anchor: .top) }
             }
-            // Simulator smoke hook: `-smokeScrollBottom` opens the pane scrolled to its end.
-            .defaultScrollAnchor(AppArguments.list.contains("-smokeScrollBottom") ? .bottom : .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .focusSection()
             // Menu in the detail goes back to its rail item (the detail's parent), as NuvioTV's Back.
@@ -189,14 +201,22 @@ struct SettingsScreen: View {
         .padding(dp(20))
         .background(RoundedRectangle(cornerRadius: dp(28), style: .continuous).fill(colors.backgroundElevated))
         .overlay(RoundedRectangle(cornerRadius: dp(28), style: .continuous).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-        .padding(.top, 60).padding(.bottom, 60).padding(.leading, dp(16)).padding(.trailing, 80)
-        .onChange(of: railFocus) { _, focused in
+        // Was 60/60/80 measured from the screen edge; the shell now gives the system safe area (DR-30).
+        .padding(.top, NuvioSafeArea.top(60)).padding(.bottom, NuvioSafeArea.bottom(60))
+        .padding(.leading, dp(16)).padding(.trailing, NuvioSafeArea.trailing(80))
+        .onChange(of: railFocus) { old, focused in
             guard let focused else { return }
+            // Focus ENTERING the rail (LEFT from a detail row, RIGHT from the sidebar) lands on whichever rail
+            // row is level with where it came from: send it to the selected category, or the detail switches
+            // under the viewer (navigation audit 2026-10-28, finding 1).
+            if SettingsRailEntry.redirect(previous: old, landed: focused, selected: selected) { railFocus = selected; return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
                 if railFocus == focused { select(focused) }
             }
         }
     }
+
+    private static let detailTop = "settings.detail.top"
 
     private func select(_ category: Category) {
         guard selected != category else { return }
@@ -343,6 +363,8 @@ final class SettingsModel: ObservableObject {
 enum SettingsDialogKind {
     case signOut
     case deviceSources
+    /// DR-44: the existing QR sign-in, full screen, opened from Account for a local profile.
+    case signIn
     case picker(PickerSpec)
     /// Step 2: the full-screen two-pane page for a playlist (replaces the old actions dialog). [banner] is a
     /// persistent line such as "Starshare added your playlist".
@@ -383,7 +405,7 @@ extension SettingsDialogKind {
     /// Full-screen pages fill the content area (they are not centred cards) and stay visible behind a dialog opened over them.
     var isFullScreen: Bool {
         switch self {
-        case .playlistDetails, .setupCode, .mediaServerDetails: return true
+        case .playlistDetails, .setupCode, .mediaServerDetails, .signIn: return true
         default: return false
         }
     }
@@ -434,6 +456,8 @@ private struct SettingsDialogView: View {
             PlaylistDetailsPage(accountId: accountId, banner: banner, model: model, dialogs: dialogs)
         case .setupCode:
             SetupCodeScreen(dialogs: dialogs)
+        case .signIn:
+            SettingsSignInPage(model: model, dialogs: dialogs)
         case .mediaServerAdd(let existingKey):
             MediaServerAddDialog(existingKey: existingKey, dialogs: dialogs)
         case .mediaServerDetails(let key):
@@ -488,6 +512,21 @@ private struct SettingsDialogView: View {
 
 // MARK: - Account
 
+/// DR-44: the existing QR sign-in as a Settings page. Back returns to Account; a finished sign-in closes it.
+private struct SettingsSignInPage: View {
+    @ObservedObject var model: SettingsModel
+    let dialogs: SettingsDialogs
+    var body: some View {
+        SignInView()
+            .onExitCommand { dialogs.pop() }
+            .onChange(of: isSignedIn) { _, signedIn in if signedIn { dialogs.pop() } }
+    }
+    private var isSignedIn: Bool {
+        if case .authenticated(let a)? = model.auth.map({ onEnum(of: $0) }), !a.isAnonymous { return true }
+        return false
+    }
+}
+
 /// AccountSettingsInline + account/AccountSettingsContent.kt.
 private struct AccountSettingsDetail: View {
     @ObservedObject var model: SettingsModel
@@ -498,6 +537,11 @@ private struct AccountSettingsDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
             SettingsDetailHeader(title: "Account", subtitle: "Account and sync status")
+            if AccountRows.rows(signInStatus).contains(.signIn) {
+                SettingsActionRow(title: "Sign in", subtitle: "Sync your playlists and progress across your devices") {
+                    dialogs.push(.signIn)
+                }.accessibilityIdentifier("settings.signIn")
+            }
             SettingsActionRow(title: "Sources on this device", subtitle: "Choose which sources this Apple TV uses") {
                 dialogs.push(.deviceSources)
             }.accessibilityIdentifier("settings.deviceSources")
@@ -519,6 +563,14 @@ private struct AccountSettingsDetail: View {
                     }
                 }
             }
+        }
+    }
+
+    private var signInStatus: AccountSignInStatus {
+        switch model.auth.map({ onEnum(of: $0) }) {
+        case .authenticated(let signedIn) where !signedIn.isAnonymous: return .signedIn
+        case .authenticated, .unauthenticated: return .localOrAnonymous
+        case .loading, .none: return .loading
         }
     }
 
@@ -607,6 +659,7 @@ private struct ProfilesSettingsDetail: View {
             SettingsDetailHeader(title: "Profiles", subtitle: "Manage user profiles for this account")
             SettingsGroupCard {
                 SettingsActionRow(title: "Manage Profiles") {
+                    ShellResume.set(destination: .settings, settingsCategory: SettingsScreen.Category.profiles.rawValue)
                     ProfilePickerLaunch.manageRequested = true
                     TvAppLifecycle.shared.openProfilePicker()
                 }
@@ -916,6 +969,7 @@ private struct AddonsSettingsDetail: View {
 /// Not ported: Content & Categories and the catch-up / guide-offset pickers.
 struct IptvSettingsDetail: View {
     @ObservedObject var model: SettingsModel
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @EnvironmentObject private var dialogs: SettingsDialogs
     @Environment(\.nuvio) private var colors
     @State private var regionSummary = "—"
@@ -927,12 +981,14 @@ struct IptvSettingsDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: dp(12)) {
-            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: "Paste your IPTV portal or M3U URL to add a provider.")
+            SettingsDetailHeader(title: "IPTV (Xtream Codes)", subtitle: PlaylistCopy.settingsSubtitle)
             SettingsGroupCard {
-                SettingsActionRow(title: "Add IPTV account", subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add") {
+                SettingsActionRow(title: PlaylistCopy.addRowTitle, subtitle: "Paste a portal / M3U URL", leadingIcon: "md_add",
+                                  initialFocus: focusFirst) {
                     TvPlaylists.shared.clearError()
                     dialogs.push(.playlistForm(PlaylistFormModel(editing: nil)))
                 }
+                .accessibilityIdentifier("iptv.addPlaylist")
                 // Pair from a phone: typing on a TV remote is painful, so a QR + code lets the viewer enter
                 // the playlist on their phone (NuvioTV P5).
                 SettingsActionRow(title: "Add from phone", subtitle: "Scan a QR on your phone and enter a playlist — no typing on the TV",
@@ -1006,8 +1062,9 @@ struct IptvSettingsDetail: View {
         .task(id: model.xtream?.accounts.map(\.id)) { TvPlaylistRows.shared.refresh() }
         // Re-read when the region picker closes (the dialog stack changes).
         .task(id: dialogs.stack.count) {
-            let regions = (try? await TvIptvPersonalize.shared.regions()) ?? []
-            let selected = (try? await TvIptvPersonalize.shared.selectedRegions()) ?? []
+            // A failed read keeps the last summary ("—" at first): never "no regions" for a read that didn't answer.
+            guard let regions = try? await TvIptvPersonalize.shared.regions(),
+                  let selected = try? await TvIptvPersonalize.shared.selectedRegions() else { return }
             regionSummary = TvIptvSettingsPolicy.shared.regionSummary(selected: selected, available: regions)
         }
     }
@@ -1018,11 +1075,18 @@ private struct HiddenItemsDialog: View {
     let account: XtreamAccount
     @ObservedObject var dialogs: SettingsDialogs
     @State private var items: [TvHiddenItem]?
+    /// The read failed: said with Retry, never shown as "nothing hidden".
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         NuvioDialog(title: "Hidden in \(TvIptvSettingsPolicy.shared.playlistName(name: account.name))",
-                    subtitle: TvIptvSettingsPolicy.shared.hiddenSubtitle(loading: items == nil, count: Int32(items?.count ?? 0)),
+                    subtitle: failed ? nil : TvIptvSettingsPolicy.shared.hiddenSubtitle(loading: items == nil, count: Int32(items?.count ?? 0)),
                     width: dp(520)) {
+            if failed {
+                SettingsLoadFailure(message: "Couldn't load the hidden items. Check the connection and try again.",
+                                    retry: { failed = false; items = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else {
             ForEach(items ?? [], id: \.id) { item in
                 SettingsActionRow(title: item.name, subtitle: item.kindLabel, value: "Unhide", showChevron: false) {
                     TvIptvPersonalize.shared.unhide(id: item.id)
@@ -1031,9 +1095,10 @@ private struct HiddenItemsDialog: View {
                 }
             }
             SettingsDialogButton(title: "Done", fullWidth: true, initialFocus: (items ?? []).isEmpty) { dialogs.pop() }
+            }
         }
-        .task {
-            items = (try? await TvIptvPersonalize.shared.hiddenItems(accountId: account.id)) ?? []
+        .task(id: attempt) {
+            do { items = try await TvIptvPersonalize.shared.hiddenItems(accountId: account.id) } catch { failed = true; return }
             smokeLog("SMOKE settings hidden count=%d", items?.count ?? -1)
             // `-smokeUnhide <name>` (with `-smokeSettingsDialog hiddenItems`) reverts one verification hide,
             // by exact name — never anything else the account has hidden.
@@ -1056,11 +1121,16 @@ private struct GuideRegionsDialog: View {
     @ObservedObject var dialogs: SettingsDialogs
     @State private var regions: [TvEpgRegion]?
     @State private var selected: Set<String> = []
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         NuvioDialog(title: "Guide regions",
-                    subtitle: TvIptvSettingsPolicy.shared.regionDialogSubtitle(selectedCount: Int32(selected.count), total: Int32(regions?.count ?? 0))) {
-            if let regions, regions.isEmpty {
+                    subtitle: failed ? nil : TvIptvSettingsPolicy.shared.regionDialogSubtitle(selectedCount: Int32(selected.count), total: Int32(regions?.count ?? 0))) {
+            if failed {
+                SettingsLoadFailure(message: "Couldn't load the guide regions. Check the connection and try again.",
+                                    retry: { failed = false; regions = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else if let regions, regions.isEmpty {
                 SettingsHelperText(text: "Available after the first guide sync.")
                 SettingsDialogButton(title: "Done", primary: true, fullWidth: true, initialFocus: true) { dialogs.pop() }
             } else if let regions {
@@ -1085,9 +1155,12 @@ private struct GuideRegionsDialog: View {
                 ProgressView()
             }
         }
-        .task {
-            regions = (try? await TvIptvPersonalize.shared.regions()) ?? []
-            selected = (try? await TvIptvPersonalize.shared.selectedRegions()) ?? []
+        .task(id: attempt) {
+            // A failed read is said with Retry: "Available after the first guide sync" is only true of an empty answer.
+            do {
+                regions = try await TvIptvPersonalize.shared.regions()
+                selected = try await TvIptvPersonalize.shared.selectedRegions()
+            } catch { failed = true }
         }
     }
 }
@@ -1155,6 +1228,9 @@ final class PlaylistFormModel: ObservableObject {
     @Published var hwVersion = ""
     // F76: "auto" | "blank" | "omit" — what the portal is sent as device_id / device_id2.
     @Published var deviceIdMode = "auto"
+    /// UX146: the Stalker "Advanced" identity section. Closed on a fresh form, open when editing a
+    /// playlist that already holds an identity value. Hiding never clears a value.
+    @Published var showIdentityOptions = false
     @Published var epgUrl = ""
     @Published var autoRefreshHours: Int32 = TvPlaylistFormPolicy.shared.DEFAULT_AUTO_REFRESH_HOURS
     /// Step 0.3: backup server rows as typed, priority order (validated by the shared rules on save).
@@ -1171,6 +1247,7 @@ final class PlaylistFormModel: ObservableObject {
         deviceId2 = f.deviceId2; signature = f.signature; stbModel = f.stbModel; hwVersion = f.hwVersion
         deviceIdMode = f.deviceIdMode
         epgUrl = f.epgUrl; autoRefreshHours = f.autoRefreshHours; backupUrls = f.backupUrls
+        showIdentityOptions = TvPlaylistFormPolicy.shared.identityStartsOpen(form: f)
     }
 
     var kotlin: TvPlaylistForm {
@@ -1196,6 +1273,12 @@ private struct PlaylistFormDialog: View {
     /// The backup row (or "Add backup server") that opened the row editor: focus goes back to it when the
     /// editor closes, instead of to the top of this long form.
     @FocusState private var backupFocus: BackupFocus?
+    /// The focused text field (a PlaylistFormField raw value), so Next can move to the following one.
+    @FocusState private var fieldFocus: String?
+    /// The field the keyboard's Next moved on to. tvOS carries the open keyboard to it, but when the keyboard
+    /// closes the focus engine returns to the field that first opened it; this puts focus where typing ended.
+    @State private var keyboardMovedTo: String?
+    @State private var editingSession = 0
     @State private var returnFocus: BackupFocus?
     @State private var depth = 0
 
@@ -1204,10 +1287,10 @@ private struct PlaylistFormDialog: View {
     var body: some View {
         let validating = xtream?.isValidating ?? false
         NuvioDialog(title: form.editing != nil ? "Edit Playlist" : "Add Playlist",
-                    subtitle: form.editing != nil ? "Update this playlist's source and options" : "Add an IPTV source and choose its options",
+                    subtitle: form.editing != nil ? PlaylistCopy.formSubtitleEdit : PlaylistCopy.formSubtitleAdd,
                     width: dp(760)) {
             VStack(alignment: .leading, spacing: dp(16)) {
-                label("Source Type")
+                label(PlaylistCopy.typeLabel)
                 HStack(spacing: dp(8)) {
                     ForEach(sources, id: \.0) { id, title in
                         SettingsChoiceChip(label: title, selected: form.sourceType == id) { form.sourceType = id }
@@ -1221,7 +1304,7 @@ private struct PlaylistFormDialog: View {
                 if TvBackupServers.shared.supports(sourceType: form.sourceType) { backupServers }
 
                 label("EPG URL (optional)")
-                SettingsTextField(label: "EPG URL", hint: "http://host:port/xmltv.php?username=…&password=…", text: $form.epgUrl)
+                field(.epgUrl, label: "EPG URL", hint: "http://host:port/xmltv.php?username=…&password=…", text: $form.epgUrl)
 
                 label("Auto-Refresh")
                 SettingsActionRow(title: "Auto-Refresh", value: TvPlaylistFormPolicy.shared.autoRefreshLabel(hours: form.autoRefreshHours)) {
@@ -1247,6 +1330,8 @@ private struct PlaylistFormDialog: View {
             }
         }
         .defaultFocus($sourceFocus, form.sourceType)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in editingSession += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in keyboardMayHaveClosed() }
         .onAppear {
             depth = dialogs.stack.count
             let type = form.sourceType; DispatchQueue.main.async { sourceFocus = type }
@@ -1277,7 +1362,7 @@ private struct PlaylistFormDialog: View {
         ForEach(Array(form.backupUrls.enumerated()), id: \.offset) { index, value in
             SettingsActionRow(title: BackupServerCopy.row(index + 1),
                               // P4: a read-only row — the login is masked; the editor it opens keeps the raw value.
-                              subtitle: value.isEmpty ? L("Not set — press OK to enter an address")
+                              subtitle: value.isEmpty ? L("Not set — select to enter an address")
                                   : TvIptvSettingsPolicy.shared.maskedAddress(url: value),
                               value: problems[index].map(L), valueColor: colors.error) {
                 openEditor(index: index)
@@ -1305,43 +1390,50 @@ private struct PlaylistFormDialog: View {
     private var sourceFields: some View {
         switch form.sourceType {
         case "m3u_url":
-            SettingsTextField(label: "M3U URL", hint: "(http://host/get.php?…&type=m3u_plus  or  …/playlist.m3u)", text: $form.m3uUrl, onSubmit: submit)
-            SettingsTextField(label: "User-Agent (optional)", text: $form.userAgent, onSubmit: submit)
-            SettingsTextField(label: "Name (optional)", text: $form.name, onSubmit: submit)
+            field(.m3uUrl, label: "M3U URL", hint: "(http://host/get.php?…&type=m3u_plus  or  …/playlist.m3u)", text: $form.m3uUrl)
+            field(.userAgent, label: "User-Agent (optional)", text: $form.userAgent)
+            field(.name, label: "Name (optional)", text: $form.name)
             SettingsHelperText(text: "Paste the playlist URL. The whole list is downloaded and indexed once so it browses fast; large lists take a moment after saving.")
         case "m3u_file":
             SettingsHelperText(text: "No file picker on this device — add the file by URL or from your phone (it syncs).")
         case "stalker":
-            SettingsTextField(label: "Portal URL", hint: "(http://host:port)", text: $form.portalUrl, onSubmit: submit)
-            SettingsTextField(label: "MAC Address", hint: "(00:1A:79:xx:xx:xx)", text: $form.macAddress, onSubmit: submit)
+            field(.portalUrl, label: "Portal URL", hint: "(http://host:port)", text: $form.portalUrl)
+            field(.macAddress, label: "MAC Address", hint: "(00:1A:79:xx:xx:xx)", text: $form.macAddress)
             SettingsActionRow(title: "Randomize MAC", subtitle: "Generate a virtual STB MAC (Infomir range)") {
                 form.macAddress = TvPlaylistFormPolicy.shared.randomStbMac()
             }
-            SettingsTextField(label: "Username (optional)", text: $form.stalkerUsername, onSubmit: submit)
-            SettingsTextField(label: "Password (optional)", text: $form.stalkerPassword, secure: true, onSubmit: submit)
-            SettingsTextField(label: "Serial Number (optional)", text: $form.serialNumber, onSubmit: submit)
-            // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
-            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
-            HStack(spacing: dp(8)) {
-                ForEach(TvPlaylistFormPolicy.shared.deviceIdModes, id: \.self) { mode in
-                    SettingsChoiceChip(label: TvPlaylistFormPolicy.shared.deviceIdModeLabel(wire: mode),
-                                       selected: form.deviceIdMode == mode) { form.deviceIdMode = mode }
-                        .accessibilityIdentifier("stalker.deviceIdMode.\(mode)")
+            SettingsActionRow(title: "Advanced", subtitle: "Identity details supplied by your provider",
+                              value: form.showIdentityOptions ? "Expanded" : "Collapsed") {
+                form.showIdentityOptions.toggle()
+            }
+            .accessibilityIdentifier("stalker.advanced")
+            if form.showIdentityOptions {
+                field(.stalkerUsername, label: "Username (optional)", text: $form.stalkerUsername)
+                field(.stalkerPassword, label: "Password (optional)", text: $form.stalkerPassword, secure: true)
+                field(.serialNumber, label: "Serial Number (optional)", text: $form.serialNumber)
+                // F76: Automatic / Send blank / Don't send (labels + help shared with the phone via tvosCore).
+                SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_TITLE)
+                HStack(spacing: dp(8)) {
+                    ForEach(TvPlaylistFormPolicy.shared.deviceIdModes, id: \.self) { mode in
+                        SettingsChoiceChip(label: TvPlaylistFormPolicy.shared.deviceIdModeLabel(wire: mode),
+                                           selected: form.deviceIdMode == mode) { form.deviceIdMode = mode }
+                            .accessibilityIdentifier("stalker.deviceIdMode.\(mode)")
+                    }
                 }
+                .focusSection()
+                SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
+                if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
+                    field(.deviceId, label: "Device ID (optional)", text: $form.deviceId)
+                    field(.deviceId2, label: "Device ID 2 (optional)", text: $form.deviceId2)
+                }
+                field(.signature, label: "Signature (optional)", text: $form.signature)
+                field(.stbModel, label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel)
+                field(.hwVersion, label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion)
+                // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
+                // choice above now says what happens to the ids, so the old name would contradict it.
+                SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
+                                  value: form.sendDeviceId ? "On" : "Off") { form.sendDeviceId.toggle() }
             }
-            .focusSection()
-            SettingsHelperText(text: TvPlaylistFormPolicy.shared.DEVICE_ID_MODE_HELP)
-            if TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode) {
-                SettingsTextField(label: "Device ID (optional)", text: $form.deviceId, onSubmit: submit)
-                SettingsTextField(label: "Device ID 2 (optional)", text: $form.deviceId2, onSubmit: submit)
-            }
-            SettingsTextField(label: "Signature (optional)", text: $form.signature, onSubmit: submit)
-            SettingsTextField(label: "STB Model (optional, e.g. MAG254)", text: $form.stbModel, onSubmit: submit)
-            SettingsTextField(label: "Hardware Version (optional, e.g. 2.6-IB-00)", text: $form.hwVersion, onSubmit: submit)
-            // UX145 (as on Android TV): this switch only ever controlled the signature; the Device ID
-            // choice above now says what happens to the ids, so the old name would contradict it.
-            SettingsActionRow(title: "Send signature", subtitle: "Include the device signature in portal requests",
-                              value: form.sendDeviceId ? "On" : "Off") { form.sendDeviceId.toggle() }
             SettingsHelperText(text: "Enter your portal URL and the MAC registered with the provider. The serial, device IDs and signature are derived from the MAC and Tuvora presents itself as a MAG250 — only fill in the optional fields if your provider (or your old box) gave you specific values. Long values are easier to enter from your phone: use \"Add from phone\".")
         default:
             HStack(spacing: dp(8)) {
@@ -1351,13 +1443,13 @@ private struct PlaylistFormDialog: View {
             .focusSection()
             .padding(.top, dp(4))
             if form.pasteLink {
-                SettingsTextField(label: "Playlist URL", hint: "http://host:port/get.php?username=…&password=…", text: $form.playlistUrl, onSubmit: submit)
+                field(.playlistUrl, label: "Playlist URL", hint: "http://host:port/get.php?username=…&password=…", text: $form.playlistUrl)
             } else {
-                SettingsTextField(label: "Server URL", hint: "(portal, e.g. http://host:port)", text: $form.server, onSubmit: submit)
-                SettingsTextField(label: "Username", text: $form.username, onSubmit: submit)
-                SettingsTextField(label: "Password", text: $form.password, secure: true, onSubmit: submit)
-                SettingsTextField(label: "Name (optional)", text: $form.name, onSubmit: submit)
-                SettingsTextField(label: "User-Agent (optional)", text: $form.userAgent, onSubmit: submit)
+                field(.server, label: "Server URL", hint: "(portal, e.g. http://host:port)", text: $form.server)
+                field(.username, label: "Username", text: $form.username)
+                field(.password, label: "Password", text: $form.password, secure: true)
+                field(.name, label: "Name (optional)", text: $form.name)
+                field(.userAgent, label: "User-Agent (optional)", text: $form.userAgent)
             }
         }
     }
@@ -1366,12 +1458,56 @@ private struct PlaylistFormDialog: View {
         Text(ui: text).font(NuvioType.labelLarge).foregroundStyle(colors.textPrimary)
     }
 
+    /// The text fields this source shows, in order (what Next walks through).
+    private var fieldOrder: [PlaylistFormField] {
+        PlaylistFormFieldOrder.fields(sourceType: form.sourceType, pasteLink: form.pasteLink,
+                                      identityOpen: form.showIdentityOptions,
+                                      showsDeviceIdFields: TvPlaylistFormPolicy.shared.showsDeviceIdFields(wire: form.deviceIdMode))
+    }
+
+    /// One of the form's text fields: the keyboard's Next moves to the following field, and only the last
+    /// one submits (the Add Playlist button always does).
+    private func field(_ key: PlaylistFormField, label: String, hint: String = "", text: Binding<String>, secure: Bool = false) -> some View {
+        let next = PlaylistFormFieldOrder.afterReturn(on: key, in: fieldOrder)
+        return SettingsTextField(label: label, hint: hint, text: text, secure: secure,
+                                 onSubmit: { onReturn(next) }, id: key.accessibilityId,
+                                 formFocus: $fieldFocus, focusKey: key.rawValue,
+                                 submitLabel: next == .submit ? .done : .next)
+    }
+
+    private func onReturn(_ action: PlaylistFormFieldOrder.ReturnAction) {
+        switch action {
+        case .submit: submit()
+        case .focus(let next):
+            keyboardMovedTo = next.rawValue
+            fieldFocus = next.rawValue
+        }
+    }
+
+    /// The keyboard closed (no field began editing right after): land focus on the last field it moved to.
+    private func keyboardMayHaveClosed() {
+        let session = editingSession
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard session == editingSession, let target = keyboardMovedTo else { return }
+            keyboardMovedTo = nil
+            fieldFocus = target
+        }
+    }
+
     private func submit() {
         let kotlinForm = form.kotlin
         guard TvPlaylistFormPolicy.shared.canSubmit(form: kotlinForm), !(xtream?.isValidating ?? false) else { return }
         smokeLog("SMOKE playlist submit source=%@ backups=%ld", form.sourceType, form.backupUrls.count)
+        let isEdit = form.editing != nil
+        let idsBefore = TvPlaylists.shared.state.value.accounts.map(\.id)
         let done: (KotlinBoolean) -> Void = { ok in
-            if ok.boolValue { DispatchQueue.main.async { dialogs.pop() } }
+            guard ok.boolValue else { return }
+            DispatchQueue.main.async {
+                let idsAfter = TvPlaylists.shared.state.value.accounts.map(\.id)
+                let destination = TvAfterSaveDestination.forSave(editing: isEdit, idsBefore: idsBefore, idsAfter: idsAfter)
+                dialogs.pop()
+                destination.openLiveTvIfNeeded()
+            }
         }
         if let editing = form.editing {
             TvPlaylists.shared.edit(accountId: editing.id, form: kotlinForm, onResult: done)
@@ -1596,7 +1732,7 @@ private struct PlaybackSettingsDetail: View {
                                   isOn: player?.streamAutoPlayNextEpisodeEnabled ?? true) {
                     PlayerSettingsRepository.shared.setStreamAutoPlayNextEpisodeEnabled(enabled: !(player?.streamAutoPlayNextEpisodeEnabled ?? true))
                 }
-                SettingsToggleRow(title: "Show IPTV sources first",
+                SettingsToggleRow(title: PlaylistCopy.showIptvFirst,
                                   subtitle: "IPTV movies and episodes appear above add-on sources, and autoplay tries them first.",
                                   isOn: player?.showIptvSourcesFirst ?? false) {
                     PlayerSettingsRepository.shared.setShowIptvSourcesFirst(enabled: !(player?.showIptvSourcesFirst ?? false))
@@ -1925,7 +2061,10 @@ private struct ContentTypesDialog: View {
         .task {
             for pair in TvIptvContentPolicy.shared.contentTypes {
                 let type = pair.first as String? ?? ""
-                totals[type] = ((try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type)) ?? []).count
+                // A failed read leaves the total unknown (nil), never 0 categories.
+                if let categories = try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type) {
+                    totals[type] = categories.count
+                }
             }
         }
     }
@@ -1993,6 +2132,8 @@ private struct CategoryChecklistDialog: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var dialogs: SettingsDialogs
     @State private var categories: [TvCategoryItem]?
+    @State private var failed = false
+    @State private var attempt = 0
 
     private var account: XtreamAccount? { model.xtream?.accounts.first { $0.id == accountId } }
     private var label: String {
@@ -2001,8 +2142,12 @@ private struct CategoryChecklistDialog: View {
 
     var body: some View {
         let selection = account?.categorySelections.forType(type: type)
-        NuvioDialog(title: String(format: L("%@ categories"), L(label)), subtitle: subtitle(selection)) {
-            if let categories {
+        NuvioDialog(title: String(format: L("%@ categories"), L(label)), subtitle: failed ? nil : subtitle(selection)) {
+            if failed {
+                // Not "0/0 selected" with Select All live under it: the provider's list didn't arrive.
+                SettingsLoadFailure(message: "Couldn't load this playlist's categories. Check the connection and try again.",
+                                    retry: { failed = false; categories = nil; attempt += 1 }, close: { dialogs.pop() })
+            } else if let categories {
                 HStack(spacing: dp(8)) {
                     SettingsDialogButton(title: "Select All", primary: true, initialFocus: true) {
                         TvIptvContentSettings.shared.setSelection(accountId: accountId, type: type, selection: nil)
@@ -2024,7 +2169,9 @@ private struct CategoryChecklistDialog: View {
                 ProgressView()
             }
         }
-        .task { categories = (try? await TvIptvContentSettings.shared.categories(accountId: accountId, type: type)) ?? [] }
+        .task(id: attempt) {
+            do { categories = try await TvIptvContentSettings.shared.categories(accountId: accountId, type: type) } catch { failed = true }
+        }
     }
 
     private func subtitle(_ selection: [String]?) -> String {

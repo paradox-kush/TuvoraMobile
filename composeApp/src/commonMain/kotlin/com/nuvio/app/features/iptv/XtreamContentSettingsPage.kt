@@ -1,6 +1,6 @@
 package com.nuvio.app.features.iptv
 
-import androidx.compose.foundation.clickable
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -208,28 +204,27 @@ private fun ChannelNameSettings(account: XtreamAccount, isTablet: Boolean) {
 @Composable
 private fun ChannelTagsDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    androidx.compose.material3.AlertDialog(
+    com.nuvio.app.core.ui.DialogSurface(
         onDismissRequest = onDismiss,
-        title = { Text("Extra tags to remove") },
-        text = {
-            Column {
-                Text(
-                    "Separate tags with commas. Plain words are removed only as whole words " +
-                        "(VIP won't touch VIPER); anything with symbols is removed exactly as typed.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.width(8.dp))
-                androidx.compose.material3.OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("Tags") },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSave(text) }) { Text("Save") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        title = "Extra tags to remove",
+        message = "Separate tags with commas. Plain words are removed only as whole words " +
+            "(VIP won't touch VIPER); anything with symbols is removed exactly as typed.",
+    ) {
+        androidx.compose.material3.OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text("Tags") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        com.nuvio.app.core.ui.DialogButtons {
+            com.nuvio.app.core.ui.DialogButton(text = "Cancel", onClick = onDismiss)
+            com.nuvio.app.core.ui.DialogButton(
+                text = "Save",
+                style = com.nuvio.app.core.ui.DialogButtonStyle.Primary,
+                onClick = { onSave(text) },
+            )
+        }
+    }
 }
 
 /**
@@ -383,15 +378,8 @@ private suspend fun guideEpgCoverageLine(accountId: String): String {
         total != null -> "Backup guide (EPG mirror): $mapped of $total channels matched."
         else -> "Backup guide (EPG mirror): $mapped channels matched."
     }
-    val tally = EpgSourceLadder.sessionMemory.tally(accountId)
-    if (tally.total == 0) return coverage
-    val parts = buildList {
-        if (tally.manual > 0) add("manual ${tally.manual}")
-        if (tally.provider > 0) add("provider ${tally.provider}")
-        if (tally.mirror > 0) add("backup ${tally.mirror}")
-        if (tally.none > 0) add("none ${tally.none}")
-    }
-    return coverage + "\nGuide sources this session — " + parts.joinToString(" · ") + "."
+    val opened = com.nuvio.app.features.iptv.epg.GuideSourceTallyText.line(EpgSourceLadder.sessionMemory.tally(accountId))
+    return if (opened == null) coverage else coverage + "\n" + opened
 }
 
 /**
@@ -576,7 +564,7 @@ private fun CategoryChecklist(
                 categories == null -> Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = NuvioTokens.Space.s24),
                     contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(strokeWidth = tokens.borders.medium, color = tokens.colors.accent) }
+                ) { NuvioLoadingIndicator(color = tokens.colors.accent) }
                 categories.isEmpty() -> Text(
                     text = "No categories on this playlist.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -612,6 +600,7 @@ private fun CategoryChecklist(
     }
 }
 
+/** One category's on/off row: upstream's settings switch row (DS lane M1; it was a raw Checkbox). */
 @Composable
 private fun CategoryChecklistRow(
     name: String,
@@ -619,34 +608,12 @@ private fun CategoryChecklistRow(
     isTablet: Boolean,
     onToggle: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val verticalPadding = if (isTablet) NuvioTokens.Space.s10 else NuvioTokens.Space.s8
-    val horizontalPadding = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = { onToggle() },
-            colors = CheckboxDefaults.colors(
-                checkedColor = tokens.colors.accent,
-                checkmarkColor = tokens.colors.onAccent,
-                uncheckedColor = tokens.colors.borderDefault,
-            ),
-        )
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = tokens.colors.textPrimary,
-            modifier = Modifier
-                .padding(start = NuvioTokens.Space.s4)
-                .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier),
-        )
-    }
+    SettingsSwitchRow(
+        title = name,
+        checked = checked,
+        isTablet = isTablet,
+        onCheckedChange = { onToggle() },
+    )
 }
 
 private fun setSelection(accountId: String, type: String, selection: List<String>?) {

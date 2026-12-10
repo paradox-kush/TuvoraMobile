@@ -35,9 +35,11 @@ struct SignInView: View {
             AuthGradientBackground()
             HStack(spacing: 0) {
                 brandPanel
-                    .padding(.horizontal, dp(56))
+                    .padding(.leading, NuvioSafeArea.margin(dp(56), .leading)).padding(.trailing, dp(56))
+                    .padding(.vertical, NuvioSafeArea.vertical)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 loginPane
+                    .padding(.vertical, NuvioSafeArea.vertical)   // its own dp(48) sides already clear 80 pt
                     .frame(width: dp(460))
                     .frame(maxHeight: .infinity)
                     .background(AuthColors.paneBackground)
@@ -47,6 +49,9 @@ struct SignInView: View {
                 TermsQrDialog { showTermsQr = false; focus = .terms }
             }
         }
+        // A full-bleed split (NuvioTV's QR sign-in): the gradient and the pane's fill reach the screen
+        // edges, so the composition is laid out from the edge; its text and controls are held inside Apple's
+        // safe area by the NuvioSafeArea margins above (DR-30).
         .ignoresSafeArea()
         .task {
             DeviceLinkAuthRepository.shared.start()

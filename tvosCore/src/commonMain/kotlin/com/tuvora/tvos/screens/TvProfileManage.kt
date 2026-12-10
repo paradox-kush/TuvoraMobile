@@ -5,7 +5,11 @@ import com.nuvio.app.features.profiles.PRIMARY_PROFILE_INDEX
 import com.nuvio.app.features.profiles.PinVerifyResult
 
 /** What the PIN overlay is for (NuvioTV ProfilePinOverlayState). */
-enum class TvPinMode { Unlock, Set, VerifyForChange, VerifyForRemove, VerifyForDelete }
+enum class TvPinMode {
+    Unlock, Set, VerifyForChange, VerifyForRemove, VerifyForDelete,
+    /** A guardian's PIN for the profile-management gate (ProfileEditGate), checked by the gate itself. */
+    VerifyForManage,
+}
 
 /**
  * Where a PIN overlay is: its mode, whether a new PIN is being confirmed, the first entry of a new
@@ -33,7 +37,7 @@ enum class TvPinActionKind {
 data class TvPinAction(val kind: TvPinActionKind, val pin: String, val currentPin: String?, val next: TvPinFlowState)
 
 /** What follows a PIN the server accepted. */
-enum class TvPinVerifiedKind { OpenProfile, StartNewPin, ConfirmDelete }
+enum class TvPinVerifiedKind { OpenProfile, StartNewPin, ConfirmDelete, UnlockManagement }
 
 enum class TvPinSaveKind { Saved, CurrentPinRequired, Failed }
 
@@ -149,6 +153,8 @@ object TvProfileManagePolicy {
     fun verified(mode: TvPinMode): TvPinVerifiedKind = when (mode) {
         TvPinMode.VerifyForChange -> TvPinVerifiedKind.StartNewPin
         TvPinMode.VerifyForDelete -> TvPinVerifiedKind.ConfirmDelete
+        // Never "open the guardian's profile": the gate has already run the pending management action.
+        TvPinMode.VerifyForManage -> TvPinVerifiedKind.UnlockManagement
         else -> TvPinVerifiedKind.OpenProfile
     }
 
@@ -177,6 +183,7 @@ object TvProfileManagePolicy {
         TvPinMode.VerifyForChange -> "Enter current PIN to change PIN for $name."
         TvPinMode.VerifyForRemove -> "Enter current PIN to remove lock for $name."
         TvPinMode.VerifyForDelete -> "Enter current PIN to delete $name."
+        TvPinMode.VerifyForManage -> "Enter $name's PIN to manage profiles."
         TvPinMode.Set -> if (state.confirming) "Confirm your new PIN." else "Create a 4-digit PIN for $name."
     }
 
@@ -185,6 +192,7 @@ object TvProfileManagePolicy {
         TvPinMode.VerifyForChange -> "Enter the current 4-digit PIN before setting a new one."
         TvPinMode.VerifyForRemove -> "Enter the current 4-digit PIN to remove this lock."
         TvPinMode.VerifyForDelete -> "Enter the current 4-digit PIN before deleting this profile."
+        TvPinMode.VerifyForManage -> "Changing profiles needs an adult's PIN."
         TvPinMode.Set -> if (state.confirming) "Re-enter the same 4 digits to finish setup." else "This PIN will be required before opening this profile."
     }
 

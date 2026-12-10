@@ -24,6 +24,7 @@ internal data class StoredWatchProgressPayload(
     val deltaCursorEventId: Long = 0L,
     val deltaInitialized: Boolean = false,
     val dirtyProgressKeys: Set<String> = emptySet(),
+    val pendingDeletes: List<PendingProgressDelete> = emptyList(),
 )
 
 internal object WatchProgressCodec {
@@ -66,6 +67,7 @@ internal object WatchProgressCodec {
         deltaCursorEventId: Long,
         deltaInitialized: Boolean,
         dirtyProgressKeys: Set<String> = emptySet(),
+        pendingDeletes: Collection<PendingProgressDelete> = emptyList(),
     ): String =
         json.encodeToString(
             StoredWatchProgressPayload(
@@ -77,6 +79,7 @@ internal object WatchProgressCodec {
                 deltaCursorEventId = deltaCursorEventId,
                 deltaInitialized = deltaInitialized,
                 dirtyProgressKeys = dirtyProgressKeys,
+                pendingDeletes = pendingDeletes.toList(),
             ),
         )
 }

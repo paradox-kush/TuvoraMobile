@@ -1,6 +1,18 @@
 package com.nuvio.app.features.iptv
 
+import androidx.compose.foundation.clickable
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdMode
+import nuvio.composeapp.generated.resources.action_collapse
+import nuvio.composeapp.generated.resources.action_expand
+import nuvio.composeapp.generated.resources.compose_settings_page_advanced
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.heightIn
+import com.nuvio.app.features.iptv.stalker.StalkerIdentityDisclosure
 import com.nuvio.app.features.iptv.stalker.StalkerDeviceIdPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,10 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -144,12 +153,13 @@ private fun autoRefreshLabel(hours: Int): String =
  * dialog — the form is too tall for an AlertDialog. Built entirely from the settings design system
  * (SettingsSection/SettingsGroup, marigold FilterChips, SettingsSecretTextField, NuvioDropdownChip,
  * NuvioPrimaryButton). Xtream is the only functional source type in P1; the other tiles are disabled.
- * [onDone] pops back to the playlist list on a successful save.
+ * [onDone] leaves the form on a successful save: an add lands on the new playlist's Live TV, an edit returns to
+ * the playlist list (DR-40, [AfterSaveDestination]).
  */
 internal fun LazyListScope.xtreamAddPlaylistContent(
     isTablet: Boolean,
     state: XtreamUiState,
-    onDone: () -> Unit,
+    onDone: (AfterSaveDestination) -> Unit,
     onOpenSetupPreview: () -> Unit = {},
 ) {
     item {
@@ -158,12 +168,12 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
         // must never be mutated off the main thread. Deliver it on the UI thread; if the page already left
         // composition the scope is cancelled and nothing is popped (no stale pop of whatever page is now on top).
         val uiScope = rememberCoroutineScope()
-        val onSaved: () -> Unit = { uiScope.launch { onDone() } }
+        val onSaved: (AfterSaveDestination) -> Unit = { destination -> uiScope.launch { onDone(destination) } }
         val editing = XtreamAddPage.editId?.let { id -> state.accounts.firstOrNull { it.id == id } }
         // Step 2: a managed playlist's Edit is a name-only screen with the rest locked.
         val managedInfo = editing?.let { ManagedInfoRepository.infoFor(com.nuvio.app.features.profiles.ProfileRepository.activeProfileId, it.id) }
         if (editing != null && managedInfo != null) {
-            ManagedEditContent(isTablet = isTablet, state = state, account = editing, info = managedInfo, onDone = onSaved)
+            ManagedEditContent(isTablet = isTablet, state = state, account = editing, info = managedInfo, onDone = { onSaved(AfterSaveDestination.BackToList) })
             return@item
         }
         val startOnCode = remember { XtreamAddPage.consumeStartWithCode() }
@@ -410,9 +420,15 @@ internal fun LazyListScope.xtreamAddPlaylistContent(
                     )
                     val editId = XtreamAddPage.editId
                     if (editId != null) {
-                        XtreamRepository.editFromForm(editId, input) { ok -> if (ok) onSaved() }
+                        XtreamRepository.editFromForm(editId, input) { ok -> if (ok) onSaved(AfterSaveDestination.BackToList) }
                     } else {
-                        XtreamRepository.addFromForm(input) { ok -> if (ok) onSaved() }
+                        val idsBefore = XtreamRepository.uiState.value.accounts.map { it.id }.toSet()
+                        XtreamRepository.addFromForm(input) { ok ->
+                            if (ok) {
+                                val added = AfterSaveDestination.addedId(idsBefore, XtreamRepository.uiState.value.accounts.map { it.id })
+                                onSaved(AfterSaveDestination.forSave(editing = false, addedAccountId = added))
+                            }
+                        }
                     }
                 },
             )
@@ -602,67 +618,91 @@ private fun StalkerFieldsSection(
                 onValueChange = onNameChange,
                 label = "Name (optional)",
             )
-            Text(
-                text = "Stalker portals sign in with the MAC address — no username or password. The " +
-                    "device serial and IDs are derived from the MAC and Tuvora presents itself as a " +
-                    "MAG250; only fill in the fields below if your provider (or your old box) gave you " +
-                    "specific values. Leave them empty otherwise.",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.colors.textMuted,
-            )
-            FormOutlinedField(
-                value = serial,
-                onValueChange = onSerialChange,
-                label = "Serial number (optional)",
-            )
-            StalkerDeviceIdModeChoice(selected = deviceIdMode, onSelected = onDeviceIdModeChange)
-            if (StalkerDeviceIdPolicy.showsDeviceIdFields(deviceIdMode)) {
-                FormOutlinedField(
-                    value = deviceId,
-                    onValueChange = onDeviceIdChange,
-                    label = "Device ID (optional)",
-                )
-                FormOutlinedField(
-                    value = deviceId2,
-                    onValueChange = onDeviceId2Change,
-                    label = "Device ID 2 (optional)",
+            // UX146: the optional identity fields stay behind Advanced (closed unless something is saved).
+            // Hidden is not cleared: every value lives in the parent form state and is saved as typed.
+            var showIdentityOptions by rememberSaveable {
+                mutableStateOf(
+                    StalkerIdentityDisclosure.startsOpen(
+                        serial, deviceId, deviceId2, deviceIdMode, sendDeviceId,
+                        signature, stbModel, hwVersion, stalkerUser, stalkerPass,
+                    ),
                 )
             }
-            SettingsSwitchRow(
-                title = "Send device signature",
-                description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs follow the Device ID choice above.",
-                checked = sendDeviceId,
-                isTablet = isTablet,
-                onCheckedChange = onSendDeviceIdChange,
-            )
-            FormOutlinedField(
-                value = signature,
-                onValueChange = onSignatureChange,
-                label = "Signature (optional)",
-            )
-            FormOutlinedField(
-                value = stbModel,
-                onValueChange = onStbModelChange,
-                label = "STB model (optional)",
-                placeholder = "MAG250",
-            )
-            FormOutlinedField(
-                value = hwVersion,
-                onValueChange = onHwVersionChange,
-                label = "Hardware version (optional)",
-                placeholder = "1.7-BD-00",
-            )
-            FormOutlinedField(
-                value = stalkerUser,
-                onValueChange = onStalkerUserChange,
-                label = "Portal username (optional)",
-            )
-            SettingsSecretTextField(
-                value = stalkerPass,
-                onValueChange = onStalkerPassChange,
-                label = "Portal password (optional)",
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { showIdentityOptions = !showIdentityOptions },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NuvioActionLabel(text = stringResource(Res.string.compose_settings_page_advanced))
+                Icon(
+                    imageVector = if (showIdentityOptions) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(if (showIdentityOptions) Res.string.action_collapse else Res.string.action_expand),
+                )
+            }
+            if (showIdentityOptions) {
+                Text(
+                    text = "Stalker portals sign in with the MAC address — no username or password. The " +
+                        "device serial and IDs are derived from the MAC and Tuvora presents itself as a " +
+                        "MAG250; only fill in the fields below if your provider (or your old box) gave you " +
+                        "specific values. Leave them empty otherwise.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textMuted,
+                )
+                FormOutlinedField(
+                    value = serial,
+                    onValueChange = onSerialChange,
+                    label = "Serial number (optional)",
+                )
+                StalkerDeviceIdModeChoice(selected = deviceIdMode, onSelected = onDeviceIdModeChange)
+                if (StalkerDeviceIdPolicy.showsDeviceIdFields(deviceIdMode)) {
+                    FormOutlinedField(
+                        value = deviceId,
+                        onValueChange = onDeviceIdChange,
+                        label = "Device ID (optional)",
+                    )
+                    FormOutlinedField(
+                        value = deviceId2,
+                        onValueChange = onDeviceId2Change,
+                        label = "Device ID 2 (optional)",
+                    )
+                }
+                SettingsSwitchRow(
+                    title = "Send device signature",
+                    description = "Sends the device signature when signing in to the portal. Turn off only if your provider requires it. Device IDs follow the Device ID choice above.",
+                    checked = sendDeviceId,
+                    isTablet = isTablet,
+                    onCheckedChange = onSendDeviceIdChange,
+                )
+                FormOutlinedField(
+                    value = signature,
+                    onValueChange = onSignatureChange,
+                    label = "Signature (optional)",
+                )
+                FormOutlinedField(
+                    value = stbModel,
+                    onValueChange = onStbModelChange,
+                    label = "STB model (optional)",
+                    placeholder = "MAG250",
+                )
+                FormOutlinedField(
+                    value = hwVersion,
+                    onValueChange = onHwVersionChange,
+                    label = "Hardware version (optional)",
+                    placeholder = "1.7-BD-00",
+                )
+                FormOutlinedField(
+                    value = stalkerUser,
+                    onValueChange = onStalkerUserChange,
+                    label = "Portal username (optional)",
+                )
+                SettingsSecretTextField(
+                    value = stalkerPass,
+                    onValueChange = onStalkerPassChange,
+                    label = "Portal password (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -975,36 +1015,29 @@ private fun BackupServersSection(
                     // UX89: the two reorder arrows stack in one narrow column (they fit the field's
                     // height) instead of taking two full-width buttons, so a long URL stays readable.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = { onRowsChange(BackupServerListEdits.moveUp(rows, index)) },
-                            enabled = index > 0,
-                            modifier = Modifier.size(BACKUP_ARROW_TARGET),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Move up",
-                                tint = if (index > 0) tokens.colors.textSecondary else tokens.colors.textDisabled,
-                            )
-                        }
-                        IconButton(
-                            onClick = { onRowsChange(BackupServerListEdits.moveDown(rows, index)) },
-                            enabled = index < rows.lastIndex,
-                            modifier = Modifier.size(BACKUP_ARROW_TARGET),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Move down",
-                                tint = if (index < rows.lastIndex) tokens.colors.textSecondary else tokens.colors.textDisabled,
-                            )
-                        }
-                    }
-                    IconButton(onClick = { onRowsChange(BackupServerListEdits.remove(rows, index)) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove backup server",
-                            tint = tokens.colors.textSecondary,
+                        val canMoveUp = index > 0
+                        val canMoveDown = index < rows.lastIndex
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Move up",
+                            tint = if (canMoveUp) tokens.colors.textSecondary else tokens.colors.textDisabled,
+                            modifier = Modifier.size(BACKUP_ARROW_TARGET).semantics { if (!canMoveUp) disabled() },
+                            onClick = { if (canMoveUp) onRowsChange(BackupServerListEdits.moveUp(rows, index)) },
+                        )
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Move down",
+                            tint = if (canMoveDown) tokens.colors.textSecondary else tokens.colors.textDisabled,
+                            modifier = Modifier.size(BACKUP_ARROW_TARGET).semantics { if (!canMoveDown) disabled() },
+                            onClick = { if (canMoveDown) onRowsChange(BackupServerListEdits.moveDown(rows, index)) },
                         )
                     }
+                    NuvioIconActionButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Remove backup server",
+                        tint = tokens.colors.textSecondary,
+                        onClick = { onRowsChange(BackupServerListEdits.remove(rows, index)) },
+                    )
                 }
                 problems[index]?.let { problem ->
                     Text(
@@ -1023,14 +1056,17 @@ private fun BackupServersSection(
                 }
             }
             if (BackupServerListEdits.canAdd(rows)) {
-                TextButton(onClick = { onRowsChange(BackupServerListEdits.add(rows)) }) {
+                Row(
+                    modifier = Modifier.padding(vertical = NuvioTokens.Space.s8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
                         tint = tokens.colors.accent,
                     )
                     Spacer(Modifier.width(NuvioTokens.Space.s8))
-                    Text(text = "Add backup server", color = tokens.colors.accent)
+                    NuvioActionLabel(text = "Add backup server", onClick = { onRowsChange(BackupServerListEdits.add(rows)) })
                 }
             }
         }
@@ -1076,9 +1112,8 @@ private fun SaveSection(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(
+                NuvioLoadingIndicator(
                     modifier = Modifier.size(tokens.icons.md),
-                    strokeWidth = tokens.borders.medium,
                     color = tokens.colors.accent,
                 )
                 Spacer(Modifier.width(NuvioTokens.Space.s8))

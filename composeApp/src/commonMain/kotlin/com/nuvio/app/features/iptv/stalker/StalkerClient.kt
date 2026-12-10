@@ -551,6 +551,7 @@ object StalkerClient : IptvClient {
      * Portal-side VOD/series search via get_ordered_list's `search` param (what the MAG UI's own
      * search uses) — Stalker content never enters the TMDB match index (those player_api builds
      * just fail into backoff), so the search screen queries the portal directly. Never throws.
+     * Legit fallback: global search and source matching are best effort; the IPTV hub's search uses [searchMoviesOrThrow].
      */
     suspend fun searchMovies(acc: XtreamAccount, query: String): List<XtreamMovie> =
         runCatching { searchMoviesOrThrow(acc, query) }.getOrDefault(emptyList())
@@ -563,6 +564,7 @@ object StalkerClient : IptvClient {
         items.map { movieOf(acc, it) }.filter { it.streamId > 0 }
     }
 
+    /** Legit fallback, as [searchMovies]; the IPTV hub's search uses [searchSeriesOrThrow]. */
     suspend fun searchSeries(acc: XtreamAccount, query: String): List<XtreamSeriesItem> =
         runCatching { searchSeriesOrThrow(acc, query) }.getOrDefault(emptyList())
 
@@ -921,9 +923,27 @@ object StalkerClient : IptvClient {
 
     private suspend fun mintLiveUrl(acc: XtreamAccount, streamId: Int, forceMint: Boolean): String? {
         val cmd = liveCmd(acc, streamId) ?: return null
-        staticUrlOrNull(acc, "itv", streamId, cmd, forceMint)?.let { return it }
+        staticUrlOrNull(acc, "itv", streamId, cmd, forceMint)?.let { noteLiveLinkKind(acc, true); return it }
+        noteLiveLinkKind(acc, false)
         return createLink(acc, "itv", cmd)
     }
+
+    // B275: whether the playlist's latest live resolve used the channel's static cmd (no create_link), for the failure
+    // report's `stalker_link` category. One bool per playlist, in memory; read right after the resolve.
+    private val liveLinkKindLock = SynchronizedObject()
+    private val liveLinkStatic = mutableMapOf<String, Boolean>()
+
+    private fun noteLiveLinkKind(acc: XtreamAccount, static: Boolean) {
+        synchronized(liveLinkKindLock) { liveLinkStatic[acc.id] = static }
+    }
+
+    /** True when the latest live resolve for [acc] returned the static cmd URL rather than a create_link. */
+    fun lastLiveLinkWasStatic(acc: XtreamAccount): Boolean =
+        synchronized(liveLinkKindLock) { liveLinkStatic[acc.id] } == true
+
+    /** The portal base the stream identity was taken under, for an in-memory host comparison only; never log it. */
+    fun streamPortalBase(acc: XtreamAccount): String? =
+        synchronized(streamIdentityLock) { streamIdentities[acc.id] }?.portalBaseUrl
 
     /** [nameHint] lets a cold-start play (Library/Continue Watching) find the row via the portal's own
      *  search instead of scanning a 63k-item catalog — pass the registered title when you have it. */
@@ -1246,7 +1266,7 @@ object StalkerClient : IptvClient {
      * One create_link, answered as a link or as a named refusal ([StalkerCreateLinkReply]): relative replies are
      * resolved against the portal, launcher prefixes stripped, and `js.error` (nothing_to_play / limit /
      * access_denied) is kept - a failure is never an unexplained null. A transport failure is
-     * [StalkerLinkRefusal.REQUEST_FAILED]. Cancellation propagates.
+     * [StalkerLinkRefusal.REQUEST_FAILED], or [StalkerLinkRefusal.UNREACHABLE] when nothing answered. Cancellation propagates.
      */
     private suspend fun createLinkResult(
         acc: XtreamAccount,
@@ -1262,7 +1282,7 @@ object StalkerClient : IptvClient {
                 // Never log the exception message: portal errors can echo credentials or play tokens.
                 val status = (error as? com.nuvio.app.features.addons.HttpStatusException)?.status
                 playbackLog.w { "create_link failed: ${error::class.simpleName}, HTTP=$status" }
-                return StalkerLinkResult.Refused(StalkerLinkRefusal.REQUEST_FAILED)
+                return StalkerLinkResult.Refused(StalkerCreateLinkReply.transportFailure(status))
             }
         if (js == null) {
             playbackLog.w { "create_link failed: invalid response shape" }

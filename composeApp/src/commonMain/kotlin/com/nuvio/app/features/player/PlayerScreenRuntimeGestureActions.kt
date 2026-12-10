@@ -129,31 +129,33 @@ internal fun PlayerScreenRuntime.showHorizontalSeekPreview(previewPositionMs: Lo
 }
 
 internal fun PlayerScreenRuntime.showBrightnessFeedback(level: Float) {
-    val percentage = (level.coerceIn(0f, 1f) * 100f).roundToInt()
-    showGestureFeedback(
-        GestureFeedbackState(
-            messageRes = Res.string.compose_player_brightness_level,
-            messageArgs = listOf("$percentage%"),
-            icon = GestureFeedbackIcon.Brightness,
-            level = level.coerceIn(0f, 1f),
-        ),
-    )
+    showGestureFeedback(brightnessGestureFeedback(level))
 }
 
 internal fun PlayerScreenRuntime.showVolumeFeedback(level: PlayerAudioLevel) {
-    val percentage = (level.fraction.coerceIn(0f, 1f) * 100f).roundToInt()
-    showGestureFeedback(
-        GestureFeedbackState(
-            messageRes = if (level.isMuted) {
-                Res.string.compose_player_muted
-            } else {
-                Res.string.compose_player_volume_level
-            },
-            messageArgs = if (level.isMuted) emptyList() else listOf("$percentage%"),
-            icon = if (level.isMuted) GestureFeedbackIcon.VolumeMuted else GestureFeedbackIcon.Volume,
-            isDanger = level.isMuted,
-            level = if (level.isMuted) 0f else level.fraction.coerceIn(0f, 1f),
-        ),
+    showGestureFeedback(volumeGestureFeedback(level))
+}
+
+/** The brightness swipe's feedback; shared by the main player and the trailer player. */
+internal fun brightnessGestureFeedback(level: Float): GestureFeedbackState {
+    val clamped = level.coerceIn(0f, 1f)
+    return GestureFeedbackState(
+        messageRes = Res.string.compose_player_brightness_level,
+        messageArgs = listOf("${(clamped * 100f).roundToInt()}%"),
+        icon = GestureFeedbackIcon.Brightness,
+        level = clamped,
+    )
+}
+
+/** The volume swipe's feedback; shared by the main player and the trailer player. */
+internal fun volumeGestureFeedback(level: PlayerAudioLevel): GestureFeedbackState {
+    val fraction = level.fraction.coerceIn(0f, 1f)
+    return GestureFeedbackState(
+        messageRes = if (level.isMuted) Res.string.compose_player_muted else Res.string.compose_player_volume_level,
+        messageArgs = if (level.isMuted) emptyList() else listOf("${(fraction * 100f).roundToInt()}%"),
+        icon = if (level.isMuted) GestureFeedbackIcon.VolumeMuted else GestureFeedbackIcon.Volume,
+        isDanger = level.isMuted,
+        level = if (level.isMuted) 0f else fraction,
     )
 }
 

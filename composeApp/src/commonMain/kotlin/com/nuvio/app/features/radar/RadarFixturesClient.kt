@@ -39,7 +39,11 @@ internal object RadarFixturesClient {
         }.onFailure { e -> log.e(e) { "fetch — FAILED" } }.getOrNull()
     }
 
-    /** Broadcaster listings for one event (server caches 12h; empty on any failure). */
+    /**
+     * Broadcaster listings for one event (server caches 12h; empty on any failure). Legit fallback: the listings are
+     * one evidence tier of the channel matcher and are never drawn as "nothing here"; the caller does not cache an
+     * empty answer, so the next lookup asks again.
+     */
     suspend fun fetchTv(eventId: String): List<RadarTvStation> = runCatching {
         val body = buildJsonObject {
             put("tv_event_ids", buildJsonArray { add(eventId) })

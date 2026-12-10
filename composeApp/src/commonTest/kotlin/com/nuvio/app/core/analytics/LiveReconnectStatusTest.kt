@@ -140,4 +140,33 @@ class LiveReconnectStatusTest {
         assertEquals(2_000L, LiveOpenRetryPolicy.delayMs(0))
         assertEquals(20_000L, LiveOpenRetryPolicy.delayMs(10))
     }
+
+    @Test
+    fun `a refused connection at open gets one quick retry then the error`() {
+        // F-3 (sim pass 12-09): a refused port answered every one of five attempts the same way, so the viewer waited
+        // ~55-80 s for an error a refused connect names in milliseconds. One quick retry covers a server restarting.
+        for (message in listOf(
+            "Connection to tcp://host:9 failed: Connection refused",
+            "[curl] error: Could not connect to server",
+            "Couldn't connect to server",
+        )) {
+            reconnector.onUserRetry()
+            assertEquals(LiveOpenRetryPolicy.delayMs(0), reconnector.onOpenFailed(message), message)
+            assertEquals(LiveReconnectStatus(1, LiveOpenRetryPolicy.REFUSED_OPEN_ATTEMPTS, LiveReconnectReason.UNREACHABLE), reconnector.status.value, message)
+            assertNull(reconnector.onOpenFailed(message), "the second refusal is final: $message")
+            assertEquals(true, reconnector.hasGivenUp, message)
+            assertNull(reconnector.status.value, message)
+        }
+    }
+
+    @Test
+    fun `a timeout or an unresolved host at open keeps the full ladder`() {
+        // Not deterministic: a slow network or a DNS blip is often fine seconds later.
+        for (message in listOf("Connection timed out", "Failed to resolve hostname")) {
+            reconnector.onUserRetry()
+            var attempts = 0
+            while (reconnector.onOpenFailed(message) != null) attempts++
+            assertEquals(max, attempts, message)
+        }
+    }
 }

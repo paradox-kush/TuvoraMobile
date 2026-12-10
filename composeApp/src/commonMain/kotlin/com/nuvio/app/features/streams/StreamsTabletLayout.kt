@@ -220,6 +220,11 @@ internal fun TabletStreamsLayout(
                                 onRefresh = onRefresh,
                             )
 
+                            IptvFirstSwitchRow(
+                                uiState = uiState,
+                                onCheckedChange = { enabled -> StreamsRepository.setIptvFirst(enabled) },
+                            )
+
                             ActiveScrapersStatusBlock(
                                 groups = uiState.groups,
                                 modifier = Modifier.padding(bottom = 4.dp),

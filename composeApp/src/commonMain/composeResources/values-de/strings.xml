@@ -45,8 +45,6 @@
     <string name="addons_modal_failure_title">Installation fehlgeschlagen</string>
     <string name="addons_modal_success_message">%1$s wurde erfolgreich geprüft und hinzugefügt.</string>
     <string name="addons_modal_success_title">Addon installiert</string>
-    <string name="addons_move_down">Addon nach unten verschieben</string>
-    <string name="addons_move_up">Addon nach oben verschieben</string>
     <string name="addons_overview_active">Aktiv</string>
     <string name="addons_overview_addons">Addons</string>
     <string name="addons_overview_catalogs">Kataloge</string>
@@ -324,7 +322,6 @@
     <string name="compose_player_panel_streams">Streams</string>
     <string name="compose_player_playback_error">Wiedergabefehler</string>
     <string name="compose_player_playing">Wird abgespielt</string>
-    <string name="compose_player_fetch_subtitles">Tippen, um Untertitel zu laden</string>
     <string name="compose_player_go_back">Zurück</string>
     <string name="compose_player_reset_defaults">Standard wiederherstellen</string>
     <string name="compose_player_resize_fill">Ausfüllen</string>
@@ -583,7 +580,7 @@
     <string name="settings_meta_trailers_description">Trailer-Reihe und Wiedergabe-Verknüpfungen.</string>
     <string name="settings_notifications_disabled_in_app">Benachrichtigungen sind in Tuvora derzeit deaktiviert.</string>
     <string name="settings_notifications_episode_release_alerts">Episode-Release-Benachrichtigungen</string>
-    <string name="settings_notifications_episode_release_alerts_description">Wir sagen dir Bescheid, wenn eine neue Episode erschienen ist. Ob deine Quellen sie schon haben, klärst du mit ihnen.</string>
+    <string name="settings_notifications_episode_release_alerts_description">Lokale Benachrichtigungen planen, wenn eine neue Episode für eine gespeicherte Serie verfügbar wird.</string>
     <string name="settings_notifications_permission_disabled">System-Benachrichtigungen sind für Tuvora deaktiviert. Aktiviere sie, um Benachrichtigungen und Tests zu erhalten.</string>
     <string name="settings_notifications_scheduled_count">%1$d Release-Benachrichtigungen sind derzeit auf diesem Gerät geplant.</string>
     <string name="settings_notifications_section_alerts">BENACHRICHTIGUNGEN</string>
@@ -1080,7 +1077,7 @@
     <string name="library_remove_message">%1$s aus deiner Bibliothek entfernen?</string>
     <string name="library_remove_title">Aus Bibliothek entfernen?</string>
     <string name="media_movie">Film</string>
-    <string name="notifications_channel_episode_releases_description">Benachrichtigungen, wenn eine Serie, der du folgst, eine neue Episode veröffentlicht.</string>
+    <string name="notifications_channel_episode_releases_description">Benachrichtigungen, wenn eine neue Episode einer gespeicherten Serie veröffentlicht wird.</string>
     <string name="notifications_test_preview_body">Vorschau einer Episoden-Release-Benachrichtigung.</string>
     <string name="notifications_test_send_failed">Test-Benachrichtigung konnte nicht gesendet werden.</string>
     <string name="notifications_test_sent_for">Test-Benachrichtigung für %1$s gesendet.</string>
@@ -1196,10 +1193,10 @@
     <string name="media_movies">Filme</string>
     <string name="media_series">Serien</string>
     <string name="media_tv">TV</string>
-    <string name="notifications_episode_release_body_code">%1$s ist heute erschienen</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s ist heute erschienen</string>
-    <string name="notifications_episode_release_body_generic">Eine neue Episode ist heute erschienen</string>
-    <string name="notifications_episode_release_body_title">%1$s ist heute erschienen</string>
+    <string name="notifications_episode_release_body_code">%1$s ist jetzt verfügbar</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s ist jetzt verfügbar</string>
+    <string name="notifications_episode_release_body_generic">Eine neue Episode ist jetzt verfügbar</string>
+    <string name="notifications_episode_release_body_title">%1$s ist jetzt verfügbar</string>
     <string name="notifications_channel_episode_releases_name">Episoden-Veröffentlichungen</string>
     <string name="person_role_creator">Creator</string>
     <string name="person_role_director">Regisseur</string>
@@ -1264,4 +1261,27 @@
     <string name="stream_info_subtitle_source_addon">Addon</string>
     <string name="stream_info_subtitle_source_embedded">Eingebettet</string>
     <string name="stream_info_player_engine">Player Engine</string>
+    <string name="notifications_alert_title_batch">%1$d neue Episoden verfügbar</string>
+    <string name="notifications_alert_body_same_show">%1$d neue Episoden sind jetzt verfügbar</string>
+    <string name="notifications_alert_body_list">Jetzt verfügbar: %1$s</string>
+    <string name="notifications_alert_body_list_more">Jetzt verfügbar: %1$s und %2$d weitere</string>
+    <string name="notifications_alert_less_often">Du hast die letzten übersprungen, also schicken wir weniger. Verständlich. Ändern in den Einstellungen</string>
+    <string name="notifications_away_title_one">Während du weg warst: Eine neue Episode einer Serie, die du schaust, ist verfügbar</string>
+    <string name="notifications_away_title_many">Während du weg warst: Neue Episoden von %1$d deiner Serien sind verfügbar</string>
+    <string name="notifications_away_body_names">%1$s. Das ist der einzige Hinweis, den du bekommst. Abschalten unter Einstellungen › Benachrichtigungen.</string>
+    <string name="notifications_away_body_count">Öffne Tuvora, um sie zu sehen. Das ist der einzige Hinweis, den du bekommst. Abschalten unter Einstellungen › Benachrichtigungen.</string>
+    <string name="notifications_private_show_name">Eine Serie, der du folgst</string>
+    <string name="settings_notifications_pause_all_title">Alles pausieren</string>
+    <string name="settings_notifications_pause_all_description">Keine Benachrichtigungen, keine Erinnerungen, keine Ausnahmen. Deine Auswahl unten bleibt erhalten, bis du zurück bist.</string>
+    <string name="settings_notifications_private_names_title">Serientitel privat halten</string>
+    <string name="settings_notifications_private_names_description">Benachrichtigungen sagen „Eine Serie, der du folgst“ statt des Namens. Für den Fall, dass dein Sperrbildschirm Publikum hat.</string>
+    <string name="settings_continue_watching_order_resume_first">Da weitermachen, wo ich aufgehört habe</string>
+    <string name="settings_continue_watching_order_resume_first_desc">Angefangenes zuerst, dann die nächsten Episoden. Wir raten; du entscheidest.</string>
+    <string name="settings_continue_watching_order_recent">Neueste zuerst</string>
+    <string name="settings_continue_watching_order_recent_desc">Alle Einträge danach sortieren, wann du sie zuletzt geschaut hast</string>
+    <string name="alert_prompt_title">Benachrichtigen, wenn die nächste Episode verfügbar ist?</string>
+    <string name="settings_alerts_prompt_description">Wenn du bei einer Serie fast auf dem neuesten Stand bist, biete an, dich zu benachrichtigen, sobald die nächste Episode verfügbar ist.</string>
+    <string name="calendar_reminder_card_title">Neue Episoden verfügbar</string>
+    <string name="calendar_reminder_note_one">Neue Episode von %1$s verfügbar</string>
+    <string name="calendar_reminder_note_many">%1$d neue Episoden verfügbar</string>
 </resources>

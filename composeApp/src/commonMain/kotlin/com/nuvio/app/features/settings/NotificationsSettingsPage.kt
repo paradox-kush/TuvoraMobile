@@ -1,5 +1,14 @@
 package com.nuvio.app.features.settings
 
+import nuvio.composeapp.generated.resources.settings_day_two_description
+import nuvio.composeapp.generated.resources.settings_day_two_title
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
+import com.nuvio.app.features.notifications.DayTwoState
+import com.nuvio.app.features.notifications.DayTwoNudge
+import nuvio.composeapp.generated.resources.compose_livetv_guide_later
+import nuvio.composeapp.generated.resources.compose_livetv_guide_earlier
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +23,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -112,6 +119,9 @@ internal class NotificationsSettingsActions(
     val setPrivateNames: (Boolean) -> Unit,
     val setShowAlert: (contentType: String, contentId: String, title: String, on: Boolean) -> Unit,
     val sendTest: () -> Unit,
+    /** DR-57: the day-2 "what's on your channels" switch, shown only while a new install's day two is ahead. */
+    val dayTwoState: StateFlow<DayTwoState?> = DayTwoNudge.state,
+    val setDayTwo: (Boolean) -> Unit = DayTwoNudge::setEnabled,
 ) {
     companion object {
         val Default = NotificationsSettingsActions(
@@ -176,6 +186,18 @@ internal fun LazyListScope.notificationsSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = actions.setAskAtEndOfEpisode,
                 )
+                val dayTwo by actions.dayTwoState.collectAsStateWithLifecycle()
+                val dayTwoNow = dayTwo
+                if (dayTwoNow != null && dayTwoNow.isNewInstall && !dayTwoNow.done) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_day_two_title),
+                        description = stringResource(Res.string.settings_day_two_description),
+                        checked = dayTwoNow.enabled,
+                        isTablet = isTablet,
+                        onCheckedChange = actions.setDayTwo,
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_notifications_private_names_title),
@@ -522,18 +544,22 @@ internal fun TimeStepperRow(
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.Medium,
         )
-        IconButton(onClick = { onChange(AlertClock.step(minute, -1)) }) {
-            Icon(Icons.Default.Remove, contentDescription = null, tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Remove,
+            contentDescription = stringResource(Res.string.compose_livetv_guide_earlier),
+            onClick = { onChange(AlertClock.step(minute, -1)) },
+        )
         Text(
             text = AlertClock.hhmm(minute),
             style = MaterialTheme.typography.titleMedium,
             color = tokens.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
         )
-        IconButton(onClick = { onChange(AlertClock.step(minute, 1)) }) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = tokens.colors.textPrimary)
-        }
+        NuvioIconActionButton(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(Res.string.compose_livetv_guide_later),
+            onClick = { onChange(AlertClock.step(minute, 1)) },
+        )
     }
 }
 

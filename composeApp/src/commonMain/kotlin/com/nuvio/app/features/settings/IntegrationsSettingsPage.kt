@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.lazy.LazyListScope
 import com.nuvio.app.core.build.AppFeaturePolicy
 import nuvio.composeapp.generated.resources.compose_settings_page_debrid
@@ -83,6 +85,24 @@ internal fun LazyListScope.integrationsContent(
                         description = stringResource(Res.string.ms_settings_integrations_description),
                         isTablet = isTablet,
                         onClick = onMediaServersClick,
+                    )
+                }
+            }
+        }
+    }
+    // Fork: Settings › Assistant. Opens Ask on its settings page (ChatGPT connection, chats, watch-history sharing).
+    // Absent where Ask is unavailable (kids profile, self-hosted backend, or no surface registered).
+    item {
+        val ask = androidx.compose.runtime.remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
+        if (ask != null) {
+            val available by ask.available.collectAsStateWithLifecycle()
+            if (available) {
+                SettingsGroup(isTablet = isTablet) {
+                    SettingsNavigationRow(
+                        title = "Assistant",
+                        description = "Ask: ChatGPT connection, chats and what it uses",
+                        isTablet = isTablet,
+                        onClick = ask::openSettings,
                     )
                 }
             }

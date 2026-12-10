@@ -43,6 +43,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
@@ -157,6 +159,8 @@ internal fun ProfilePopupContent(
                                             ProfilePopupItem(
                                                 name = profile?.name?.ifBlank { stringResource(Res.string.profile_label_number, profile.profileIndex) }
                                                     ?: stringResource(Res.string.compose_profile_add_profile),
+                                                kidsTag = if (profile?.isKids == true) stringResource(Res.string.profile_kids_tag) else null,
+                                                kidsProfileLabel = if (profile?.isKids == true) stringResource(Res.string.profile_kids) else null,
                                                 isActive = isActive,
                                                 isHovered = isHovered,
                                                 modifier = Modifier.weight(1f).onGloballyPositioned { coordinates ->
@@ -204,6 +208,9 @@ internal fun ProfilePopupContent(
 @Composable
 private fun ProfilePopupItem(
     name: String,
+    /** "Kids" under the name for a kids profile; null otherwise. */
+    kidsTag: String?,
+    kidsProfileLabel: String?,
     isActive: Boolean,
     isHovered: Boolean,
     modifier: Modifier,
@@ -213,7 +220,15 @@ private fun ProfilePopupItem(
     val tokens = MaterialTheme.nuvio
     val scale by animateFloatAsState(if (isHovered) 1.04f else 1f, tween(90), label = "profile_hover")
     Column(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier
+            .then(
+                if (kidsProfileLabel != null) {
+                    Modifier.semantics { contentDescription = "$name, $kidsProfileLabel" }
+                } else {
+                    Modifier
+                },
+            )
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(tokens.shapes.compactCard)
             .background(if (isHovered) tokens.colors.accent.copy(alpha = 0.14f) else Color.Transparent)
             .selectable(selected = isActive, onClick = onClick)
@@ -232,5 +247,15 @@ private fun ProfilePopupItem(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
+        kidsTag?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.colors.textMuted,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

@@ -26,7 +26,7 @@ internal object TelemetrySendPolicy {
     )
 
     /** Alert choices and outcomes: a handful per person, never an error, never a trail. Declared before its use below. */
-    private val alertSendEvents = setOf("alert_setting_changed", "alert_permission_result", "alert_aftermath")
+    private val alertSendEvents = setOf("alert_setting_changed", "alert_permission_result", "alert_aftermath", "day_two_nudge")
 
     /** One-time funnel events and the alert choices: sent on purpose (a handful per person), never an error, never a trail. */
     val explicitSendEvents: Set<String> = setOf(FirstRunFunnel.EVENT) + alertSendEvents

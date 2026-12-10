@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioPrimaryButton
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
@@ -170,7 +169,7 @@ internal fun WatchCard(
     when (ui) {
         is WatchUi.Browsing -> Column {
             WatchPlayButton(WatchRowText.play(ui.offer.channelName)) { onPlay(ui.offer) }
-            TextButton(onClick = onFindChannels, contentPadding = PaddingValues(0.dp)) { Text("Find other channels") }
+            NuvioActionLabel(text = "Find other channels", onClick = onFindChannels, modifier = Modifier.padding(vertical = NuvioTokens.Space.s8))
         }
         is WatchUi.Watching -> Column {
             Text("Your channel playing here", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.nuvio.colors.textMuted)
@@ -183,7 +182,7 @@ internal fun WatchCard(
         else -> BlockCard("Watch on your channels") {
             when (ui) {
                 WatchUi.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    NuvioLoadingIndicator(size = 18.dp)
                     Spacer(Modifier.width(NuvioTokens.Space.s8))
                     Text("Checking your channels…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)
                 }
@@ -199,7 +198,7 @@ internal fun WatchCard(
                 }
                 WatchUi.LookupFailed -> Column {
                     Text("Couldn't check your channels.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)
-                    TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) { Text("Retry") }
+                    NuvioActionLabel(text = "Retry", onClick = onRetry, modifier = Modifier.padding(vertical = NuvioTokens.Space.s8))
                 }
                 else -> {}
             }

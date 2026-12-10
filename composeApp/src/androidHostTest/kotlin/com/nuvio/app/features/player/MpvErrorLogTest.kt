@@ -27,12 +27,32 @@ class MpvErrorLogTest {
     }
 
     @Test
+    fun liveOpenRefusedByTheHostIsReportedAsANetworkCause() {
+        // Sim pass 12-09 F-2: a live channel whose host refused the connection read "The provider's server sent no
+        // video" after ~69 s of reconnects, because END_FILE carries only "loading failed" and FFmpeg's tcp line
+        // was dropped. The connect failure names the cause; the open must report it.
+        val log = MpvErrorLog()
+        log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "tcp: Connection to tcp://127.0.0.1:9 failed: Connection refused")
+        assertTrue(mpvLiveEndFileNamesNetworkCause(true, false, "error", log.logLine()))
+        assertFalse(log.logLine().orEmpty().contains("127.0.0.1"), "no host in the kept line")
+        val resolve = MpvErrorLog()
+        resolve.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "tcp: Failed to resolve hostname bad.example: Name or service not known")
+        assertEquals("[ffmpeg] Failed to resolve hostname", resolve.logLine())
+        assertTrue(mpvLiveEndFileNamesNetworkCause(true, false, "error", resolve.logLine()))
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "eof", log.logLine()), "a clean end is the freeze ladder's")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, true, "error", log.logLine()), "a played stream that drops keeps the freeze ladder")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(false, false, "error", log.logLine()), "VOD has its own error path")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "error", "[ffmpeg] http: HTTP error 458 "), "a status is reported as a status")
+        assertFalse(mpvLiveEndFileNamesNetworkCause(true, false, "error", null))
+    }
+
+    @Test
     fun theGenericFfmpegModuleKeepsOnlyTheHttpStatusLine() {
         // The live-open window lets module "ffmpeg" through: its tcp/tls/hls warnings carry hosts and segment URLs.
         val log = MpvErrorLog()
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "tcp: Connection to tcp://203.0.113.9:8080 failed: Connection refused")
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "hls: keepalive request failed for 'seg1.ts' with error: Connection reset")
-        assertNull(log.logLine(), "no non-status ffmpeg line is kept")
+        assertEquals("[ffmpeg] Connection refused", log.logLine(), "a refused connect keeps only its cause, never the host")
         log.onLog("ffmpeg", MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN, "http: HTTP error 458 ")
         assertEquals(458, mpvHttpStatusCode(log.logLine()))
         assertFalse(log.logLine().orEmpty().contains("203.0.113.9"))
@@ -313,5 +333,27 @@ class MpvErrorLogTest {
         val line = log.logLine().orEmpty()
         assertTrue("HTTP error 458" in line, "the status survives: $line")
         assertFalse("example.com" in line || "other.net" in line, "no host survives: $line")
+    }
+
+    @Test
+    fun curlConnectFailureNamesANetworkCause() {
+        // F-2 (sim pass 12-09): libcurl's refused open is "[curl] error: Could not connect to server" (curl 8.23
+        // wording; older curl says "Couldn't"), and END_FILE only "loading failed". It must reach the live screen as a
+        // network cause, not "the provider's server sent no video".
+        for (text in listOf("error: Could not connect to server", "error: Couldn't connect to server", "error: Could not resolve hostname")) {
+            val log = MpvErrorLog()
+            log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, text)
+            val line = log.logLine()
+            assertTrue(mpvLiveEndFileNamesNetworkCause(isLive = true, started = false, endReason = "error", logLine = line), "$text -> $line")
+        }
+    }
+
+    @Test
+    fun curlModuleKeepsOnlyTheCauseOrTheStatus() {
+        val log = MpvErrorLog()
+        log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "Server sent back no data at offset 0")
+        assertNull(log.logLine(), "a curl line naming no cause is dropped")
+        log.onLog("curl", MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR, "HTTP error 458")
+        assertEquals(458, mpvHttpStatusCode(log.logLine()), "the status survives from curl too")
     }
 }

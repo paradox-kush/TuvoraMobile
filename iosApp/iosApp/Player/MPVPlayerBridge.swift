@@ -29,13 +29,14 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, NuvioPlayerPropert
     /// NuvioPlayerLinkReconnectBridge (Kotlin, hand-mirrored): the `stream-lavf-o` the NEXT loadfile opens
     /// with. A single-use Stalker link gets reconnect=0 (LiveLinkReconnectPolicy); stored, then applied in startLoad.
     func setStreamLavfOptions(options: String) { ensurePlayerViewController().streamLavfOptions = options }
-    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?) {
+    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startOption: String?, lavfOptions: String?) {
         ensurePlayerViewController().loadFile(
             videoUrl,
             audioUrl: audioUrl,
             requestHeaders: parseRequestHeaders(headersJson),
             subtitles: parseSubtitles(subtitlesJson),
-            startOption: startOption
+            startOption: startOption,
+            lavfOptions: lavfOptions ?? ""
         )
     }
 
@@ -332,6 +333,8 @@ private struct PendingLoadRequest {
     let subtitles: [PluginSubtitle]
     /// mpv per-file `start=` option for a resume (see Kotlin MpvStartPosition), or nil.
     let startOption: String?
+    /// libmpv `demuxer-lavf-o` (ClearKey keys for FFmpeg's DASH/MP4 demuxers), "" to clear it.
+    let lavfOptions: String
     let queuedAtUptime: TimeInterval
 }
 
@@ -938,13 +941,14 @@ final class MPVPlayerViewController: UIViewController {
 
     // MARK: - Playback API
 
-    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startOption: String? = nil) {
+    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startOption: String? = nil, lavfOptions: String = "") {
         let request = PendingLoadRequest(
             urlString: urlString,
             audioUrl: audioUrl,
             requestHeaders: requestHeaders,
             subtitles: subtitles,
             startOption: startOption,
+            lavfOptions: lavfOptions,
             queuedAtUptime: ProcessInfo.processInfo.systemUptime
         )
 
@@ -987,6 +991,8 @@ final class MPVPlayerViewController: UIViewController {
         // Same serial mpv queue as the loadfile below, so the new file opens with it. A global (not a
         // per-file loadfile option), so retry()/rejoin reloads of this source keep it.
         setStringProperty("stream-lavf-o", streamLavfOptions)
+        // ClearKey keys for FFmpeg's DASH/MP4 demuxers; global like the headers, so set (or cleared) per file.
+        setStringProperty("demuxer-lavf-o", request.lavfOptions)
         isPlayerLoading = true
         isPlayerEnded = false
         // A resume opens the file AT the position (`start=`): a seek sent before playback is
@@ -999,11 +1005,8 @@ final class MPVPlayerViewController: UIViewController {
         } else {
             command("loadfile", args: [request.urlString, "replace"])
         }
-        if let audioUrl = request.audioUrl, !audioUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.command("audio-add", args: [audioUrl, "select"], checkForErrors: false)
-            }
-        }
+        // A split source's audio arrives inside the loadfile options (`audio-files-append`, Kotlin MpvExternalAudio).
+        // No post-load `audio-add`: mpv refuses it while this loadfile is pending, which left trailers silent.
     }
 
     private func isViewportReadyForPlayback(queuedAtUptime: TimeInterval) -> Bool {
@@ -1222,14 +1225,12 @@ final class MPVPlayerViewController: UIViewController {
         }
         var title: String?
         var language: String?
-        let count = getInt("track-list/count")
-        for i in stride(from: count - 1, through: 0, by: -1) {
-            guard (getString("track-list/\(i)/type") ?? "") == "sub",
-                  getFlag("track-list/\(i)/external"),
-                  getString("track-list/\(i)/external-filename") == replacedUrl else { continue }
-            title = getString("track-list/\(i)/title") ?? (replacedUrl as NSString).lastPathComponent
-            language = getString("track-list/\(i)/lang")
-            break
+        // B212/B303 audit: runs on Main (Kotlin AutoSync), so the tracks come from the observed shadow,
+        // never ~5 synchronous mpv reads per track behind the core lock a stalled demuxer holds.
+        let tracks = propertyShadow.snapshot.tracks
+        if let replaced = tracks.last(where: { $0.type == "sub" && $0.external && $0.externalFilename == replacedUrl }) {
+            title = replaced.title.isEmpty ? (replacedUrl as NSString).lastPathComponent : replaced.title
+            language = replaced.lang.isEmpty ? nil : replaced.lang
         }
         var args: [String?] = [path, "cached"]
         if let title {
@@ -1239,15 +1240,13 @@ final class MPVPlayerViewController: UIViewController {
         command("sub-add", args: args, checkForErrors: false)
 
         let earlierCopyPrefix = (path as NSString).deletingLastPathComponent + "/autosync_"
-        let updatedCount = getInt("track-list/count")
-        for i in stride(from: updatedCount - 1, through: 0, by: -1) {
-            guard (getString("track-list/\(i)/type") ?? "") == "sub",
-                  getFlag("track-list/\(i)/external"),
-                  let filename = getString("track-list/\(i)/external-filename"),
+        // The new track is excluded by name (filename != path) and is queued behind this sub-add anyway.
+        for track in tracks.reversed() {
+            let filename = track.externalFilename
+            guard track.type == "sub", track.external, !filename.isEmpty,
                   filename != path,
                   filename == replacedUrl || filename.hasPrefix(earlierCopyPrefix) else { continue }
-            let id = getInt("track-list/\(i)/id")
-            command("sub-remove", args: ["\(id)"], checkForErrors: false)
+            command("sub-remove", args: ["\(track.id)"], checkForErrors: false)
         }
     }
 
@@ -1467,7 +1466,9 @@ final class MPVPlayerViewController: UIViewController {
         cachedEofReached = eofReached
         durationMs = Int64(duration * 1000)
         positionMs = Int64(max(position, 0) * 1000)
-        bufferedMs = Int64(max(position + cached, 0) * 1000)
+        // B258: demuxer-cache-time is the LAST buffered timestamp (mpv manual: "returns the last timestamp of buffered
+        // data"), not a duration, so adding the position doubled it and the freeze policy always took its 2 s fast path.
+        bufferedMs = Int64(max(cached, position, 0) * 1000)
         currentSpeed = Float(speed > 0 ? speed : 1.0)
 
         // PiP frame capture reads position and frame rate for every CMSampleBuffer it enqueues.

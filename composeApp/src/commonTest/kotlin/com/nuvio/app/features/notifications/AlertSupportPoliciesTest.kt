@@ -81,6 +81,35 @@ class AlertSupportPoliciesTest {
     }
 
     @Test
+    fun `a day two heads-up after its programme started is dropped`() {
+        val decision = FireTimeGate.decide(
+            at(2026, 11, 20, 20, 5), ny, quiet(), lastOpenedAt = null, expiresAt = at(2026, 11, 20, 20, 0),
+        )
+        assertEquals(FireDecision.Skip, decision)
+    }
+
+    @Test
+    fun `a day two heads-up in quiet hours is dropped not delayed`() {
+        val decision = FireTimeGate.decide(
+            at(2026, 11, 20, 23, 15), ny, quiet(), lastOpenedAt = null, expiresAt = at(2026, 11, 20, 23, 30),
+        )
+        assertEquals(FireDecision.Skip, decision)
+    }
+
+    @Test
+    fun `a day two heads-up never joins another alert on the same day`() {
+        val decision = FireTimeGate.decide(
+            at(2026, 11, 20, 19, 45), ny, quiet(), lastOpenedAt = null,
+            lastAlertSentAt = at(2026, 11, 20, 9, 0), expiresAt = at(2026, 11, 20, 20, 0),
+        )
+        assertEquals(FireDecision.Skip, decision)
+        val alone = FireTimeGate.decide(
+            at(2026, 11, 20, 19, 45), ny, quiet(), lastOpenedAt = null, expiresAt = at(2026, 11, 20, 20, 0),
+        )
+        assertEquals(FireDecision.Send, alone)
+    }
+
+    @Test
     fun `an alert delivered late into quiet hours waits for the morning`() {
         val decision = FireTimeGate.decide(at(2026, 11, 20, 23, 15), ny, quiet(), lastOpenedAt = null)
         assertEquals(FireDecision.DelayUntil(at(2026, 11, 21, 8, 0)), decision)

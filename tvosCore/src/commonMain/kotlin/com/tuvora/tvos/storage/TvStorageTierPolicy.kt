@@ -49,6 +49,9 @@ object TvStorageTierPolicy {
 
     private val durablePrefixes = listOf(
         "server_", "tuvora.telemetry.", "custom_poster_", "tmdb_", "mdblist_", "debrid_",
+        // Ask: the data-notice version and each profile's watch-history switch — a purge must never turn a switched-off
+        // share back on (TvAskStorage). The ChatGPT sign-in is NOT here: it lives only in the Keychain.
+        "tuvora.assistant.",
         // player preference keys (PlayerSettingsStorage / PlayerTrackPreferenceStorage)
         "preferred_", "secondary_preferred_", "subtitle_", "ios_", "stream_auto_play_", "stream_reuse_",
         "next_episode_", "auto_skip_", "skip_intro_", "hold_to_speed_", "resize_mode", "playback_brightness",

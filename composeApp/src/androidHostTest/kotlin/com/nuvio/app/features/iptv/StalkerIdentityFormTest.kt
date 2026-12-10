@@ -35,10 +35,10 @@ class StalkerIdentityFormTest {
 
     @Volatile private var saved = false
 
-    private fun showForm() {
+    private fun showForm(deviceId: String = "", sendDeviceId: Boolean = false) {
         val account = XtreamAccount(id = "stalker|http://portal.example.test|00:1A:79:AB:CD:EF",
             name = "Portal", baseUrl = "http://portal.example.test", username = "", password = "",
-            sourceType = SOURCE_TYPE_STALKER, macAddress = "00:1A:79:AB:CD:EF", sendDeviceId = false)
+            sourceType = SOURCE_TYPE_STALKER, macAddress = "00:1A:79:AB:CD:EF", sendDeviceId = sendDeviceId, deviceId = deviceId)
         XtreamRepository.installAccountsForTest(listOf(account))
         XtreamRepository.persistWriteForTest = { _, _ -> }
         XtreamRepository.verifyForTest = { Result.success(Unit) }
@@ -47,6 +47,29 @@ class StalkerIdentityFormTest {
             val state by XtreamRepository.uiState.collectAsState()
             NuvioTheme { LazyColumn { xtreamAddPlaylistContent(false, state, { saved = true }) } }
         }
+    }
+
+    // UX146: identity fields start collapsed on a default account; values survive collapse and save.
+    @Test fun advancedStartsCollapsedAndSavedValuesSurviveCollapse() {
+        showForm(sendDeviceId = true)
+        compose.onNodeWithText("Serial number (optional)").assertDoesNotExist()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Serial number (optional)").performScrollTo().assertExists()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Serial number (optional)").assertDoesNotExist()
+        compose.onNodeWithText("Save changes").performScrollTo().performClick()
+        compose.waitUntil(10_000) { saved }
+        compose.runOnIdle { assertTrue(XtreamRepository.uiState.value.accounts.single().sendDeviceId) }
+    }
+
+    @Test fun advancedOpensByItselfWhenAnIdentityValueIsSaved() {
+        showForm(deviceId = "existing-box-id", sendDeviceId = true)
+        compose.onNodeWithText("existing-box-id").performScrollTo().assertExists()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Serial number (optional)").assertDoesNotExist()
+        compose.onNodeWithText("Save changes").performScrollTo().performClick()
+        compose.waitUntil(10_000) { saved }
+        compose.runOnIdle { kotlin.test.assertEquals("existing-box-id", XtreamRepository.uiState.value.accounts.single().deviceId) }
     }
 
     @Test fun savingWithoutChangingToggleKeepsSignatureDisabled() {

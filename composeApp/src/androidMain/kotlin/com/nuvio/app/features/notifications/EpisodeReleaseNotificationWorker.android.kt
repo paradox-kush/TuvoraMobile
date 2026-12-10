@@ -54,6 +54,9 @@ class EpisodeReleaseNotificationWorker(
                 lastOpenedAt = lastOpened,
                 isAwayReminder = inputData.getBoolean(EpisodeReleaseNotificationPlatform.workerAwayReminderKey, false),
                 lastAlertSentAt = lastAlertSent,
+                expiresAt = inputData.getLong(EpisodeReleaseNotificationPlatform.workerExpiresAtKey, 0L)
+                    .takeIf { it > 0L }
+                    ?.let { Instant.fromEpochMilliseconds(it) },
             )
         ) {
             FireDecision.Skip -> return Result.success()

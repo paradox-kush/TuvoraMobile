@@ -30,9 +30,9 @@ data class StalkerStreamHeaders(
     val public: Map<String, String>,
     val originBound: Map<String, String>,
     /**
-     * A portal-host stream with no playlist UA override, opened with either profile: if it is rejected before its
-     * first frame, a live tune may try the other profile once ([StalkerStreamFallback]). False for a foreign host
-     * (always neutral) or an override (the viewer's choice is never second-guessed).
+     * A stream with no playlist UA override, opened with either profile: if it is refused before its first frame, a
+     * live tune may try the other profile once ([StalkerStreamFallback]). False for an override (the viewer's choice
+     * is never second-guessed). B275: a foreign host may try it too (it only ever gets the User-Agent pair).
      */
     val profileFallback: Boolean = false,
 ) {
@@ -96,18 +96,26 @@ object StalkerStreamHeaderPolicy {
     ): StalkerStreamHeaders {
         val override = userAgentOverride?.trim()?.takeIf { it.isNotEmpty() }
         val portalHost = isCredentialSafe(identity.portalBaseUrl, streamUrl)
-        if (profile == StalkerStreamProfile.NEUTRAL || !portalHost) {
+        // Not on the portal host: the MAG User-Agent pair may go only to a plain http(s) stream, and only when the
+        // viewer set no UA of their own (an override there keeps the pre-B275 player profile). Anything else fails closed.
+        val foreignNeutral = !portalHost && (override != null || !isHttpUrl(streamUrl))
+        if (profile == StalkerStreamProfile.NEUTRAL || foreignNeutral) {
             return StalkerStreamHeaders(
                 public = linkedMapOf("User-Agent" to (override ?: PLAYER_USER_AGENT), "Accept" to "*/*"),
                 originBound = emptyMap(),
-                profileFallback = portalHost && override == null,
+                profileFallback = override == null && (portalHost || isHttpUrl(streamUrl)),
             )
         }
-        val origin = originOf(identity.portalBaseUrl)
         val public = linkedMapOf(
             "User-Agent" to (override ?: identity.magUserAgent),
             "X-User-Agent" to identity.xUserAgent,
         ).filterValues { it.isNotBlank() }
+        // B275: a stream on another host may be gated on the set-top-box User-Agent too; the pair is not a credential,
+        // so it goes there, and the mac cookie, token and portal Referer/Origin never do.
+        if (!portalHost) {
+            return StalkerStreamHeaders(public = public, originBound = emptyMap(), profileFallback = override == null)
+        }
+        val origin = originOf(identity.portalBaseUrl)
         val originBound = buildMap {
             put("Cookie", identity.cookie)
             identity.token?.takeIf { it.isNotEmpty() }?.let { put("Authorization", "Bearer $it") }
@@ -131,6 +139,10 @@ object StalkerStreamHeaderPolicy {
      */
     fun mayCarryCredentialsTo(originUrl: String?, hopUrl: String?): Boolean =
         PlaybackCredentialScope.isCredentialSafe(originUrl, hopUrl)
+
+    private val HTTP_URL = Regex("""^https?://[^/?#\s]+""", RegexOption.IGNORE_CASE)
+
+    private fun isHttpUrl(url: String): Boolean = HTTP_URL.containsMatchIn(url.trim())
 
     /** `scheme://host[:port]` of [baseUrl] (already normalised, so this only drops a path or trailing slash). */
     private fun originOf(baseUrl: String): String {

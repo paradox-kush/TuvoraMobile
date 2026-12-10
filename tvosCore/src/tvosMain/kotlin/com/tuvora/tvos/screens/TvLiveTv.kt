@@ -76,6 +76,8 @@ object TvIptvBrowse {
         val fallback = com.nuvio.app.features.iptv.stalker.StalkerStreamFallback(LiveTvData.playlistIdOf(contentId))
         val source = LiveTvData.resolveSource(contentId, name, logo, stalkerProfile = fallback.profile) ?: return null
         fallback.onOpened(source.profileFallback)
+        // B275: the failure report's Stalker identity / link / host categories for this tune (empty clears).
+        com.nuvio.app.core.telemetry.api.PlaybackFailureContext.setLive(source.failureFacts)
         val launch = PlayerLaunch(
             profileId = ProfileRepository.activeProfileId,
             title = name,
@@ -93,7 +95,10 @@ object TvIptvBrowse {
         )
         return liveSession(launch, source.singleUseLink) {
             LiveTvData.resolveSource(contentId, name, logo, forceMint = true, stalkerProfile = fallback.profile)
-                ?.also { fallback.onOpened(it.profileFallback) }
+                ?.also {
+                    fallback.onOpened(it.profileFallback)
+                    com.nuvio.app.core.telemetry.api.PlaybackFailureContext.setLive(it.failureFacts)
+                }
                 ?.let { TvResolvedSource(it.url, it.headers) }
         }.bindIdentityFallback(fallback)
     }

@@ -2,6 +2,7 @@ package com.nuvio.app.core.telemetry.internal
 
 import android.app.Activity
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.nuvio.app.core.telemetry.api.QaMirror
@@ -24,7 +25,9 @@ object AndroidTelemetry {
         // SDK is never set up (configurePostHog), so the lab's runs send nothing at all.
         val qaLab = TelemetryLabGate.isLab(AndroidProcFacts.readQaLabProperty())
         if (qaLab) Log.i(QaMirror.TAG, QA_LAB_LINE)
-        TelemetryRuntime.start(AndroidTelemetryHost(app), qaLab)
+        // Host unit test (Robolectric): silent service, no SDK (configurePostHog), so a test run sends nothing.
+        val host = AndroidTelemetryHost(app)
+        TelemetryRuntime.start(if (isHostTest()) LabSilentTelemetryHost(host) else host, qaLab)
         installCrashHandler()
         trackForeground(app)
     }
@@ -47,6 +50,8 @@ object AndroidTelemetry {
     fun configurePostHog(app: Application, crashReportsEnabled: Boolean) {
         // QA lab: no SDK at all. Its static calls are no-ops until set up, and the service's host is already silent.
         if (TelemetryRuntime.qaLab) return
+        // Host unit test: never the production SDK (it would ship fake `robolectric` devices to the real project).
+        if (isHostTest()) return
         AndroidPostHogSetup.setup(app, crashReportsEnabled)
         // Re-wrap now that the SDK has installed its handler, then register super properties (needs a set-up SDK).
         installCrashHandler()
@@ -54,9 +59,11 @@ object AndroidTelemetry {
     }
 
     fun setOptIn(enabled: Boolean) {
-        if (TelemetryRuntime.qaLab) return
+        if (TelemetryRuntime.qaLab || isHostTest()) return
         AndroidPostHogSetup.setOptIn(enabled)
     }
+
+    private fun isHostTest(): Boolean = AndroidHostTestGate.isHostTest(Build.FINGERPRINT)
 
     /** One logcat line (tag `TuvoraQa`) so the lab can assert the switch took: the app saw the flag and sends nothing. */
     private const val QA_LAB_LINE = """{"ev":"qa_lab","telemetry":"off"}"""

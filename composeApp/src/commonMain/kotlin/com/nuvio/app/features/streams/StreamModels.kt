@@ -253,6 +253,8 @@ data class StreamBehaviorHints(
     val videoSize: Long? = null,
     val filename: String? = null,
     val proxyHeaders: StreamProxyHeaders? = null,
+    // ClearKey DRM pairs as `kid:key,kid:key` (hex), see [toStreamClearKeys].
+    val clearKeys: String? = null,
 )
 
 data class StreamProxyHeaders(
@@ -377,7 +379,13 @@ data class StreamsUiState(
     val isDirectAutoPlayFlow: Boolean = false,
     val showDirectAutoPlayOverlay: Boolean = false,
     val overlayMessage: String? = null,
+    /** Ordering inputs of this load; lets the inline "IPTV first" switch re-order the list in place. */
+    val orderContext: StreamOrderContext? = null,
 ) {
+    /** F100: the inline "IPTV first" switch shows only when IPTV and add-on sources are both listed. */
+    val showIptvFirstSwitch: Boolean
+        get() = IptvFirstSwitchPolicy.shouldShow(groups, orderContext?.iptvGroupIds.orEmpty())
+
     fun withSelectedFilter(addonId: String?): StreamsUiState =
         copy(selectedFilter = addonId, filterTouched = true)
 

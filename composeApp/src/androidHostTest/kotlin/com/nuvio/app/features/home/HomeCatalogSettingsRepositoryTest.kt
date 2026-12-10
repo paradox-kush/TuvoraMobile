@@ -31,6 +31,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -344,6 +345,115 @@ class HomeCatalogSettingsRepositoryTest {
             types = listOf("movie"),
             catalogs = ids.map { id -> AddonCatalog(type = "movie", id = id, name = id.uppercase()) },
             transportUrl = "https://example.com",
+        ),
+    )
+
+    @Test
+    fun followAddonsOrderShowsTheAddonOrderAndKeepsTheCustomOrder() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        assertEquals(listOf("b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+        assertTrue(HomeCatalogSettingsRepository.uiState.value.items.none { it.canReorder })
+        assertEquals(
+            listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"),
+            HomeCatalogSettingsRepository.snapshot().preferences.entries.sortedBy { it.value.order }.map { it.key },
+        )
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(false)
+
+        assertEquals(listOf("b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+    }
+
+    @Test
+    fun followAddonsOrderMovesACollectionOverAWholeAddon() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.syncCollections(listOf(collection()))
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1", "collection_favorites"), itemKeys())
+
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 3, toIndex = 2)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "collection_favorites", "b:movie:b1"), itemKeys())
+
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 1)
+        assertEquals(listOf("collection_favorites", "a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+    }
+
+    @Test
+    fun followAddonsOrderIsRestoredFromStorage() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.moveByIndex(fromIndex = 2, toIndex = 0)
+        HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+
+        HomeCatalogSettingsRepository.onProfileChanged()
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+
+        assertTrue(HomeCatalogSettingsRepository.uiState.value.followAddonsOrder)
+        assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+    }
+
+    @Test
+    fun moveByKeyMovesACatalogButNotAPinnedCollection() {
+        HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+        HomeCatalogSettingsRepository.syncCollections(listOf(collection().copy(pinToTop = true)))
+        assertEquals(listOf("collection_favorites", "a:movie:a1", "a:movie:a2", "b:movie:b1"), itemKeys())
+
+        assertTrue(HomeCatalogSettingsRepository.moveByKey("b:movie:b1", "a:movie:a1"))
+        assertEquals(listOf("collection_favorites", "b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+
+        assertFalse(HomeCatalogSettingsRepository.moveByKey("b:movie:b1", "collection_favorites"))
+        assertFalse(HomeCatalogSettingsRepository.moveByKey("collection_favorites", "a:movie:a1"))
+        assertEquals(listOf("collection_favorites", "b:movie:b1", "a:movie:a1", "a:movie:a2"), itemKeys())
+    }
+
+    @Test
+    fun followAddonsOrderKeepsContributedRowsAndMovesThemLikeCollections() {
+        com.nuvio.app.core.contracts.HomeSectionContributorRegistry.resetForTest()
+        try {
+            val declared = com.nuvio.app.core.contracts.ContributedRowDeclaration("ms:jellyfin:m1:next_up", "Next Up", "Home server")
+            com.nuvio.app.core.contracts.HomeSectionContributorRegistry.register(FakeRows(listOf(declared)))
+            HomeCatalogSettingsRepository.syncCatalogs(twoAddons())
+            HomeCatalogSettingsRepository.setFollowAddonsOrder(true)
+
+            // A media server's row is not an add-on catalog: it must not drop out of the add-on order.
+            assertEquals(listOf("a:movie:a1", "a:movie:a2", "b:movie:b1", "ms:jellyfin:m1:next_up"), itemKeys())
+            assertTrue(HomeCatalogSettingsRepository.uiState.value.items.last().canReorder)
+
+            // ...and it moves over a whole add-on block, like a collection.
+            HomeCatalogSettingsRepository.moveByIndex(fromIndex = 3, toIndex = 2)
+            assertEquals(listOf("a:movie:a1", "a:movie:a2", "ms:jellyfin:m1:next_up", "b:movie:b1"), itemKeys())
+            assertEquals(
+                itemKeys(),
+                HomeCatalogSettingsRepository.snapshot().preferences.entries.sortedBy { it.value.order }.map { it.key },
+            )
+        } finally {
+            com.nuvio.app.core.contracts.HomeSectionContributorRegistry.resetForTest()
+        }
+    }
+
+    private fun itemKeys() = HomeCatalogSettingsRepository.uiState.value.items.map { it.key }
+
+    private fun twoAddons() = listOf(
+        catalogAddon(id = "a", catalogIds = listOf("a1", "a2")),
+        catalogAddon(id = "b", catalogIds = listOf("b1")),
+    )
+
+    private fun catalogAddon(id: String, catalogIds: List<String>) = ManagedAddon(
+        manifestUrl = "https://$id.example.com/manifest.json",
+        manifest = AddonManifest(
+            id = id,
+            name = id,
+            description = "",
+            version = "1",
+            resources = emptyList(),
+            types = listOf("movie"),
+            catalogs = catalogIds.map { AddonCatalog(type = "movie", id = it, name = it) },
+            transportUrl = "https://$id.example.com",
         ),
     )
 

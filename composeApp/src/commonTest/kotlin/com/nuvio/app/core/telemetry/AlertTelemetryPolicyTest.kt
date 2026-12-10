@@ -17,6 +17,7 @@ class AlertTelemetryPolicyTest {
             "alert_setting_changed" to mapOf<String, Any>("setting" to "all_paused", "value" to "on"),
             "alert_permission_result" to mapOf("result" to "denied", "entry" to "chip"),
             "alert_aftermath" to mapOf("delivered" to 2, "acted" to 1, "backoff_tier" to 0),
+            "day_two_nudge" to mapOf("step" to "planned"),
         )
         for ((event, props) in events) {
             assertEquals(SendDecision.SEND, TelemetrySendPolicy.decide(event, props), event)

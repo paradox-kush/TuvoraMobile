@@ -179,7 +179,6 @@ internal fun LiveFullscreenControls(
                 trackTick++
             },
             onAddonSubtitleSelected = {},
-            onFetchAddonSubtitles = {},
             onStyleChanged = { style ->
                 PlayerSettingsRepository.setSubtitleStyle(style)
                 controller?.applySubtitleStyle(style)

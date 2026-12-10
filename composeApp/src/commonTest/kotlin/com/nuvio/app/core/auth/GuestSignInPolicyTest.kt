@@ -1,0 +1,42 @@
+package com.nuvio.app.core.auth
+
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Sim pass 12-09 F-4: Ask's "Sign in to Tuvora" dead-ended for a Continue Without Account guest. */
+class GuestSignInPolicyTest {
+    private val guest = AuthState.Authenticated(userId = "g", email = null, isAnonymous = true)
+    private val member = AuthState.Authenticated(userId = "m", email = "a@b.c", isAnonymous = false)
+
+    @Test
+    fun aGuestIsOfferedSignInAndItsRequestOpensTheSignInScreen() {
+        assertTrue(GuestSignInPolicy.accountOffersSignIn(guest))
+        assertTrue(GuestSignInPolicy.requestOpensSignIn(guest))
+    }
+
+    @Test
+    fun aSignedOutViewerIsOfferedSignInButHasNoGuestToResume() {
+        assertTrue(GuestSignInPolicy.accountOffersSignIn(AuthState.Unauthenticated))
+        assertTrue(GuestSignInPolicy.requestOpensSignIn(AuthState.Unauthenticated))
+        assertFalse(GuestSignInPolicy.canResumeGuest(AuthState.Unauthenticated))
+    }
+
+    @Test
+    fun aSignedInMemberIsNeverSentToSignIn() {
+        assertFalse(GuestSignInPolicy.accountOffersSignIn(member))
+        assertFalse(GuestSignInPolicy.requestOpensSignIn(member))
+        assertFalse(GuestSignInPolicy.canResumeGuest(member))
+    }
+
+    @Test
+    fun backingOutOfSignInResumesTheSameGuestNotANewOne() {
+        assertTrue(GuestSignInPolicy.canResumeGuest(guest))
+    }
+
+    @Test
+    fun whileAuthIsLoadingNothingIsOffered() {
+        assertFalse(GuestSignInPolicy.accountOffersSignIn(AuthState.Loading))
+        assertFalse(GuestSignInPolicy.canResumeGuest(AuthState.Loading))
+    }
+}

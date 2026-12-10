@@ -190,6 +190,12 @@ internal class PlayerScreenRuntime(
      * [com.nuvio.app.core.analytics.LivePlaybackReconnector.status] on every live snapshot. Null otherwise.
      */
     var liveReconnectStatus by mutableStateOf<com.nuvio.app.core.analytics.LiveReconnectStatus?>(null)
+    /**
+     * The live picture has not moved past [com.nuvio.app.core.analytics.LiveStallWatch.INDICATOR_AFTER_MS]: the player
+     * shows a spinner even with its controls hidden (B315: a frozen picture with no sign of life). Mirrored from
+     * [com.nuvio.app.core.analytics.LivePlaybackReconnector.stall] on every live snapshot.
+     */
+    var liveStalled by mutableStateOf(false)
     /** Bumped by the viewer's Retry on that error; the live freeze ladder starts over on it (never on its own reconnects). */
     var liveUserRetryGeneration by mutableStateOf(0)
     /** A VOD start hit [VodStartDeadlinePolicy.FAIL_AFTER_MS] with no first frame: the error modal offers Retry. */
@@ -271,6 +277,10 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
     var nextEpisodePreloadJob by mutableStateOf<Job?>(null)
     var nextEpisodePreloadTriggered by mutableStateOf(false)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     // Bounded, URL-INDEPENDENT credential-refresh guard (see PlayerCredentialRefreshPolicy). A Stalker

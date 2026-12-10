@@ -34,26 +34,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +66,10 @@ import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioShelfSection
@@ -84,7 +79,9 @@ import com.nuvio.app.core.ui.NuvioViewAllPillSize
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.features.home.components.rememberHomeSkeletonBrush
 import com.nuvio.app.features.iptv.XtreamRepository
 import kotlinx.coroutines.CancellationException
@@ -191,7 +188,7 @@ fun SportsHubScreen(
     var leaguePage by remember { mutableStateOf<RadarLeague?>(null) }
     var fixturesPage by remember { mutableStateOf<SportsFixturesPage?>(null) }
 
-    // Tab re-select -> Sports root; Back from a sub-page -> root / one level up, never the Exit dialog (SportsNavPolicy).
+    // Tab re-select -> Sports root; Back from a sub-page -> one level up, never the Exit dialog (SportsNavPolicy).
     fun navState() = SportsNavState(
         browsing = browsing,
         browseCategoryOpen = browseCategory != null,
@@ -356,17 +353,26 @@ private fun SportsOverview(
         }
     }
     // The spotlight highlights the single most-relevant fixture: a live one if any, else the next up.
+    val feedStatus = RadarLoadPolicy.feed(
+        hasTargets = state.follows.isNotEmpty() || state.teamFollows.isNotEmpty() || featured.isNotEmpty(),
+        hasContent = upcoming.isNotEmpty(),
+        loading = state.loadingFixtures,
+        failed = state.fixturesFailed,
+    )
     val heroFixture = remember(upcoming, state, nowMs) {
         upcoming.firstOrNull { state.isLive(it, nowMs) } ?: upcoming.firstOrNull()
     }
     // Top search bar: sports, leagues, and teams in one place instead of nested add-sheets.
     var searchQuery by remember { mutableStateOf("") }
-    var searchLeaguesResult by remember { mutableStateOf<List<RadarLeague>>(emptyList()) }
-    var searchTeamsResult by remember { mutableStateOf<List<RadarTeam>>(emptyList()) }
+    // Null = that lane failed (RadarCatalogClient), so a failed search reads as a failure with Retry, never "nothing matches".
+    var searchLeaguesResult by remember { mutableStateOf<List<RadarLeague>?>(emptyList()) }
+    var searchTeamsResult by remember { mutableStateOf<List<RadarTeam>?>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    // Bumped by Retry: re-asks the same query (an event, never a timer).
+    var searchAttempt by remember { mutableStateOf(0) }
     val trimmedSearch = searchQuery.trim()
     val searchActive = trimmedSearch.length >= MIN_LEAGUE_QUERY
-    LaunchedEffect(trimmedSearch) {
+    LaunchedEffect(trimmedSearch, searchAttempt) {
         if (trimmedSearch.length < MIN_LEAGUE_QUERY) {
             searching = false
             searchLeaguesResult = emptyList()
@@ -395,9 +401,12 @@ private fun SportsOverview(
             modifier = Modifier.padding(start = NuvioTokens.Space.s16, end = 56.dp, top = NuvioTokens.Space.s8, bottom = NuvioTokens.Space.s8),
             trailingContent = if (searchQuery.isNotBlank()) {
                 {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    NuvioIconActionButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.nuvio.colors.textMuted,
+                        onClick = { searchQuery = "" },
+                    )
                 }
             } else {
                 null
@@ -501,10 +510,22 @@ private fun SportsOverview(
                         )
                     }
                 }
-            } else if (state.loadingFixtures && (state.follows.isNotEmpty() || featured.isNotEmpty())) {
-                item(key = "loading") {
+            } else when (feedStatus) {
+                RadarLoadPolicy.Status.Loading -> item(key = "loading") {
                     MatchRowSkeleton(sectionPadding = sectionPadding)
                 }
+                RadarLoadPolicy.Status.Failed -> item(key = "feed-failed") {
+                    // A failed feed is never drawn as an empty one (bounded-load rule). Retry is the user's event; the
+                    // 15-minute full refresh is unchanged (no new polling).
+                    HomeEmptyStateCard(
+                        title = "Couldn't load games",
+                        message = "Tuvora couldn't reach the sports schedule. Check your connection and try again.",
+                        actionLabel = "Retry",
+                        onActionClick = { RadarRepository.refreshFixtures(force = true) },
+                        modifier = Modifier.padding(horizontal = sectionPadding),
+                    )
+                }
+                else -> Unit
             }
             items(teamRows, key = { "team-${it.first.id}" }) { (team, fixtures) ->
                 NuvioShelfSection(
@@ -582,9 +603,11 @@ private fun SportsOverview(
         }
             if (searchActive) {
                 SportsSearchResults(
-                    leagues = searchLeaguesResult,
-                    teams = searchTeamsResult,
+                    leagues = searchLeaguesResult.orEmpty(),
+                    teams = searchTeamsResult.orEmpty(),
                     searching = searching,
+                    failed = RadarLoadPolicy.searchFailed(searchLeaguesResult, searchTeamsResult),
+                    onRetry = { searchAttempt++ },
                     query = trimmedSearch,
                     followedLeagueIds = state.followedLeagueIds,
                     followedTeamIds = state.followedTeamIds,
@@ -672,14 +695,14 @@ private fun BrowseHeader(title: String, onBack: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                // Explicit token color — LocalContentColor defaults to black on the dark bg here.
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        // Upstream's icon button (catalog B4), not NuvioBackButton: that one hides itself under iOS native navigation,
+        // which these in-tab sub-pages do not use, so it would leave them with no way back on iPhone.
+        NuvioIconActionButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            tint = MaterialTheme.nuvio.colors.textPrimary,
+            onClick = onBack,
+        )
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
@@ -762,38 +785,15 @@ private fun LeagueToggleList(
 ) {
     LazyColumn(contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(NuvioTokens.Space.s24))) {
         items(category.leagues, key = { it.id }) { league ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // Tap = go INSIDE the league (discovery); the switch is just for following.
-                    .clickable { onOpenLeague(league) }
-                    .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s10),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AsyncImage(
-                    model = league.badge,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                )
-                Spacer(Modifier.width(NuvioTokens.Space.s12))
-                Column(Modifier.weight(1f)) {
-                    Text(league.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    league.sport?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Switch(
-                    checked = league.id in state.followedLeagueIds,
-                    onCheckedChange = { RadarRepository.toggleFollow(league) },
-                    // Settings' switch palette (accent track) — never default M3 colors.
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.nuvio.colors.onAccent,
-                        checkedTrackColor = MaterialTheme.nuvio.colors.accent,
-                        uncheckedThumbColor = MaterialTheme.nuvio.colors.textMuted,
-                        uncheckedTrackColor = MaterialTheme.nuvio.colors.borderDefault,
-                    ),
-                )
-            }
+            // Upstream's toggle row (catalog C3). Tap the row = go INSIDE the league (discovery); the switch follows.
+            SettingsSwitchRow(
+                title = league.name,
+                description = league.sport,
+                checked = league.id in state.followedLeagueIds,
+                isTablet = false,
+                onRowClick = { onOpenLeague(league) },
+                onCheckedChange = { RadarRepository.toggleFollow(league) },
+            )
         }
     }
 }
@@ -810,7 +810,8 @@ private fun CategoryRowItem(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .then(
-                if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                // Upstream's selected mark (DialogOption, catalog K1): accent at the selected opacity.
+                if (selected) Modifier.background(MaterialTheme.nuvio.colors.accent.copy(alpha = MaterialTheme.nuvio.opacity.selected))
                 else Modifier
             )
             .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
@@ -875,30 +876,34 @@ private fun LeagueFixturesPage(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Text(
-                        if (league.id in state.followedLeagueIds) "Following" else "Follow",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Switch(
-                        checked = league.id in state.followedLeagueIds,
-                        onCheckedChange = { RadarRepository.toggleFollow(league) },
-                        modifier = Modifier.padding(start = NuvioTokens.Space.s8),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.nuvio.colors.onAccent,
-                            checkedTrackColor = MaterialTheme.nuvio.colors.accent,
-                            uncheckedThumbColor = MaterialTheme.nuvio.colors.textMuted,
-                            uncheckedTrackColor = MaterialTheme.nuvio.colors.borderDefault,
-                        ),
-                    )
                 }
             }
-            if (!loaded) {
-                item(key = "loading") {
+            item(key = "league-follow") {
+                SettingsSwitchRow(
+                    title = "Follow this league",
+                    description = "Its games show at the top of Sports.",
+                    checked = league.id in state.followedLeagueIds,
+                    isTablet = false,
+                    onCheckedChange = { RadarRepository.toggleFollow(league) },
+                )
+            }
+            when (RadarLoadPolicy.league(loaded = loaded, failed = league.id in state.failedLeagueIds)) {
+                RadarLoadPolicy.Status.Loading -> item(key = "loading") {
                     Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(strokeWidth = 2.dp)
+                        NuvioLoadingIndicator()
                     }
                 }
+                // Never a forever spinner: a failed league fetch offers Retry (an event, not a timer).
+                RadarLoadPolicy.Status.Failed -> item(key = "league-failed") {
+                    HomeEmptyStateCard(
+                        title = "Couldn't load ${league.name}",
+                        message = "Tuvora couldn't reach the sports schedule. Check your connection and try again.",
+                        actionLabel = "Retry",
+                        onActionClick = { RadarRepository.ensureLeagueLoaded(league.id) },
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s8),
+                    )
+                }
+                else -> Unit
             }
             if (upcoming.isNotEmpty()) {
                 item(key = "up-title") { SectionTitle("Live & Upcoming") }
@@ -1698,10 +1703,14 @@ internal fun MatchChannelsSheet(
     var recordings by remember(fixture) { mutableStateOf<List<RadarChannelMatcher.RecordingHit>>(emptyList()) }
     var matching by remember(fixture) { mutableStateOf(true) }
     var matchingFailed by remember(fixture) { mutableStateOf(false) }
+    // Bumped by Retry after a failed lookup (an event, never a timer).
+    var matchAttempt by remember(fixture) { mutableStateOf(0) }
     val hasPlaylists = xtreamState.accounts.any { it.availableOnDevice }
     val fixtureStarted = (fixture.startEpochMs ?: Long.MAX_VALUE) <= RadarTime.nowMs()
 
-    LaunchedEffect(fixture) {
+    LaunchedEffect(fixture, matchAttempt) {
+        matching = true
+        matchingFailed = false
         try {
             XtreamRepository.ensureLoaded()
             if (XtreamRepository.uiState.value.accounts.any { it.availableOnDevice }) {
@@ -1815,17 +1824,28 @@ internal fun MatchChannelsSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { onDismiss(); onAddPlaylist() }) { Text("Add IPTV playlist") }
+                    NuvioActionLabel(
+                        text = "Add IPTV playlist",
+                        onClick = { onDismiss(); onAddPlaylist() },
+                        modifier = Modifier.padding(vertical = NuvioTokens.Space.s8),
+                    )
                 }
                 matches.isEmpty() && matching -> Box(
                     Modifier.fillMaxWidth().height(80.dp),
                     contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(strokeWidth = 2.dp) }
-                matches.isEmpty() && matchingFailed -> Text(
-                    "Couldn't load channels from your providers. Please try again.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ) { NuvioLoadingIndicator() }
+                matches.isEmpty() && matchingFailed -> Column {
+                    Text(
+                        "Couldn't load channels from your providers. Please try again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    NuvioActionLabel(
+                        text = "Retry",
+                        onClick = { matchAttempt++ },
+                        modifier = Modifier.padding(vertical = NuvioTokens.Space.s8),
+                    )
+                }
                 matches.isEmpty() -> Text(
                     "None of your channels list this match. Matching depends on your playlist's EPG and channel names.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1855,7 +1875,7 @@ internal fun MatchChannelsSheet(
                         if (matching) {
                             item {
                                 Box(Modifier.fillMaxWidth().padding(NuvioTokens.Space.s8), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    NuvioLoadingIndicator(size = 18.dp)
                                 }
                             }
                         }
@@ -1978,9 +1998,11 @@ private fun ChannelMatchRow(
             )
         }
         if (onReplay != null) {
-            TextButton(onClick = onReplay, contentPadding = PaddingValues(horizontal = NuvioTokens.Space.s8)) {
-                Text("↩ Replay", style = MaterialTheme.typography.labelMedium)
-            }
+            NuvioActionLabel(
+                text = "Replay",
+                onClick = onReplay,
+                modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s4),
+            )
         }
         Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = MaterialTheme.colorScheme.primary)
     }
@@ -1989,134 +2011,9 @@ private fun ChannelMatchRow(
 
 private val TABLET_TOP_BAR_INSET = 72.dp
 
-/**
- * Sport -> country -> league, for leagues outside the published catalog. Sport comes first
- * because a country alone mixes every sport together, and the discovery endpoint filters on
- * both. Anything followed here lands on this account only.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddLeagueSheets(
-    sportOrEmpty: String?,
-    followedLeagueIds: Set<String>,
-    onDismiss: () -> Unit,
-    onPickSport: (String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    // Keyed on the sport: this composable stays in composition after the sheet closes (the
-    // early return below is what hides it), so unkeyed remembers survived into the next
-    // add-a-league flow and showed the previous sport's country and results.
-    var country by remember(sportOrEmpty) { mutableStateOf<String?>(null) }
-    var loading by remember(sportOrEmpty) { mutableStateOf(false) }
-    var results by remember(sportOrEmpty) { mutableStateOf<List<RadarLeague>>(emptyList()) }
-    // Search runs beside the sport/country drill-down rather than inside it: someone who knows
-    // the league's name shouldn't have to guess which country the catalog files it under.
-    var query by remember(sportOrEmpty) { mutableStateOf("") }
-    var searching by remember(sportOrEmpty) { mutableStateOf(false) }
-    var searchResults by remember(sportOrEmpty) { mutableStateOf<List<RadarLeague>>(emptyList()) }
-
-    val trimmedQuery = query.trim()
-    // Debounced so a settled query costs one upstream call, not one per keystroke.
-    LaunchedEffect(trimmedQuery) {
-        if (trimmedQuery.length < MIN_LEAGUE_QUERY) {
-            searching = false
-            searchResults = emptyList()
-            return@LaunchedEffect
-        }
-        searching = true
-        delay(SEARCH_DEBOUNCE_MS)
-        searchResults = RadarCatalogClient.searchLeagues(text = trimmedQuery)
-        searching = false
-    }
-
-    if (sportOrEmpty == null) return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        val chosenCountry = country
-        // ONE call site, deliberately outside the `when` below. Nesting it in the branches gave
-        // each branch its own TextField, so typing the first character switched branch, disposed
-        // the field and recreated it — which dropped focus and closed the keyboard mid-word.
-        LeagueSearchField(query = query, onQueryChange = { query = it })
-        when {
-            // A non-empty query takes over the sheet at any depth — it is the faster route in.
-            trimmedQuery.isNotEmpty() -> {
-                LeagueResultList(
-                    leagues = searchResults,
-                    followedLeagueIds = followedLeagueIds,
-                    loading = searching,
-                    emptyText = if (trimmedQuery.length < MIN_LEAGUE_QUERY) {
-                        "Keep typing to search leagues."
-                    } else {
-                        "No leagues match \"$trimmedQuery\"."
-                    },
-                )
-            }
-            sportOrEmpty.isEmpty() -> {
-                SectionTitle("Or pick a sport")
-                LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                    items(RADAR_LEAGUE_SPORTS, key = { it }) { sport ->
-                        SimplePickRow(sport) { onPickSport(sport) }
-                    }
-                }
-            }
-            chosenCountry == null -> {
-                SectionTitle(sportOrEmpty)
-                LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
-                    items(RADAR_LEAGUE_COUNTRIES, key = { it }) { c ->
-                        SimplePickRow(c) {
-                            country = c
-                            loading = true
-                            scope.launch {
-                                results = RadarCatalogClient.searchLeagues(country = c, sport = sportOrEmpty)
-                                loading = false
-                            }
-                        }
-                    }
-                }
-            }
-            else -> {
-                SectionTitle("$sportOrEmpty · $chosenCountry")
-                LeagueResultList(
-                    leagues = results,
-                    followedLeagueIds = followedLeagueIds,
-                    loading = loading,
-                    emptyText = "No leagues found for $sportOrEmpty in $chosenCountry.",
-                )
-            }
-        }
-    }
-}
-
 /** Shortest query worth a round trip — one or two letters match half the database. */
 private const val MIN_LEAGUE_QUERY = 3
 private const val SEARCH_DEBOUNCE_MS = 350L
-
-@Composable
-private fun LeagueSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String = "Search leagues",
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                }
-            }
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s8),
-    )
-}
 
 /**
  * Top-of-Sports search: sports (catalog categories), leagues (catalog + backend), and teams (backend),
@@ -2132,6 +2029,8 @@ private fun SportsSearchResults(
     followedTeamIds: Set<String>,
     catalog: RadarCatalog,
     onOpenCategory: (RadarCategory) -> Unit,
+    failed: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     val sportMatches = remember(query, catalog) {
         catalog.categories.filter { it.name.contains(query, ignoreCase = true) }
@@ -2195,6 +2094,7 @@ private fun SportsSearchResults(
             item(key = "search-hint") {
                 val hint = when {
                     searching -> "Searching…"
+                    failed -> "Couldn't search leagues and teams. Check your connection and try again."
                     sportMatches.isEmpty() && mergedLeagues.isEmpty() && teams.isEmpty() ->
                         "Nothing matches \"$query\"."
                     else -> null
@@ -2205,6 +2105,13 @@ private fun SportsSearchResults(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(NuvioTokens.Space.s16),
+                    )
+                }
+                if (failed && !searching) {
+                    NuvioActionLabel(
+                        text = "Retry",
+                        onClick = onRetry,
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s4),
                     )
                 }
             }
@@ -2239,185 +2146,5 @@ private fun SearchFollowRow(
             style = MaterialTheme.typography.labelLarge,
             color = if (following) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
         )
-    }
-}
-
-/** The follow list shared by the country drill-down and the search results. */
-@Composable
-private fun LeagueResultList(
-    leagues: List<RadarLeague>,
-    followedLeagueIds: Set<String>,
-    loading: Boolean,
-    emptyText: String,
-) {
-    // One call site for the hint, so switching between "loading" and "empty" doesn't churn the
-    // node next to the search field.
-    val hint = when {
-        loading -> "Finding leagues…"
-        leagues.isEmpty() -> emptyText
-        else -> null
-    }
-    if (hint != null) {
-        Text(
-            hint,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(NuvioTokens.Space.s16),
-        )
-    }
-    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-        items(leagues, key = { it.id }) { league ->
-            val followed = league.id in followedLeagueIds
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { RadarRepository.toggleFollow(league) }
-                    .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AsyncImage(
-                    model = league.badge,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                )
-                Spacer(Modifier.width(NuvioTokens.Space.s12))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        league.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    // Search spans every country, so the sport is what tells two similarly
-                    // named leagues apart.
-                    league.sport?.takeIf { it.isNotBlank() }?.let { sport ->
-                        Text(
-                            sport,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Text(
-                    if (followed) "Following" else "Follow",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (followed) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Follow a single club. Search-only by design: nobody finds their team by scrolling a list of
- * every club in a country, and unlike leagues there is no curated set to browse in the first
- * place.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddTeamSheet(
-    followedTeamIds: Set<String>,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<RadarTeam>>(emptyList()) }
-
-    val trimmedQuery = query.trim()
-    LaunchedEffect(trimmedQuery) {
-        if (trimmedQuery.length < MIN_LEAGUE_QUERY) {
-            searching = false
-            results = emptyList()
-            return@LaunchedEffect
-        }
-        searching = true
-        delay(SEARCH_DEBOUNCE_MS)
-        results = RadarCatalogClient.searchTeams(trimmedQuery)
-        searching = false
-    }
-
-    NuvioModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        SectionTitle("Follow a team")
-        LeagueSearchField(
-            query = query,
-            onQueryChange = { query = it },
-            placeholder = "Search teams",
-        )
-        val hint = when {
-            searching -> "Finding teams…"
-            results.isNotEmpty() -> null
-            trimmedQuery.length < MIN_LEAGUE_QUERY -> "Type a club's name to find it."
-            else -> "No teams match \"$trimmedQuery\"."
-        }
-        if (hint != null) {
-            Text(
-                hint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(NuvioTokens.Space.s16),
-            )
-        }
-        LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-            items(results, key = { it.id }) { team ->
-                val followed = team.id in followedTeamIds
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { RadarRepository.toggleFollowTeam(team) }
-                        .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = team.badge,
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                    )
-                    Spacer(Modifier.width(NuvioTokens.Space.s12))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            team.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        // Many clubs share a short name; the league is what separates them.
-                        listOfNotNull(team.league, team.country)
-                            .firstOrNull { it.isNotBlank() }
-                            ?.let { subtitle ->
-                                Text(
-                                    subtitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                    }
-                    Text(
-                        if (followed) "Following" else "Follow",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (followed) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SimplePickRow(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text("\u203A", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

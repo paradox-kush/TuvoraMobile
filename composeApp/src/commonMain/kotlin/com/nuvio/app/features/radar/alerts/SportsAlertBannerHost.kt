@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.contracts.SportsAlertsHost
 import com.nuvio.app.core.contracts.SportsGameRequest
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.nuvio
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -167,9 +167,12 @@ internal fun SportsAlertBanner(
                             )
                         }
                     }
-                    TextButton(onClick = onAction) {
-                        Text(shown.action.label, style = MaterialTheme.typography.labelLarge, color = tokens.colors.accent)
-                    }
+                    // Upstream's text-link action (catalog B3), padded to a touch target.
+                    NuvioActionLabel(
+                        text = shown.action.label,
+                        onClick = onAction,
+                        modifier = Modifier.padding(horizontal = NuvioTokens.Space.s8, vertical = NuvioTokens.Space.s8),
+                    )
                 }
             }
         }

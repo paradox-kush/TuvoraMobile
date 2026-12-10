@@ -361,13 +361,20 @@ object RadarChannelMatcher {
         val accounts = XtreamRepository.uiState.value.accounts.filter {
             it.availableOnDevice && it.typeEnabled(CONTENT_TYPE_LIVE) && it.categorySelections.live?.isEmpty() != true
         }
+        // Playlists whose channel list failed to load. With nothing assembled and one of these, "none of your channels
+        // list this match" would be a lie: the lookup fails instead and the sheet offers Retry (RadarLoadPolicy).
+        var failedSources = 0
+        var lastFailure: Throwable? = null
         val candidates = buildList {
             for (account in accounts) {
                 // Ktor and the platform stores are suspend/non-blocking. This runs on Default,
                 // the platform-neutral background dispatcher, via match() above.
                 val revision = account.hashCode().toString() + ":" + IptvContentDb.ingestMeta(account.id)?.builtAtMs
                 val channels = if (account.sourceType.isM3u()) {
-                    com.nuvio.app.features.iptv.IptvClient.forAccount(account).liveChannels(account).getOrDefault(emptyList())
+                    val result = com.nuvio.app.features.iptv.IptvClient.forAccount(account).liveChannels(account)
+                    (result.exceptionOrNull() as? CancellationException)?.let { throw it }
+                    result.exceptionOrNull()?.let { failedSources++; lastFailure = it }
+                    result.getOrDefault(emptyList())
                 } else XtreamSearchIndex.liveChannelsFor(account)
                 val categoryNames = if (SportsChannelVisibilityPolicy.needsCategoryNames(account, overlay)) {
                     val key = account.id + ":" + revision + ":" + matcherGeneration.value
@@ -375,6 +382,8 @@ object RadarChannelMatcher {
                         categoryNameCache[key] ?: run {
                             val result = com.nuvio.app.features.iptv.IptvClient.forAccount(account).liveCategories(account)
                             (result.exceptionOrNull() as? CancellationException)?.let { throw it }
+                            // Legit fallback: category names only refine which channels the viewer hid; a failure is
+                            // not cached and hides nothing extra, it never empties the lineup.
                             val names = result.getOrDefault(emptyList()).map { IptvHiddenItemsPolicy.NamedCategory(it.id, it.name) }
                             if (result.isSuccess) {
                                 categoryNameCache.keys.removeAll { it.startsWith(account.id + ":") && it != key }
@@ -401,6 +410,9 @@ object RadarChannelMatcher {
                 }
             }
         }
+        if (RadarLoadPolicy.lineupFailed(candidates.size, failedSources)) {
+            throw IllegalStateException("no channel lineup: $failedSources playlist(s) failed to load", lastFailure)
+        }
         return Assembled(candidates, SportsChannelVisibilityPolicy.hiddenChannels(overlay))
     }
 
@@ -412,6 +424,7 @@ object RadarChannelMatcher {
         // call built a junk URL and failed into emptyList(), silently denying Stalker channels
         // this tier even though portals answer get_short_epg. M3U has no per-channel guide and
         // returns empty either way; those channels still reach the mirror tier below.
+        // Legit fallback: the short EPG is one evidence tier; on failure the name, listing and mirror tiers still run.
         return com.nuvio.app.features.iptv.IptvClient.forAccount(account)
             .shortEpg(account, channel.streamId, limit = 8)
             .getOrDefault(emptyList())

@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import com.nuvio.app.navigation.LiveTvRoute
 import com.nuvio.app.navigation.CalendarRoute
+import com.nuvio.app.navigation.IptvHubRequest
 import com.nuvio.app.navigation.SettingsPageRequest
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.player.ImmersivePlaybackGate
@@ -150,6 +151,7 @@ import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
+import com.nuvio.app.features.notifications.DayTwoNudge
 import com.nuvio.app.features.settings.SettingsPage
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.usenet.UsenetPlayback
@@ -212,7 +214,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressClock
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
-import com.nuvio.app.features.watchprogress.nextUpDismissKey
+import com.nuvio.app.features.watchprogress.continueWatchingRemovalPlan
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.navigation.*
 import dev.chrisbanes.haze.hazeSource
@@ -484,6 +486,12 @@ internal fun MainAppContent(
         }
     }
 
+    // DR-40: a playlist was just added or paired in Settings: show the IPTV tab; the hub selects it on Live TV.
+    val requestedHubRequest by IptvHubRequest.request.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedHubRequest) {
+        if (IptvHubRequest.freshAccountId() != null) activateTab(AppScreenTab.Iptv)
+    }
+
     fun handleRootTabClick(tab: AppScreenTab) {
         if (selectedTab != tab) {
             activateTab(tab)
@@ -559,6 +567,49 @@ internal fun MainAppContent(
             nativeAddProfileTitle,
         )
     }
+
+    // Fork (DR-56): the host that owns the app runtime publishes the iPhone system bar (Swift draws it, PhoneNavPolicy
+    // decides it: places only, Ask is a row in Search).
+    val askSurfaceHost = remember { com.nuvio.app.core.contracts.AskSurfaceAccess.current() }
+    val askInNavigationFlow = remember(askSurfaceHost) {
+        askSurfaceHost?.inNavigation ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    }
+    val askInNavigation by askInNavigationFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(ownsAppRuntime, askInNavigation) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        NativeTabBridge.publishNativeBar(
+            com.nuvio.app.core.ui.PhoneNavPolicy.bar(askInNavigation, com.nuvio.app.core.ui.NavSurface.PhoneNativeBar),
+        )
+    }
+    // DR-55 §5 (F6): one presenter, the frontmost host. Only that host draws the Ask sheet.
+    val nativeFrontHost by NativeTabBridge.frontHost.collectAsStateWithLifecycle()
+    // Fork (DR-56 E1): the tip over the iPhone system bar. Ask decides when it is live (AskEducationPolicy); Swift draws it
+    // and only reports a dismissal. Where Home is in front is read from the front host Swift reports. The Compose bars'
+    // tip is MainTabsDestination's.
+    val nativeBarInUse = useNativeNavigation && useNativeTabBar
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost, nativeBarInUse, nativeFrontHost) {
+        if (!ownsAppRuntime || askSurfaceHost == null || !nativeBarInUse) return@LaunchedEffect
+        val front = nativeFrontHost
+        askSurfaceHost.barTipContext(
+            com.nuvio.app.core.ui.NavSurface.PhoneNativeBar,
+            onHomeRoot = front == null || (front.stack.equals("Home", ignoreCase = true) && front.route == null),
+        )
+    }
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost, nativeBarInUse) {
+        if (!ownsAppRuntime || askSurfaceHost == null || !nativeBarInUse) return@LaunchedEffect
+        askSurfaceHost.barTipLive.collect { NativeTabBridge.publishAskTip(it) }
+    }
+    LaunchedEffect(ownsAppRuntime, askSurfaceHost) {
+        if (!ownsAppRuntime || askSurfaceHost == null) return@LaunchedEffect
+        NativeTabBridge.askTipDismissals.collect { opened -> askSurfaceHost.dismissBarTip(opened) }
+    }
+    val rendersAsk = com.nuvio.app.core.ui.AskPresenterPolicy.renders(
+        hostStack = initialTab.name,
+        hostRoute = initialRoute.takeIf { it !is TabsRoute },
+        frontStack = nativeFrontHost?.stack,
+        frontRoute = nativeFrontHost?.route,
+        usesNativeNavigation = useNativeNavigation,
+    )
 
     LaunchedEffect(initialTab) {
         snapshotFlow { selectedTab }.collectLatest { tab ->
@@ -1076,6 +1127,24 @@ internal fun MainAppContent(
                         navController.navigate(PartyRoute(code = deepLink.code, title = watchPartyTitle)) {
                             launchSingleTop = true
                         }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    is AppDeepLink.LiveChannel -> {
+                        // The day-2 notification (DR-57): back to the tabs, then play the channel it named.
+                        appGateController?.appReady?.first { it }
+                        if (deepLink.fromDayTwo) DayTwoNudge.onNotificationOpened()
+                        var guard = navController.routes.size
+                        while (navController.currentRoute !is TabsRoute && guard-- > 0) {
+                            if (!navController.popBackStack()) break
+                        }
+                        val info = com.nuvio.app.core.contracts.LivePlaybackAccess.current().channelInfoFor(deepLink.contentId)
+                        playLiveXtreamChannel(
+                            contentId = deepLink.contentId,
+                            name = info?.name ?: com.nuvio.app.core.contracts.GENERIC_LIVE_CHANNEL_NAME,
+                            logo = info?.logo,
+                            url = info?.streamUrl,
+                        )
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
@@ -1627,17 +1696,9 @@ internal fun MainAppContent(
 
         val onContinueWatchingRemove: (ContinueWatchingItem) -> Unit = { item ->
             continueWatchingDisintegrationRequests.arm(continueWatchingItemKey(item))
-            if (item.isNextUp) {
-                ContinueWatchingPreferencesRepository.addDismissedNextUpKey(
-                    nextUpDismissKey(
-                        item.parentMetaId,
-                        item.nextUpSeedSeasonNumber,
-                        item.nextUpSeedEpisodeNumber,
-                    ),
-                )
-            } else {
-                WatchProgressRepository.removeProgress(contentId = item.parentMetaId)
-            }
+            val plan = continueWatchingRemovalPlan(item)
+            plan.dismissNextUpKey?.let(ContinueWatchingPreferencesRepository::addDismissedNextUpKey)
+            plan.removeProgressForContentId?.let { WatchProgressRepository.removeProgress(contentId = it) }
         }
 
         val onContinueWatchingMarkWatched: (ContinueWatchingItem) -> Unit = { item ->
@@ -2627,6 +2688,15 @@ internal fun MainAppContent(
                     .zIndex(15f),
             )
 
+            // Fork (DR-57): "Want a heads-up tomorrow?", once, after a new install's first Live TV watch. Only over the tabs.
+            if (navController.currentRoute is TabsRoute) {
+                com.nuvio.app.features.notifications.DayTwoPrompt(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(16f),
+                )
+            }
+
             // Fork: in-app sports alerts. A sibling of the nav host, so the banner also shows over the player.
             com.nuvio.app.core.contracts.SportsAlertsHostAccess.current()?.Render(
                 ownsAppRuntime = ownsAppRuntime,
@@ -2644,6 +2714,19 @@ internal fun MainAppContent(
                     .align(Alignment.TopCenter)
                     .zIndex(19f),
             )
+
+            // Fork: Ask (the assistant). Its sheet / tablet panel sits over the tabs; draws nothing while closed.
+            // On the iPhone shell only the frontmost host draws it (AskPresenterPolicy), so it opens above Settings.
+            if (rendersAsk) {
+                askSurfaceHost?.Render(
+                    onOpenTitle = { type, id, name -> openPosterOrPlayLive(id, type, name, null) },
+                    // F17: "Sign in to Tuvora" lands on Settings › Account, upstream's own sign-in surface.
+                    onOpenSignIn = { navController.navigate(AccountSettingsRoute(accountSettingsTitle)) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(18f),
+                )
+            }
 
             NuvioToastHost(
                 modifier = Modifier

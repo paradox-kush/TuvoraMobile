@@ -1,5 +1,6 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,13 +72,12 @@ internal fun XtreamHubSearchBar(
             modifier = Modifier.weight(1f).focusRequester(focus),
             imeAction = ImeAction.Search,
         )
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = stringResource(Res.string.compose_iptv_hub_search_close),
-                tint = MaterialTheme.nuvio.colors.textSecondary,
-            )
-        }
+        NuvioIconActionButton(
+            icon = Icons.Filled.Close,
+            contentDescription = stringResource(Res.string.compose_iptv_hub_search_close),
+            tint = MaterialTheme.nuvio.colors.textSecondary,
+            onClick = onClose,
+        )
     }
 }
 

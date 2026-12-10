@@ -331,6 +331,58 @@ final class TabNavigationCoordinator: ObservableObject {
 }
 
 @available(iOS 16.0, *)
+/// Where a non-Settings tab activation leaves the tab state. Pure, so it tests without the UI (DR-40).
+struct TabActivationState: Equatable {
+    var selectedTab: NuvioAppTab
+    var tabBeforeSettings: NuvioAppTab
+    var settingsPresented: Bool
+}
+
+enum TabActivationPolicy {
+    static func activate(_ tab: NuvioAppTab, isAppReady: Bool, state: TabActivationState) -> TabActivationState {
+        guard tab == .home || isAppReady else { return state }
+        var next = state
+        next.selectedTab = tab
+        if state.settingsPresented {
+            next.tabBeforeSettings = tab
+            next.settingsPresented = false
+        }
+        return next
+    }
+}
+
+/// Whether this device draws the iPhone system tab bar (iOS 26+ on a phone). Only there does Swift apply the
+/// published bar and tip; every other layout draws its bar in Compose, which reads `PhoneNavPolicy` itself.
+enum NuvioBarEnvironment {
+    static var usesNativeTabBar: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+}
+
+/// The iPhone system bar as Kotlin's `PhoneNavPolicy` published it (`NuvioNativeTabBarItems`, DR-56). Swift never
+/// decides the layout; before anything is published, or when what was published names nothing usable, it is
+/// Home, Search, Library, IPTV, Sports. Ask is never an item: on a phone it is a row inside Search.
+struct NativeBarLayout: Equatable {
+    var items: [NuvioAppTab]
+
+    static let fallback = NativeBarLayout(items: NuvioAppTab.tabBarCases)
+
+    static func parse(items: String?) -> NativeBarLayout {
+        guard let items, !items.isEmpty else { return .fallback }
+        var seen = Set<NuvioAppTab>()
+        let parsed: [NuvioAppTab] = items.split(separator: ",").compactMap { raw in
+            let name = raw.trimmingCharacters(in: .whitespaces)
+            // Settings is the corner avatar; an unknown name (Ask, Profile) is not a bar item on the system bar.
+            guard let tab = NuvioAppTab.from(kotlinName: name), tab != .settings, seen.insert(tab).inserted else { return nil }
+            return tab
+        }
+        guard !parsed.isEmpty else { return .fallback }
+        return NativeBarLayout(items: parsed)
+    }
+}
+
 enum NuvioAppTab: String, CaseIterable, Hashable {
     case home = "Home"
     case search = "Search"
@@ -568,6 +620,10 @@ final class NativeProfileTabInteractionCoordinator: NSObject, UIGestureRecognize
     var onLongPress: (() -> Void)?
     private(set) var isHandlingLongPress = false
     private(set) var suppressesProfileSelection = false
+    /// True only while the system bar draws a Profile item. The iPhone bar never does (Profile is the corner avatar,
+    /// which has its own long press), so the bar-level recognizer must not claim `items?.last`, which is Sports
+    /// (DR-56: found while undoing DR-55; a long press on Sports opened the profile switcher).
+    var profileItemInBar = false
     private weak var tabBarController: UITabBarController?
     private var selectedIndexBeforeLongPress: Int?
     private let competingRecognizers = NSHashTable<UIGestureRecognizer>.weakObjects()
@@ -594,6 +650,7 @@ final class NativeProfileTabInteractionCoordinator: NSObject, UIGestureRecognize
         shouldReceive touch: UITouch
     ) -> Bool {
         guard gestureRecognizer === recognizer,
+              profileItemInBar,
               let tabBar = tabBarController?.tabBar,
               let profileItem = tabBar.items?.last else {
             return false
@@ -662,6 +719,10 @@ final class AppNavigationCoordinator: ObservableObject {
     /// `selectedTab` — it presents a full-screen cover instead.
     @Published var isSettingsPresented = false
     private var tabBeforeSettings: NuvioAppTab = .home
+    /// The iPhone system bar Kotlin published (DR-56). Stays today's bar on every other layout.
+    @Published private(set) var barLayout: NativeBarLayout = .fallback
+    /// Kotlin says the tip over the bar is live (DR-56 E1; `NuvioNativeAskTip`). Never decided here.
+    @Published private(set) var askTipVisible = false
 
     let homeCoordinator = TabNavigationCoordinator()
     let searchCoordinator = TabNavigationCoordinator()
@@ -673,6 +734,12 @@ final class AppNavigationCoordinator: ObservableObject {
     let profileTabInteraction = NativeProfileTabInteractionCoordinator()
 
     private var childCoordinatorObservers: [AnyCancellable] = []
+    private var chromeObserver: AnyCancellable?
+    private var frontHostObserver: AnyCancellable?
+    private var publishedFrontStack: String?
+    private weak var publishedFrontRoute: AnyObject?
+    private static let barItemsKey = "NuvioNativeTabBarItems"
+    private static let askTipKey = "NuvioNativeAskTip"
 
     /// True when the active tab is at its root (no pushed full-screen route). Drives the top-right
     /// profile avatar, which hides on pushed screens (player, live TV, detail) like the tab bar does.
@@ -689,6 +756,41 @@ final class AppNavigationCoordinator: ObservableObject {
         childCoordinatorObservers = allCoordinators.map { child in
             child.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         }
+        // DR-56: Kotlin publishes the bar and the tip flag with the existing chrome-changed notification.
+        chromeObserver = NotificationCenter.default
+            .publisher(for: Notification.Name("NuvioNativeTabChromeDidChange"))
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { [weak self] in self?.reloadPublishedChrome() }
+            }
+        // DR-55 §5 (F6): tell Kotlin which Compose host is in front, so exactly that one presents the Ask sheet.
+        // objectWillChange fires before the change; the hop reads the state after it.
+        frontHostObserver = objectWillChange
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { [weak self] in self?.publishFrontHost() }
+            }
+        reloadPublishedChrome()
+        publishFrontHost()
+    }
+
+    private func reloadPublishedChrome() {
+        guard NuvioBarEnvironment.usesNativeTabBar else { return }
+        let defaults = UserDefaults.standard
+        let nextBar = NativeBarLayout.parse(items: defaults.string(forKey: Self.barItemsKey))
+        if nextBar != barLayout { barLayout = nextBar }
+        let nextTip = defaults.bool(forKey: Self.askTipKey)
+        if nextTip != askTipVisible { askTipVisible = nextTip }
+    }
+
+    private func publishFrontHost() {
+        let stack = isSettingsPresented ? NuvioAppTab.settings : selectedTab
+        let route = coordinator(for: stack).path.last?.route
+        let routeObject = route.map { $0 as AnyObject }
+        if publishedFrontStack == stack.rawValue && publishedFrontRoute === routeObject { return }
+        publishedFrontStack = stack.rawValue
+        publishedFrontRoute = routeObject
+        NativeTabBridgeKt.nativeFrontHostChanged(name: stack.rawValue, route: route)
     }
 
     private var allCoordinators: [TabNavigationCoordinator] {
@@ -712,9 +814,16 @@ final class AppNavigationCoordinator: ObservableObject {
             presentSettings()
             return
         }
-        if tab == .home || isAppReady {
-            selectedTab = tab
-        }
+        let next = TabActivationPolicy.activate(
+            tab,
+            isAppReady: isAppReady,
+            state: .init(selectedTab: selectedTab, tabBeforeSettings: tabBeforeSettings, settingsPresented: isSettingsPresented)
+        )
+        tabBeforeSettings = next.tabBeforeSettings
+        selectedTab = next.selectedTab
+        // DR-40: landing on a tab from under the Settings cover closes the cover; dismissing it then restores
+        // `tabBeforeSettings`, which is the tab just landed on, not the one Settings was opened from.
+        if !next.settingsPresented { isSettingsPresented = false }
     }
 
     func presentSettings() {
@@ -1092,6 +1201,8 @@ private struct NativeProfileItem: Identifiable, Equatable {
     let avatarURL: URL?
     let pinEnabled: Bool
     let active: Bool
+    let kidsTag: String
+    let accessibilityLabel: String
 
     init(_ option: NativeProfileOption) {
         id = option.profileIndex
@@ -1103,6 +1214,8 @@ private struct NativeProfileItem: Identifiable, Equatable {
         avatarURL = option.avatarImageUrl.flatMap(URL.init(string:))
         pinEnabled = option.pinEnabled
         active = option.active
+        kidsTag = option.isKids ? option.kidsTag : ""
+        accessibilityLabel = option.accessibilityLabel
     }
 }
 
@@ -1280,9 +1393,16 @@ private struct NativeProfileSwitcherView: View {
                                         .font(.caption)
                                         .lineLimit(1)
                                         .frame(width: 64)
+                                    if !profile.kidsTag.isEmpty {
+                                        Text(profile.kidsTag)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(profile.accessibilityLabel.isEmpty ? profile.name : profile.accessibilityLabel)
                             .disabled(model.isSubmitting)
                         }
 
@@ -1359,13 +1479,7 @@ struct NativeNavContentView: View {
     @StateObject private var iconStore = NativeTabIconStore()
 
     private var usesNativeTabBar: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone else {
-            return false
-        }
-        if #available(iOS 26.0, *) {
-            return true
-        }
-        return false
+        NuvioBarEnvironment.usesNativeTabBar
     }
 
     private var usesTabletFloatingTabBar: Bool {
@@ -1426,7 +1540,7 @@ struct NativeNavContentView: View {
     @available(iOS 26.0, *)
     private var nativeTabs: some View {
         TabView(selection: tabSelection) {
-            ForEach(NuvioAppTab.tabBarCases, id: \.self) { tab in
+            ForEach(appCoordinator.barLayout.items, id: \.self) { tab in
                 Tab(value: tab) {
                     TabContentView(
                         tab: tab,
@@ -1513,9 +1627,59 @@ struct NativeNavContentView: View {
         }
     }
 
+    // DR-56 E1: the one-time tip over the bar, pointing at Search (slot 2 of 5). Kotlin decides when it is live
+    // (`AskEducationPolicy`) and publishes the flag; Swift only draws it. No timer: it leaves on the close button, on
+    // a tap (which opens Search) or on the first tab change, which Kotlin sees through the selected tab.
+    private var askTip: some View {
+        GeometryReader { proxy in
+            let slot = proxy.size.width / CGFloat(max(appCoordinator.barLayout.items.count, 1))
+            // The tab's centre; the bubble is clamped inside the screen, its pointer stays under the item.
+            let anchor = slot * 1.5
+            let bubbleWidth = min(proxy.size.width - 32, 300)
+            let left = min(max(anchor - bubbleWidth / 2, 16), proxy.size.width - bubbleWidth - 16)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "New: Ask").font(.subheadline.weight(.semibold))
+                        Text(verbatim: "Tell Tuvora what you're in the mood for. It lives in Search.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        NativeTabBridgeKt.nativeAskTipDismissed(opened: false)
+                    } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.semibold)).padding(6)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: "Close"))
+                }
+                .padding(12)
+                .frame(width: bubbleWidth, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    NativeTabBridgeKt.nativeAskTipDismissed(opened: true)
+                    appCoordinator.activateTab(named: NuvioAppTab.search.rawValue)
+                }
+                Triangle()
+                    .fill(.regularMaterial)
+                    .frame(width: 16, height: 8)
+                    .offset(x: anchor - (left + bubbleWidth / 2))
+            }
+            .frame(width: bubbleWidth)
+            .position(x: left + bubbleWidth / 2, y: proxy.size.height - 76)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             tabsContainer
+
+            if appCoordinator.askTipVisible && appCoordinator.isAppReady && usesNativeTabBar {
+                askTip
+            }
 
             // Only the native 5-tab bar lacks room for Profile. Every other layout (iPad's floating
             // top bar, the Compose bottom bars) carries its own Profile entry, so showing the corner
@@ -1628,5 +1792,17 @@ private extension UIColor {
             blue: CGFloat(rgb & 0xFF) / 255,
             alpha: 1
         )
+    }
+}
+
+/// The pointer under the tip's bubble (DR-56 E1).
+private struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

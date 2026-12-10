@@ -23,7 +23,7 @@ struct HomeRowsSettingsScreen: View {
         switch id {
         case "hero": return LK("home_section_hero", "Hero")
         case "continue_watching": return LK("home_section_continue_watching", "Continue Watching")
-        case "live_recents": return LK("home_section_recent_channels", "Recent Channels")
+        case "live_recents": return LK("home_section_recent_channels", "Recent channels")
         case "new_episodes": return LK("home_section_new_episodes", "New episodes")
         default: return LK("home_section_catalogs", "Catalogs and collections")
         }

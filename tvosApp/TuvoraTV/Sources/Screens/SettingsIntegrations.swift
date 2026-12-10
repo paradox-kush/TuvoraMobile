@@ -390,7 +390,18 @@ final class IntegrationsNav: ObservableObject {
         if let i = args.firstIndex(of: "-smokeIntegration"), i + 1 < args.count,
            let s = IntegrationSection(rawValue: args[i + 1]), s.isAvailable { return s }
         return .hub
-    }()
+    }() {
+        didSet { if section == .hub { openedFromHub = false } }
+    }
+    /// The page was opened from a hub row with the remote. That row disappears with the hub, which left
+    /// nothing focused: the next press went to the sidebar, and Menu left the app. Such a page takes focus
+    /// on its first control. Pages opened by a hook or a deep link leave focus where it is.
+    @Published private(set) var openedFromHub = false
+
+    func open(_ page: IntegrationSection) {
+        openedFromHub = true
+        section = page
+    }
 }
 
 /// IntegrationSettingsContent: the hub, then each integration's page.
@@ -400,6 +411,11 @@ struct IntegrationsSettingsDetail: View {
     @ObservedObject var settings: SettingsModel
 
     var body: some View {
+        page.environment(\.focusPageOnArrival, nav.openedFromHub)
+    }
+
+    @ViewBuilder
+    private var page: some View {
         // An unavailable page (debrid in a store build) falls back to the hub rather than rendering.
         switch nav.section.isAvailable ? nav.section : .hub {
         case .hub:
@@ -407,14 +423,16 @@ struct IntegrationsSettingsDetail: View {
                 SettingsDetailHeader(title: "Integrations", subtitle: "Manage available integrations")
                 SettingsGroupCard {
                     if IntegrationSection.debrid.isAvailable {
-                        SettingsActionRow(title: "Connected Services", subtitle: "Experimental cloud account sources") { nav.section = .debrid }
+                        SettingsActionRow(title: "Connected Services", subtitle: "Experimental cloud account sources") { nav.open(.debrid) }
                     }
-                    SettingsActionRow(title: "TMDB", subtitle: "Metadata enrichment controls") { nav.section = .tmdb }
-                    SettingsActionRow(title: "MDBList Ratings", subtitle: "External ratings providers") { nav.section = .mdblist }
-                    SettingsActionRow(title: "Anime-Skip", subtitle: "Anime intro/outro skip timestamps") { nav.section = .animeskip }
-                    SettingsActionRow(title: "IPTV (Xtream Codes)", subtitle: "Add a live TV / VOD provider by URL") { nav.section = .iptv }
+                    SettingsActionRow(title: "TMDB", subtitle: "Metadata enrichment controls") { nav.open(.tmdb) }
+                        .accessibilityIdentifier("integrations.tmdb")
+                    SettingsActionRow(title: "MDBList Ratings", subtitle: "External ratings providers") { nav.open(.mdblist) }
+                    SettingsActionRow(title: "Anime-Skip", subtitle: "Anime intro/outro skip timestamps") { nav.open(.animeskip) }
+                    SettingsActionRow(title: "IPTV (Xtream Codes)", subtitle: PlaylistCopy.integrationsSubtitle) { nav.open(.iptv) }
+                        .accessibilityIdentifier("integrations.iptv")
                     SettingsActionRow(title: MS("compose_settings_page_media_servers", "Media servers"),
-                                      subtitle: MS("settings_content_discovery_media_servers_description", "Connect Jellyfin or Emby to browse and play your own library.")) { nav.section = .mediaservers }
+                                      subtitle: MS("settings_content_discovery_media_servers_description", "Connect Jellyfin or Emby to browse and play your own library.")) { nav.open(.mediaservers) }
                         .accessibilityIdentifier("integrations.mediaServers")
                 }
             }
@@ -437,15 +455,25 @@ struct KeyEntryDialog: View {
     @ObservedObject var dialogs: SettingsDialogs
     let onSave: (String) -> Void
     @State private var text = ""
+    @State private var confirmingClear = false
 
     var body: some View {
+        if confirmingClear {
+            ConfirmDialogBody(title: "Clear \(title)?", subtitle: "The saved value is removed from this device.",
+                              confirmTitle: "Clear", onConfirm: { onSave(""); dialogs.pop() }, onCancel: { confirmingClear = false })
+        } else {
+            entry
+        }
+    }
+
+    private var entry: some View {
         NuvioDialog(title: title, subtitle: subtitle, width: dp(560)) {
             SettingsTextField(label: title, hint: placeholder, text: $text) { save() }
             HStack(spacing: dp(8)) {
                 Spacer()
                 SettingsDialogButton(title: "Cancel") { dialogs.pop() }
                 if !initial.isEmpty {
-                    SettingsDialogButton(title: "Clear") { onSave(""); dialogs.pop() }
+                    SettingsDialogButton(title: "Clear") { confirmingClear = true }
                 }
                 SettingsDialogButton(title: "Save", primary: true) { save() }
             }
@@ -582,7 +610,9 @@ private struct DebridSettingsDetail: View {
                         TvDebrid.shared.setDescriptionTemplate(value: $0)
                     }
                     SettingsActionRow(title: "Reset formatting", subtitle: "Restore default source formatting.", value: "Reset to Default") {
-                        TvDebrid.shared.resetTemplates()
+                        dialogs.push(.custom(AnyView(ConfirmDialogBody(
+                            title: "Reset formatting?", subtitle: "Your custom name and description templates are replaced with the defaults.",
+                            confirmTitle: "Reset", onConfirm: { TvDebrid.shared.resetTemplates(); dialogs.pop() }, onCancel: { dialogs.pop() }))))
                     }
                 }
             }
@@ -647,6 +677,7 @@ private struct DebridSettingsDetail: View {
 /// shared TMDB settings don't have.
 private struct TmdbSettingsDetail: View {
     @ObservedObject var model: IntegrationsModel
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @EnvironmentObject private var dialogs: SettingsDialogs
     private var repo: TmdbSettingsRepository { TmdbSettingsRepository.shared }
 
@@ -655,7 +686,8 @@ private struct TmdbSettingsDetail: View {
             SettingsDetailHeader(title: "TMDB Enrichment", subtitle: "Choose which metadata fields should come from TMDB")
             if let t = model.tmdb {
                 SettingsGroupCard {
-                    SettingsToggleRow(title: "Enable TMDB Enrichment", subtitle: StoreCopy.tmdbEnrichmentSubtitle, isOn: t.enabled) {
+                    SettingsToggleRow(title: "Enable TMDB Enrichment", subtitle: StoreCopy.tmdbEnrichmentSubtitle, isOn: t.enabled,
+                                      initialFocus: focusFirst) {
                         repo.setEnabled(value: !t.enabled)
                     }
                     SettingsActionRow(title: "Language", subtitle: "TMDB metadata language for title, logo, and enabled fields",
@@ -698,6 +730,7 @@ enum PlaybackLanguageLabel {
 /// MDBListSettingsContent: enable, API key, and the rating sources in NuvioTV's order.
 private struct MdbListSettingsDetail: View {
     @ObservedObject var model: IntegrationsModel
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @EnvironmentObject private var dialogs: SettingsDialogs
     private var repo: MdbListSettingsRepository { MdbListSettingsRepository.shared }
 
@@ -706,7 +739,12 @@ private struct MdbListSettingsDetail: View {
             SettingsDetailHeader(title: "MDBList Ratings", subtitle: "Configure external ratings shown in the detail hero")
             if let m = model.mdbSettings {
                 SettingsGroupCard {
-                    SettingsToggleRow(title: "Enable MDBList Ratings", subtitle: "Fetch ratings from external providers in metadata detail screen", isOn: m.enabled) {
+                    SettingsToggleRow(title: "Enable MDBList Ratings",
+                                      // UX158: a saved key does not turn ratings on; say so while the switch is off.
+                                      subtitle: TvRatingsPolicy.shared.showsRatingsOffHint(hasCredentials: m.hasCredentials, enabled: m.enabled)
+                                          ? TvRatingsPolicy.shared.RATINGS_OFF_TEXT
+                                          : "Fetch ratings from external providers in metadata detail screen", isOn: m.enabled,
+                                      initialFocus: focusFirst) {
                         repo.setEnabled(value: !m.enabled)
                     }
                     SettingsActionRow(title: "API Key",
@@ -741,6 +779,7 @@ private struct MdbListSettingsDetail: View {
 /// AnimeSkipSettingsContent: enable and the Client ID.
 private struct AnimeSkipSettingsDetail: View {
     @ObservedObject var settings: SettingsModel
+    @Environment(\.focusPageOnArrival) private var focusFirst
     @EnvironmentObject private var dialogs: SettingsDialogs
 
     var body: some View {
@@ -749,7 +788,8 @@ private struct AnimeSkipSettingsDetail: View {
         VStack(alignment: .leading, spacing: dp(14)) {
             SettingsDetailHeader(title: "Anime Skip", subtitle: "Configure your Anime Skip Client ID for anime intro/outro skipping")
             SettingsGroupCard {
-                SettingsToggleRow(title: "Enable Anime Skip", subtitle: "Fetch skip timestamps from anime-skip.com", isOn: enabled) {
+                SettingsToggleRow(title: "Enable Anime Skip", subtitle: "Fetch skip timestamps from anime-skip.com", isOn: enabled,
+                                  initialFocus: focusFirst) {
                     PlayerSettingsRepository.shared.setAnimeSkipEnabled(enabled: !enabled)
                 }
                 SettingsActionRow(title: "Client ID", subtitle: "Required to fetch skip timestamps from anime-skip.com",

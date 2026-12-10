@@ -3,6 +3,7 @@ package com.nuvio.app
 import com.nuvio.app.features.auth.AccountSessionPrompts
 import com.nuvio.app.features.profiles.ProfileSwitchController
 import com.nuvio.app.features.settings.PreloadAppBrandWordmark
+import com.nuvio.app.features.settings.ThemeSettingsRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.MutableTransitionState
@@ -22,6 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,11 +39,15 @@ import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.auth.GuestSignInPolicy
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.auth.AuthScreen
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileEditGate
+import com.nuvio.app.features.profiles.ProfileEditGatePolicy
+import com.nuvio.app.features.profiles.ProfileEditGateState
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
@@ -156,17 +163,24 @@ internal fun AppGate(
 
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    // Profile-management PIN gate. Lives here (not in the picker) so an unlock survives the trip
+    // picker -> editor -> picker, and is dropped when the user leaves management for the app.
+    val profileEditGateScope = rememberCoroutineScope()
+    val profileEditGate = remember(profileEditGateScope) {
+        ProfileEditGate(
+            scope = profileEditGateScope,
+            check = { profileIndex, pin -> ProfileRepository.checkPinForProfileManagement(profileIndex, pin) },
+            canCheckPins = { ProfileRepository.canCheckPinsOnServer() },
+            onVerified = { profileIndex, pin -> ProfileRepository.rememberVerifiedPin(profileIndex, pin) },
+        )
+    }
+    val profileEditGateState by profileEditGate.state.collectAsStateWithLifecycle()
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
+    // The profile whose session is open while the picker shows: none at launch, the active one
+    // when the picker was opened from inside the app (switch / manage profiles).
+    val pickerSessionProfile = if (autoSkipProfileSelection) null else profileState.activeProfile
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
 
-    // Fork: Settings "Sign In" button (signed-out users stay in the app via cached profiles, so
-    // nothing else ever routes back to the auth screen).
-    val signInRequests by AuthRepository.signInRequests.collectAsStateWithLifecycle()
-    LaunchedEffect(signInRequests) {
-        if (signInRequests > 0 && authState !is AuthState.Authenticated) {
-            gateScreen = AppGateScreen.Auth.name
-        }
-    }
     var profileSelectionLoading by rememberSaveable { mutableStateOf(false) }
     var skipProfileSelectionEnterAnimation by remember { mutableStateOf(false) }
     var mainContentStarted by rememberSaveable { mutableStateOf(false) }
@@ -183,6 +197,23 @@ internal fun AppGate(
         onAppReady?.invoke(ready)
     }
 
+    // Fork: Settings "Sign In" button (signed-out users stay in the app via cached profiles, so
+    // nothing else ever routes back to the auth screen).
+    // F-5 (sim pass 12-09): collected, not read as state. On iPhone this gate lives in the Home tab's
+    // Compose host, which does not recompose while the Settings cover hides it, so a keyed effect never
+    // re-ran and Sign In did nothing. The collector runs without a frame and tells the host the app is
+    // no longer ready, which closes the cover; the Home host then recomposes onto the auth screen.
+    val currentAuthState by rememberUpdatedState(authState)
+    LaunchedEffect(Unit) {
+        var handled = AuthRepository.signInRequests.value
+        AuthRepository.signInRequests.collect { requests ->
+            if (requests > handled && GuestSignInPolicy.requestOpensSignIn(currentAuthState)) {
+                gateScreen = AppGateScreen.Auth.name
+                reportAppReady(false)
+            }
+            handled = requests
+        }
+    }
     LaunchedEffect(gateScreen, onAppReady) {
         if (gateScreen != AppGateScreen.Main.name) {
             reportAppReady(false)
@@ -230,6 +261,12 @@ internal fun AppGate(
     LaunchedEffect(nativeProfileSwitcherController, listensForNativeSwitcher) {
         if (!listensForNativeSwitcher) return@LaunchedEffect
         nativeProfileSwitcherController?.requestedManageProfiles?.collect { showProfileSelection() }
+    }
+
+    LaunchedEffect(gateScreen) {
+        if (gateScreen != AppGateScreen.ProfileSelection.name && gateScreen != AppGateScreen.ProfileEdit.name) {
+            profileEditGate.lock()
+        }
     }
 
     LaunchedEffect(externalMainContentReady, renderMainContent) {
@@ -283,6 +320,8 @@ internal fun AppGate(
             appGateController?.beginContentReload()
         }
         autoSkipProfileSelection = false
+        // Upstream 36b768c9a: the picked profile's theme shows from the tap (the switching screen included).
+        ThemeSettingsRepository.applyProfileTheme(profile.profileIndex)
         pendingProfileSwitch = PendingProfileSwitch(profile, sync)
         gateScreen = AppGateScreen.ProfileSwitching.name
     }
@@ -319,6 +358,8 @@ internal fun AppGate(
         }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             pendingProfileSwitch = null
+            // The switch did not happen: back to the still-active profile's theme.
+            ThemeSettingsRepository.onProfileChanged()
             profileSelectionLoading = false
             gateScreen = AppGateScreen.ProfileSelection.name
         }
@@ -489,11 +530,19 @@ internal fun AppGate(
                     )
                 }
                 AppGateScreen.Auth.name -> {
+                    // F-4: a guest who came here to sign in goes back to the SAME guest (no new guest id).
+                    val resumeGuest: (() -> Unit)? = if (GuestSignInPolicy.canResumeGuest(authState)) {
+                        { enterProfileGate(ProfileRepository.state.value.profiles, syncOnEnter = false) }
+                    } else {
+                        null
+                    }
+                    PlatformBackHandler(enabled = resumeGuest != null) { resumeGuest?.invoke() }
                     AuthScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.nuvio.colors.background)
                             .padding(LocalVerticalBarPadding.current),
+                        onContinueAsGuest = resumeGuest,
                     )
                 }
                 AppGateScreen.ProfileEdit.name -> {
@@ -502,6 +551,14 @@ internal fun AppGate(
                     }
                     ProfileEditScreen(
                         profile = editingProfile,
+                        // Reached from the picker. At launch (autoSkipProfileSelection) nobody is
+                        // inside a profile; from "switch / manage profiles" in the app the active
+                        // profile's session is still open, so the kids lock applies to it, unless a
+                        // guardian unlocked management with their PIN.
+                        editorActiveProfile = ProfileEditGatePolicy.editorActiveProfile(
+                            sessionProfile = pickerSessionProfile,
+                            gateUnlocked = profileEditGateState == ProfileEditGateState.Unlocked,
+                        ),
                         onBack = { gateScreen = AppGateScreen.ProfileSelection.name },
                         onSaved = { gateScreen = AppGateScreen.ProfileSelection.name },
                         modifier = Modifier.fillMaxSize(),
@@ -583,6 +640,8 @@ internal fun AppGate(
                     onBack?.invoke()
                 }
                 ProfileSelectionScreen(
+                    editGate = profileEditGate,
+                    sessionProfile = pickerSessionProfile,
                     onProfileSelected = { profile ->
                         if (
                             !profileSelectionLoading &&

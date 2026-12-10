@@ -10,6 +10,8 @@ enum class DeferredResolveRefusal(val messageKey: String) {
     SESSION_LIMIT("provider_source_session_limit"),
     NOTHING_TO_PLAY("provider_source_nothing_to_play"),
     ACCESS_DENIED("provider_source_access_denied"),
+    /** UX189: the source's server never answered (a playlist that is down): say so, with Retry, not "choose another source". */
+    UNREACHABLE("provider_source_unreachable"),
     /** Anything else (transport failure, no link, an unnamed refusal): the generic "could not open this source". */
     OTHER("provider_source_resolve_failed"),
 }

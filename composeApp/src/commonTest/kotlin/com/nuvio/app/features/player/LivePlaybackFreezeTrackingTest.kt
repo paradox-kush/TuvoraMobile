@@ -57,3 +57,33 @@ class LivePlaybackFreezeTrackingTest {
         assertFalse(reporter.isArmed, "a frame with no source on screen belongs to no channel")
     }
 }
+
+class LiveStallWiringTest {
+    private val reporter = LivePlaybackFreezeReporter(capture = { _, _ -> })
+    private val reconnector = LivePlaybackReconnector(reporter)
+
+    private fun feed(snapshot: PlayerPlaybackSnapshot, streamUrl: String? = "http://h/live/u/p/1.ts", onGaveUp: () -> Unit = {}) =
+        reporter.onLiveSnapshot(
+            snapshot = snapshot,
+            engine = { "libmpv" },
+            streamUrl = streamUrl,
+            contentId = "xtream:a:live:1",
+            surface = LIVE_FREEZE_SURFACE_DOCKED,
+            reconnector = reconnector,
+            reconnect = {},
+            onGaveUp = onGaveUp,
+        )
+
+    @Test
+    fun `a moving picture reads as playing on the surface`() {
+        feed(PlayerPlaybackSnapshot(isPlaying = true, positionMs = 1_000, videoProgressTicks = 1, hasVideoTrack = true))
+        feed(PlayerPlaybackSnapshot(isPlaying = true, positionMs = 1_250, videoProgressTicks = 2, hasVideoTrack = true))
+        assertEquals(com.nuvio.app.core.analytics.LiveStallIndicator.PLAYING, reconnector.stall.value)
+    }
+
+    @Test
+    fun `a trailing frame with no source does not start the stall watch`() {
+        feed(PlayerPlaybackSnapshot(isPlaying = true, positionMs = 11_000, videoProgressTicks = 3), streamUrl = null)
+        assertEquals(com.nuvio.app.core.analytics.LiveStallIndicator.UNKNOWN, reconnector.stall.value)
+    }
+}

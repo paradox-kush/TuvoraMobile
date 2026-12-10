@@ -2,6 +2,8 @@ package com.nuvio.app.features.addons
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.contracts.PlaybackTrustHosts
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
@@ -149,6 +151,24 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
         .writeTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val nameApp = AppUserAgentPolicy.shouldNameApp(
+                existingUserAgent = request.header("User-Agent"),
+                host = request.url.host,
+                encodedPath = request.url.encodedPath,
+                isPanelHost = PlaybackTrustHosts::isPanelHost,
+            )
+            if (nameApp) {
+                chain.proceed(
+                    request.newBuilder()
+                        .header("User-Agent", AppUserAgentPolicy.appUserAgent(AppVersionConfig.VERSION_NAME))
+                        .build(),
+                )
+            } else {
+                chain.proceed(request)
+            }
+        }
         .addInterceptor(NetworkErrorInterceptor())
         .addInterceptor(SentryNetworkBreadcrumbInterceptor())
         .proxy(Proxy.NO_PROXY)

@@ -36,12 +36,17 @@ targets:
         buildPhase: resources
       # PostHog setup + event scrubbing, one file for both Apple apps.
       - ../iosApp/iosApp/TuvoraTelemetry.swift
+      # B191: the observed-property shadow is shared with iOS (pure Swift, no Libmpv import).
+      - ../iosApp/iosApp/Player/MPVPropertyShadow.swift
       # Playback telemetry, one set of files for both Apple apps: unclean-exit marker + lifecycle glue,
       # Apple memory numbers, QA log mirror. (MetricKit is iPhone-only: unavailable on tvOS.)
       - ../iosApp/iosApp/UncleanExitMarker.swift
       - ../iosApp/iosApp/AppleRunLifecycle.swift
       - ../iosApp/iosApp/AppleMemoryProbe.swift
       - ../iosApp/iosApp/TuvoraQaLog.swift
+      # Ask: the CryptoKit half of TV pairing (P256 ECDH, HMAC-SHA256, AES-GCM), one file for both Apple apps
+      # (it switches `import TuvoraCore` on tvOS). Added on the iPhone side by the Ask phone-platform lane.
+      - ../iosApp/iosApp/ApplePairingCryptoImpl.swift
     dependencies:
       - package: MPVKit
         product: MPVKit

@@ -70,7 +70,7 @@ class StalkerStreamIdentityWiringTest {
         StalkerClient.vodMovies(acc, null).getOrThrow()
         val url = assertNotNull(StalkerClient.resolveMovieUrl(acc, 3))
 
-        val split = assertNotNull(StalkerClient.streamHeadersFor(acc, url))
+        val split = assertNotNull(StalkerClient.streamHeadersFor(acc, url, StalkerStreamProfile.NEUTRAL))
         assertEquals(emptyMap(), split.originBound, "nothing origin-bound for a foreign host")
         val headers = split.public
         assertNull(headers["Cookie"], "no mac cookie to a foreign host")

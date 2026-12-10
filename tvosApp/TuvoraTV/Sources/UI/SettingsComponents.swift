@@ -40,6 +40,16 @@ struct SettingsRailButton: View {
     }
 }
 
+/// True while an Integrations page was just opened from its hub row: the row that had focus is gone with
+/// the hub, so the page's first control takes focus (else nothing is focused and Menu leaves the app).
+private struct FocusPageOnArrivalKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var focusPageOnArrival: Bool {
+        get { self[FocusPageOnArrivalKey.self] }
+        set { self[FocusPageOnArrivalKey.self] = newValue }
+    }
+}
+
 /// SettingsDetailHeader (CLASSIC): headlineMedium title, bodyMedium TextSecondary subtitle, 6dp apart.
 struct SettingsDetailHeader: View {
     let title: String
@@ -49,6 +59,7 @@ struct SettingsDetailHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: dp(6)) {
             Text(ui: title).font(NuvioType.headlineMedium).foregroundStyle(colors.textPrimary)
+                .accessibilityIdentifier("settings.detail.title")
             Text(ui: subtitle).font(NuvioType.bodyMedium).foregroundStyle(colors.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,6 +94,8 @@ struct SettingsToggleRow: View {
     let isOn: Bool
     /** NuvioTV `enabled = false`: dims to 40% and can't take focus. */
     var enabled = true
+    /// Take focus when the row appears (the first row of a page the remote just opened).
+    var initialFocus = false
     let toggle: () -> Void
     @Environment(\.nuvio) private var colors
     @FocusState private var focused: Bool
@@ -108,6 +121,7 @@ struct SettingsToggleRow: View {
         .disabled(!enabled)
         .focused($focused)
         .reportsFocus(focused)
+        .onAppear { if initialFocus { DispatchQueue.main.async { focused = true } } }
     }
 }
 
@@ -248,12 +262,23 @@ struct SettingsTextField: View {
     var onSubmit: () -> Void = {}
     /// Accessibility identifier of the field itself (UITests read focus by it).
     var id: String? = nil
+    /// A form that moves focus between its fields (Next on the keyboard) shares one focus state: this
+    /// field is focused when it holds [focusKey]. Without it the field keeps its own focus.
+    var formFocus: FocusState<String?>.Binding? = nil
+    var focusKey: String? = nil
+    /// The keyboard's return key: "next" while more fields follow, "done" on the last.
+    var submitLabel: SubmitLabel = .done
     @Environment(\.nuvio) private var colors
     @FocusState private var focused: Bool
 
+    private var isFocused: Bool {
+        if let formFocus, let focusKey { return formFocus.wrappedValue == focusKey }
+        return focused
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: dp(4)) {
-            Text(ui: label).font(NuvioType.labelMedium).foregroundStyle(focused ? colors.primary : colors.textSecondary)
+            Text(ui: label).font(NuvioType.labelMedium).foregroundStyle(isFocused ? colors.primary : colors.textSecondary)
             Group {
                 if secure {
                     SecureField(L(label), text: $text, prompt: Text(ui: hint).foregroundStyle(colors.textTertiary))
@@ -266,13 +291,47 @@ struct SettingsTextField: View {
             // tvOS draws its own text-field platter (and lifts it on focus); a second box around it read
             // as a field inside a field, so only NuvioTV's label sits above the native field.
             .font(NuvioType.bodyMedium)
-            .focused($focused)
+            .modifier(SettingsFieldFocus(own: $focused, form: formFocus, key: focusKey))
+            .submitLabel(submitLabel)
             .onSubmit(onSubmit)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .reportsFocus(focused)
+            .reportsFocus(isFocused)
             .accessibilityIdentifier(id ?? "")
         }
         .padding(.top, dp(12))
+    }
+}
+
+/// Binds a SettingsTextField to the form's shared focus when it has one, else to its own.
+private struct SettingsFieldFocus: ViewModifier {
+    var own: FocusState<Bool>.Binding
+    var form: FocusState<String?>.Binding?
+    var key: String?
+
+    func body(content: Content) -> some View {
+        if let form, let key { content.focused(form, equals: key) } else { content.focused(own) }
+    }
+}
+
+/// A load inside a settings dialog that failed. It says so and offers Retry (focused first) and Close, so a
+/// failed read is never drawn as an empty list or a zero count (bounded-load rule: a failure is never "empty").
+struct SettingsLoadFailure: View {
+    let message: String
+    let retry: () -> Void
+    let close: () -> Void
+    @Environment(\.nuvio) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: dp(12)) {
+            Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.error)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.loadFailed")
+            HStack(spacing: dp(8)) {
+                SettingsDialogButton(title: "Retry", primary: true, initialFocus: true, action: retry)
+                SettingsDialogButton(title: "Close", action: close)
+                Spacer()
+            }
+        }
     }
 }
 

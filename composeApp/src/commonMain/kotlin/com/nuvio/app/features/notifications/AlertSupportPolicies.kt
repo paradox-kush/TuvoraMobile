@@ -64,13 +64,19 @@ internal object FireTimeGate {
         lastOpenedAt: Instant?,
         isAwayReminder: Boolean = false,
         lastAlertSentAt: Instant? = null,
+        expiresAt: Instant? = null,
     ): FireDecision {
         val local = now.toLocalDateTime(zone)
         if (lastOpenedAt != null && lastOpenedAt.toLocalDateTime(zone).date == local.date) return FireDecision.Skip
-        if (isAwayReminder && lastAlertSentAt != null && lastAlertSentAt.toLocalDateTime(zone).date == local.date) {
+        // A notification with a deadline (the day-2 heads-up, DR-57) is about one moment: late or in quiet hours it
+        // is dropped, never moved, and it never joins another alert on the same day.
+        if (expiresAt != null && now > expiresAt) return FireDecision.Skip
+        val onePerDay = isAwayReminder || expiresAt != null
+        if (onePerDay && lastAlertSentAt != null && lastAlertSentAt.toLocalDateTime(zone).date == local.date) {
             return FireDecision.Skip
         }
         if (quietHours.contains(local.hour * 60 + local.minute)) {
+            if (expiresAt != null) return FireDecision.Skip
             return FireDecision.DelayUntil(quietHours.endOfQuietFor(local).toInstant(zone))
         }
         return FireDecision.Send
@@ -123,7 +129,7 @@ internal interface AlertTemplates {
     /** "A show you follow": stands in for a show's name when names are private. */
     suspend fun privateShowName(): String
 
-    /** "A new episode aired today": the body when nothing more specific may be said. */
+    /** "A new episode is out now": the body when nothing more specific may be said. */
     suspend fun genericBody(): String
 }
 

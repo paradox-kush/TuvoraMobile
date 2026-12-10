@@ -107,7 +107,7 @@ private fun ensureIosRuntimeBootstrapped() {
         // Idempotent: Swift already called it in init(); this covers a host that did not (the crash hook installs first).
         com.nuvio.app.core.telemetry.internal.IosTelemetry.start()
         installUnhandledExceptionReporter()
-        registerFeatureContributions()
+        registerIosFeatureContributions()
     }
     // Static half of the iOS memory probe (ProcessInfo.physicalMemory); the dynamic pressure
     // half is DispatchSource in iOSApp.swift feeding AppMemory.onPressure/onRelax.

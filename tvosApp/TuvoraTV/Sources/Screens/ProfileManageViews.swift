@@ -91,6 +91,64 @@ struct ProfileOptionsDialog: View {
     }
 }
 
+/// Profile-management PIN gate (shared ProfileEditGate via tvosCore TvProfileEditGate): pick which adult
+/// unlocks management when several have a PIN. Menu / Back cancels without unlocking.
+struct ProfileGuardianChooserDialog: View {
+    let guardians: [NuvioProfile]
+    let onChoose: (NuvioProfile) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        OverlayScrim(opacity: 0.6, onDismiss: onCancel) {
+            NuvioDialog(title: TvProfileEditGateHost.companion.CHOOSE_TITLE,
+                        subtitle: TvProfileEditGateHost.companion.CHOOSE_MESSAGE, width: dp(420)) {
+                ForEach(Array(guardians.enumerated()), id: \.element.profileIndex) { offset, guardian in
+                    SettingsDialogButton(title: guardian.name, fullWidth: true, initialFocus: offset == 0) { onChoose(guardian) }
+                }
+                SettingsDialogButton(title: TvProfileEditGateHost.companion.CANCEL, fullWidth: true, action: onCancel)
+            }
+            .focusSection()
+        }
+    }
+}
+
+/// Signed out while a guardian PIN exists: the PIN can't be checked, so management stays locked. OK only —
+/// Retry cannot help until the viewer signs in. Menu / Back closes it too.
+struct ProfileGateSignInDialog: View {
+    let onOK: () -> Void
+
+    var body: some View {
+        OverlayScrim(opacity: 0.6, onDismiss: onOK) {
+            NuvioDialog(title: TvProfileEditGateHost.companion.SIGN_IN_TITLE,
+                        subtitle: TvProfileEditGateHost.companion.SIGN_IN_MESSAGE, width: dp(420)) {
+                SettingsDialogButton(title: TvProfileEditGateHost.companion.OK, primary: true, fullWidth: true,
+                                     initialFocus: true, action: onOK)
+            }
+            .focusSection()
+        }
+    }
+}
+
+/// The gate's check errored or passed its 15 s deadline: management stays locked. Retry re-runs the same
+/// check; Cancel (or Menu / Back) closes it. Never unlocks on its own.
+struct ProfileGateFailedDialog: View {
+    let retrying: Bool
+    let onRetry: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        OverlayScrim(opacity: 0.6, onDismiss: onCancel) {
+            NuvioDialog(title: TvProfileEditGateHost.companion.FAILED_TITLE,
+                        subtitle: TvProfileEditGateHost.companion.FAILED_MESSAGE, width: dp(420)) {
+                SettingsDialogButton(title: retrying ? "Checking…" : TvProfileEditGateHost.companion.RETRY,
+                                     primary: true, fullWidth: true, initialFocus: true) { if !retrying { onRetry() } }
+                SettingsDialogButton(title: TvProfileEditGateHost.companion.CANCEL, fullWidth: true, action: onCancel)
+            }
+            .focusSection()
+        }
+    }
+}
+
 /// Delete confirmation (NuvioDialog 420dp) with NuvioTV's copy.
 struct ProfileDeleteDialog: View {
     let profile: NuvioProfile
@@ -195,6 +253,9 @@ struct ProfileCopyDialog: View {
 struct ProfileEditorOverlay: View {
     /// nil creates a new profile.
     let profile: NuvioProfile?
+    /// The profile whose session the editor was opened from; nil from the "Who's watching?" picker (the
+    /// only place Apple TV opens it). Drives the kids lock and is passed unchanged to the save.
+    let editorActiveProfile: NuvioProfile?
     let avatars: [AvatarCatalogItem]
     let onDismiss: () -> Void
     let onSaved: () -> Void
@@ -202,6 +263,7 @@ struct ProfileEditorOverlay: View {
     @State private var name: String
     @State private var colorHex: String
     @State private var avatarId: String?
+    @State private var isKids: Bool
     @State private var saving = false
     @State private var failure: String?
     @State private var focusedAvatarName: String?
@@ -210,18 +272,31 @@ struct ProfileEditorOverlay: View {
 
     private var policy: TvProfileManagePolicy { TvProfileManagePolicy.shared }
 
-    init(profile: NuvioProfile?, avatars: [AvatarCatalogItem], onDismiss: @escaping () -> Void, onSaved: @escaping () -> Void) {
+    init(profile: NuvioProfile?, editorActiveProfile: NuvioProfile?, avatars: [AvatarCatalogItem],
+         onDismiss: @escaping () -> Void, onSaved: @escaping () -> Void) {
         self.profile = profile
+        self.editorActiveProfile = editorActiveProfile
         self.avatars = avatars
         self.onDismiss = onDismiss
         self.onSaved = onSaved
         _name = State(initialValue: profile?.name ?? "")
         _colorHex = State(initialValue: profile?.avatarColorHex ?? TvProfileManagePolicy.shared.DEFAULT_COLOR_HEX)
         _avatarId = State(initialValue: profile?.avatarId)
+        _isKids = State(initialValue: profile?.isKids ?? false)
     }
 
     private var isNew: Bool { profile == nil }
     private var avatarChanged: Bool { avatarId != profile?.avatarId }
+    /// Shared KidsProfilePolicy (D52): from inside a kids profile's session nobody changes the marker.
+    private var canChangeKids: Bool {
+        KidsProfilePolicy.shared.canChangeKidsFlag(active: editorActiveProfile)
+    }
+    /// Shared ProfileEditGatePolicy.noPinHint, judged on the account as this save would leave it.
+    private var showNoPinHint: Bool {
+        TvProfileEditGateHost.companion.noPinHintAsSaved(
+            profiles: ProfileRepository.shared.state.value.profiles,
+            editingIndex: profile.map { KotlinInt(value: $0.profileIndex) }, isKids: isKids)
+    }
 
     /// NuvioTV previewAvatarImageUrl: the picked avatar, else (unchanged) the profile's own image.
     private var previewURL: String? {
@@ -291,6 +366,24 @@ struct ProfileEditorOverlay: View {
                     let clamped = policy.clampName(name: new)
                     if clamped != new { name = clamped }
                 }
+            // Kids profile marker: the phone's switch row, as this editor's own toggle button.
+            VStack(spacing: dp(6)) {
+                OverlayButton(title: isKids ? "Kids profile: On" : "Kids profile: Off", primary: isKids,
+                              enabled: canChangeKids && !saving) { isKids.toggle() }
+                Text("No assistant on this profile. It doesn't filter what can be watched.")
+                    .font(NuvioType.inter(12, .medium)).foregroundStyle(colors.textTertiary)
+                    .multilineTextAlignment(.center)
+                if !canChangeKids {
+                    Text("Switch to an adult profile to change this.")
+                        .font(NuvioType.inter(12, .medium)).foregroundStyle(colors.textTertiary)
+                        .multilineTextAlignment(.center)
+                }
+                if showNoPinHint {
+                    Text("Set a PIN on an adult profile so kids can't change this.")
+                        .font(NuvioType.inter(12, .medium)).foregroundStyle(colors.textTertiary)
+                        .multilineTextAlignment(.center)
+                }
+            }
         }
         .padding(.top, dp(12))
         .focusSection()
@@ -361,10 +454,12 @@ struct ProfileEditorOverlay: View {
                     avatarUrl: avatarChanged ? nil : profile.avatarUrl,
                     // Carry what this editor doesn't show, so saving never clears it.
                     profileBackgroundId: profile.profileBackgroundId, profileBackgroundUrl: profile.profileBackgroundUrl,
-                    usesPrimaryAddons: profile.usesPrimaryAddons))?.boolValue ?? false
+                    usesPrimaryAddons: profile.usesPrimaryAddons, isKids: KotlinBoolean(value: isKids),
+                    editorActiveProfile: editorActiveProfile))?.boolValue ?? false
             } else {
                 saved = (try? await ProfileRepository.shared.createProfile(
-                    name: name, avatarColorHex: colorHex, avatarId: avatarId, avatarUrl: nil, usesPrimaryAddons: false))?.boolValue ?? false
+                    name: name, avatarColorHex: colorHex, avatarId: avatarId, avatarUrl: nil, usesPrimaryAddons: false, isKids: isKids,
+                    editorActiveProfile: editorActiveProfile))?.boolValue ?? false
             }
             saving = false
             smokeLog("SMOKE profile save new=%d ok=%d", isNew, saved)
@@ -478,6 +573,6 @@ struct ProfileToast: View {
             .padding(.horizontal, dp(24)).padding(.vertical, dp(14))
             .background(Capsule().fill(Color.black.opacity(0.78)))
             .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: dp(1)))
-            .padding(.bottom, dp(34))
+            .padding(.bottom, NuvioSafeArea.bottom(dp(34)))   // inside the system safe area (DR-30)
     }
 }

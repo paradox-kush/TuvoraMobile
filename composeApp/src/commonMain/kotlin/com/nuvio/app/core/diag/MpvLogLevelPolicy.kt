@@ -29,8 +29,14 @@ package com.nuvio.app.core.diag
 object MpvLogLevelPolicy {
     const val MSG_LEVEL = "all=no,vo=warn,ao=warn,vd=warn,ad=warn,ffmpeg/video=warn,ffmpeg/audio=warn"
 
-    /** [MSG_LEVEL] plus the whole `ffmpeg` module at warn, for the window of a live open. */
-    const val LIVE_OPEN_MSG_LEVEL = "$MSG_LEVEL,ffmpeg=warn"
+    /**
+     * [MSG_LEVEL] plus the whole `ffmpeg` module at warn and libcurl's `curl` stream module at error, for the window of
+     * a live open. F-2 (12-09): mpv-android-lib is built with libcurl, so a plain http open goes through
+     * `stream/stream_curl.c` (module "curl"), not FFmpeg; a refused open logs only MP_ERR "error: <curl_easy_strerror>"
+     * there ("Could not connect to server"). Its error lines are fixed curl phrases, an HTTP status or offsets — never a
+     * URL or host (checked against mpv master and the shipped binary); its warn "retrying" line is not needed.
+     */
+    const val LIVE_OPEN_MSG_LEVEL = "$MSG_LEVEL,ffmpeg=warn,curl=error"
 
     fun specFor(liveOpen: Boolean): String = if (liveOpen) LIVE_OPEN_MSG_LEVEL else MSG_LEVEL
 

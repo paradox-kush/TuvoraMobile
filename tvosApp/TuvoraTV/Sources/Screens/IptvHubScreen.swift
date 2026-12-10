@@ -28,7 +28,7 @@ struct IptvHubScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if let hub, hub.accountsLoaded, !hub.accounts.isEmpty {
                 header(hub)
-                    .padding(.top, 60).padding(.horizontal, NuvioTokens.Layout.gutter)
+                    .padding(.top, NuvioSafeArea.top(60)).padding(.horizontal, NuvioTokens.Layout.gutter)
                     .padding(.bottom, dp(16))
                     .scrollClipDisabled()
             .focusSection()
@@ -133,9 +133,9 @@ struct IptvHubScreen: View {
 
     private func noSectionTitle(_ section: XtreamHubSection) -> String {
         switch section {
-        case .series: return "This provider has no series"
-        case .movies: return "This provider has no movies"
-        default: return "This provider has no live channels"
+        case .series: return PlaylistCopy.noSeries
+        case .movies: return PlaylistCopy.noMovies
+        default: return PlaylistCopy.noLive
         }
     }
 
@@ -1066,7 +1066,7 @@ private struct LiveGuideView: View {
                     NuvioStateMessage(title: guideQuery.isEmpty ? "Search channels" : "No channels match “\(guideQuery)”",
                                       message: "Press OK on Search channels to type a channel name", actionTitle: "Search") { searchOpen = true }
                 } else {
-                    NuvioStateMessage(title: "No channels here", message: category == "recent" ? "Channels you watch show up here." : "This category is empty on your provider.")
+                    NuvioStateMessage(title: "No channels here", message: category == "recent" ? "Channels you watch show up here." : PlaylistCopy.emptyCategory)
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -1331,7 +1331,8 @@ private struct LiveGuideView: View {
             let state = previewSession?.state.value
             let elapsed = Int64(Date().timeIntervalSince(previewOpenedAt) * 1000)
             let status = TvGuidePreviewPolicy.shared.status(elapsedMs: elapsed, started: state?.hasStarted ?? false, error: state?.errorMessage,
-                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus)
+                                                            hint: state?.failureHint, reconnecting: state?.reconnectStatus,
+                                                            stalled: state?.isStalled ?? false)
             if previewStatus?.phase != status.phase || previewStatus?.message != status.message { previewStatus = status }
             if status.phase == .failed { previewRequests.cancel(); return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -1376,7 +1377,7 @@ private struct LiveGuideView: View {
         previewSession = nil
         previewing = channel
         previewOpenedAt = Date()
-        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil)
+        previewStatus = TvGuidePreviewPolicy.shared.status(elapsedMs: 0, started: false, error: nil, hint: nil, reconnecting: nil, stalled: false)
         let request = previewRequests.begin()
         Task {
             let resolved = try? await TvIptvBrowse.shared.playChannel(contentId: channel.contentId, name: channel.name, logo: channel.logo)

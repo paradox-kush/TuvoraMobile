@@ -23,6 +23,13 @@ object PlaybackCredentialScope {
         return !(origin.https && !target.https)
     }
 
+    /** True when both are http(s) URLs on the same host (case and a trailing dot ignored; port and scheme do not matter). */
+    fun sameHost(a: String?, b: String?): Boolean {
+        val x = parse(a) ?: return false
+        val y = parse(b) ?: return false
+        return x.host == y.host
+    }
+
     private data class Parts(val https: Boolean, val host: String)
 
     private fun parse(url: String?): Parts? {

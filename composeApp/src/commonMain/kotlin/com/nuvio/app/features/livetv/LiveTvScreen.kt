@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +76,9 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.iptv.BoundedLoad
+import com.nuvio.app.features.iptv.LoadStatus
+import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.livetv.pause.EnginePort
 import com.nuvio.app.features.livetv.pause.LiveLink
 import com.nuvio.app.features.livetv.pause.LivePauseChannel
@@ -106,7 +109,9 @@ import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.core.analytics.Breadcrumbs
 import com.nuvio.app.core.analytics.LivePlaybackFreezeReporter
 import com.nuvio.app.core.analytics.LivePlaybackReconnector
+import com.nuvio.app.core.analytics.LiveStallIndicator
 import androidx.compose.ui.unit.IntSize
+import com.nuvio.app.features.player.LiveFormatStepPolicy
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.HidePlayerSystemBars
 import com.nuvio.app.features.player.ManagePlayerPictureInPicture
@@ -146,8 +151,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.compose_iptv_hub_error_message
+import nuvio.composeapp.generated.resources.compose_iptv_hub_error_title
 import nuvio.composeapp.generated.resources.compose_player_speed
 import nuvio.composeapp.generated.resources.compose_search_clear
 import nuvio.composeapp.generated.resources.compose_livetv_search_channels_and_shows
@@ -257,6 +266,9 @@ fun LiveTvScreen(
     // from playbackError so the one-shot automatic re-resolve below does not re-open the ladder.
     var reconnectGaveUp by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(PlayerPlaybackSnapshot()) }
+    // Day-2 heads-up (DR-57): watch time counts only while the picture moves, never while opening or reconnecting.
+    LaunchedEffect(snapshot.isPlaying) { com.nuvio.app.core.contracts.LivePictureAccess.current().set(snapshot.isPlaying) }
+    DisposableEffect(Unit) { onDispose { com.nuvio.app.core.contracts.LivePictureAccess.current().set(false) } }
     var userPausedPlain by remember { mutableStateOf(false) }
     var controller by remember { mutableStateOf<PlayerEngineController?>(null) }
     // Live TV hosts its own player surface rather than going through PlayerScreen, so the
@@ -273,6 +285,10 @@ fun LiveTvScreen(
     var retriedInsideConnectionWindow by remember { mutableStateOf(false) }
     // The automatic re-mint waiting out the window (cancelled by a zap, the viewer's Retry or a manual retune).
     var pendingRemint by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // S7c / B298: the channel's format step (LiveFormatStepPolicy) — an unreadable `.m3u8` is opened once at its `.ts`
+    // form on a fresh link before the reconnect ladder. Per channel: a zap starts it over (keyed remember).
+    var formatStep by remember(currentContentId) { mutableStateOf<LiveFormatStepPolicy.Step?>(null) }
+    var formatTried by remember(currentContentId) { mutableStateOf(emptySet<LiveFormatStepPolicy.Step>()) }
 
     // Live channels can wedge with no error at all, which no existing report path can see.
     // Survives channel switches (this composable stays alive), so the reporter is re-armed
@@ -285,6 +301,8 @@ fun LiveTvScreen(
     val sourceOwnership = remember { LiveSourceOwnership() }
     // "Reconnecting… (attempt N of M)" + why; owned by the reconnector, this screen only reads it.
     val reconnectStatus by freezeReconnector.status.collectAsState()
+    // B315/UX396: whether the picture is moving, stalled past the indicator deadline, or not yet started (LiveStallWatch).
+    val liveStall by freezeReconnector.stall.collectAsState()
     // The one automatic re-resolve after a playback error, per tune (never per URL: see the guard).
     val autoRefreshGuard = remember { LiveTvAutoRefreshGuard() }
     // B259 follow-up: a live Stalker tune opens NEUTRAL (the pre-1.20.3 request); a portal-host stream refused before its
@@ -301,6 +319,20 @@ fun LiveTvScreen(
         pendingRemint = null
         connectionEndedAtMs = null
         retriedInsideConnectionWindow = false
+    }
+    // The stall deadline's backstop (bounded-load rule 3): while the picture is stalled no engine sample may arrive
+    // (a re-mint waiting out its backoff has no engine at all), so the incident clock is ticked here and still ends in
+    // Failed + Retry. Runs only while stalled and composed; it makes no request.
+    LaunchedEffect(currentContentId, liveStall) {
+        if (liveStall != LiveStallIndicator.STALLED) return@LaunchedEffect
+        while (isActive) {
+            delay(1_000L)
+            if (freezeReconnector.onStallTick(TraktPlatformClock.nowEpochMs())) {
+                pendingRemint?.cancel()
+                pendingRemint = null
+                reconnectGaveUp = true
+            }
+        }
     }
     // Keyed on the channel: fires on a channel switch and on leaving the screen, which are the
     // two ways a viewer escapes a frozen picture.
@@ -326,7 +358,10 @@ fun LiveTvScreen(
     // Recordings: null where this build has none, and every recording affordance below then stays out of the way.
     val recordings = com.nuvio.app.features.recordings.api.LocalRecordings.current
     val recordingController = remember(recordings) {
-        recordings?.let { ProgrammeRecordingController(it, scope, TraktPlatformClock::nowEpochMs) }
+        recordings?.let {
+            // The throwing read: Record series must tell an unreadable guide from one with no airings (DS M1).
+            ProgrammeRecordingController(it, scope, TraktPlatformClock::nowEpochMs, historyProgrammes = LiveTvData::historyProgrammesOrThrow)
+        }
     }
     // The REC badge set is derived ONCE here (channel -> start times); a guide cell does a set lookup, never a state collect.
     val recordedStarts by remember(recordings) {
@@ -338,6 +373,10 @@ fun LiveTvScreen(
     // Series rules pick up airings the stored guide gained (local reads only, once per visit).
     LaunchedEffect(recordingController) { recordingController?.refreshSeriesRules() }
     var channels by remember { mutableStateOf<List<LiveGuideChannel>>(emptyList()) }
+    // The channel column's load (BoundedLoad only, R7). A lineup that cannot be read ends Failed with Retry, never an
+    // empty guide; a re-run that fails keeps the lineup already on screen (LiveGuideColumnPolicy).
+    var guideLoad by remember { mutableStateOf<LoadStatus>(LoadStatus.Idle) }
+    var guideAttempt by remember { mutableIntStateOf(0) }
     // F01: the guide's channel search. It narrows only what the grid lists; zapping keeps the full lineup.
     var guideQuery by remember { mutableStateOf("") }
     // F32 + F3: the viewer's sort modes and quick filters (synced overlay "sort" row). The sort is applied
@@ -593,7 +632,11 @@ fun LiveTvScreen(
         }.valueOrNull()
         if (resolved == null) resolveError = true else {
             stalkerFallback.onOpened(resolved.profileFallback)
-            source = resolved
+            // B275: the failure report names this source's Stalker identity / link / host categories (empty clears).
+            com.nuvio.app.core.telemetry.api.PlaybackFailureContext.setLive(resolved.failureFacts)
+            source = formatStep?.let { step ->
+                resolved.copy(url = LiveFormatStepPolicy.apply(step, resolved.url, resolved.singleUseLink))
+            } ?: resolved
             sourceContentId = currentContentId
             connectionEndedAtMs = null
         }
@@ -703,7 +746,25 @@ fun LiveTvScreen(
             if (sourceOwnership.mayFire(ticket, currentContentId)) spacedAutomaticReMint(mint = reResolve)
         }
     }
+    // S7c / B298: a first open that failed on the format (or ended with no text) tries the `.ts` form once, on a
+    // FRESH link (an automatic re-mint: a spent single-use link is never re-requested). True when it took the step.
+    fun tryFormatStep(message: String?, openFailedWithoutText: Boolean): Boolean {
+        if (isCatchUp) return false
+        val formatFailure = message != null &&
+            LiveTvFailureReasonPolicy.classify(null, message) == LiveTvFailureReasonPolicy.Reason.UNSUPPORTED
+        val step = LiveFormatStepPolicy.next(
+            source?.url, source?.singleUseLink == true, formatFailure, openFailedWithoutText, formatTried,
+        ) ?: return false
+        formatTried = formatTried + step
+        formatStep = step
+        connectionEndedAtMs = TraktPlatformClock.nowEpochMs()
+        spacedAutomaticReMint(mint = reResolve)
+        return true
+    }
     val onRetry: () -> Unit = {
+        // The viewer's Retry starts the channel over at the link as the provider gives it.
+        formatStep = null
+        formatTried = emptySet()
         // The viewer asked for it now: never delayed, but remembered for the reason line if it lands in the window.
         retriedInsideConnectionWindow = LiveRemintSpacingPolicy.userRetryInsideWindow(
             source?.singleUseLink == true, connectionEndedAtMs, TraktPlatformClock.nowEpochMs(),
@@ -867,8 +928,18 @@ fun LiveTvScreen(
     }
 
     // Guide channel column (once, from the launch channel's account).
-    LaunchedEffect(initialContentId, overlaySnapshot) {
-        channels = LiveTvData.guideChannels(initialContentId)
+    LaunchedEffect(initialContentId, overlaySnapshot, guideAttempt) {
+        val playlistId = com.nuvio.app.features.iptv.XtreamItemRegistry.parseId(initialContentId)?.accountId.orEmpty()
+        if (channels.isEmpty()) guideLoad = BoundedLoad.begin(com.nuvio.app.features.iptv.LoadSurface.HUB_CATEGORIES)
+        val outcome = BoundedLoad.run(
+            com.nuvio.app.features.iptv.LoadSurface.HUB_CATEGORIES,
+            // An M3U/Stalker lineup still importing keeps the deadline open while rows arrive.
+            progress = com.nuvio.app.features.iptv.IptvImportProgress.of(playlistId),
+            onProgress = { if (channels.isEmpty()) guideLoad = it },
+            report = mapOf("row" to "livetv_guide_channels"),
+        ) { LiveTvData.guideChannels(initialContentId) }
+        outcome.valueOrNull()?.let { channels = it }
+        guideLoad = outcome.status
     }
 
     // Load programmes for any channel that asks (lazy, cached, de-duped).
@@ -1236,8 +1307,15 @@ fun LiveTvScreen(
         // otherwise the guide below would never get a chance to render.
         var toggledFullscreen by remember { mutableStateOf(false) }
         val wideWindow = maxWidth > maxHeight
-        val fullscreen =
-            if (LiveTvFullscreenFollowsWindowAspect) wideWindow else toggledFullscreen
+        // B184: a large screen (iPad, tablet) cannot be made to rotate on request, so fullscreen is a manual mode there.
+        val largeScreen = LiveTvFullscreenPolicy.isLargeScreen(minOf(maxWidth, maxHeight).value)
+        val manualFullscreen = LiveTvFullscreenPolicy.isManual(LiveTvFullscreenFollowsWindowAspect, largeScreen)
+        val fullscreen = LiveTvFullscreenPolicy.fullscreen(
+            followsAspect = LiveTvFullscreenFollowsWindowAspect,
+            isLargeScreen = largeScreen,
+            wideWindow = wideWindow,
+            manualFullscreen = toggledFullscreen,
+        )
         val dockedPlayerHeight = maxHeight * DOCKED_PLAYER_HEIGHT_FRACTION
         // One deadline per resolved source attempt, cancelled on switch/Retry/screen exit.
         // Startup failures have their own latch so they never enter the token-refresh loop.
@@ -1270,7 +1348,8 @@ fun LiveTvScreen(
                 StalkerOpenFailureGate.Step.Proceed -> {
                     // The open ended and no text named why (Android libmpv: END_FILE "loading failed", and no
                     // status line landed within the grace). Unknown is not final: the bounded reconnect first,
-                    // then the give-up error + Retry.
+                    // then the give-up error + Retry. An unreadable `.m3u8` first tries its `.ts` form once (S7c).
+                    if (tryFormatStep(null, openFailedWithoutText = true)) return@LaunchedEffect
                     freezeReconnector.onOpenFailed(null)?.let { delayMs ->
                         retryOpenAfter(delayMs)
                         return@LaunchedEffect
@@ -1385,8 +1464,8 @@ fun LiveTvScreen(
         val backupPlaying = failover.backupShown(currentContentId)
 
         fun setFullscreen(enabled: Boolean) {
-            if (LiveTvFullscreenFollowsWindowAspect) manualOrientation = enabled
-            else toggledFullscreen = enabled
+            if (manualFullscreen) toggledFullscreen = enabled
+            else manualOrientation = enabled
         }
 
         // Back in fullscreen exits fullscreen instead of leaving the screen.
@@ -1655,6 +1734,8 @@ fun LiveTvScreen(
                                 switchStalkerProfile()
                                 return@PlayerSurfaceErrors
                             }
+                            // S7c / B298: an unreadable `.m3u8` tries its `.ts` form once before any reconnect.
+                            if (tryFormatStep(message, openFailedWithoutText = false)) return@PlayerSurfaceErrors
                             // A 5xx / unreachable open gets the bounded reconnect a mid-stream drop gets.
                             freezeReconnector.onOpenFailed(message)?.let { delayMs ->
                                 retryOpenAfter(delayMs)
@@ -1701,18 +1782,21 @@ fun LiveTvScreen(
                             onGoLive = pause::goLive,
                             modifier = Modifier.fillMaxSize(),
                         )
-                    // The reconnect ladder is running: say which attempt and why, not just a spinner.
-                    reconnectStatus != null && !isCatchUp -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    // The reconnect ladder is running: say which attempt and why, not just a spinner. Never over a
+                    // picture that is moving (UX396 / UX326): the ladder's status can trail the first good frame.
+                    reconnectStatus != null && !isCatchUp && liveStall != LiveStallIndicator.PLAYING -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
                         ) {
-                            CircularProgressIndicator(color = colors.accent)
+                            NuvioLoadingIndicator(color = colors.accent)
                             reconnectStatus?.let { LiveReconnectStatusLine(it) }
                         }
                     }
-                    snapshot.isLoading && !snapshot.isPlaying ->
-                        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.accent) }
+                    // B315: a picture that stopped moving shows a spinner within LiveStallWatch.INDICATOR_AFTER_MS,
+                    // whatever the engine's own flags say (mpv and Media3 can both sit "playing" on a frozen frame).
+                    (snapshot.isLoading && !snapshot.isPlaying) || (liveStall == LiveStallIndicator.STALLED && !isCatchUp) ->
+                        Box(Modifier.fillMaxSize(), Alignment.Center) { NuvioLoadingIndicator(color = colors.accent) }
                 }
 
                 if (fullscreen && !isCatchUp) {
@@ -1877,6 +1961,17 @@ fun LiveTvScreen(
                         notificationsBlocked = remindersBlocked,
                         onOpenNotificationSettings = com.nuvio.app.features.notifications.ProgrammeReminders::openNotificationSettings,
                     )
+                } else if (LiveGuideColumnPolicy.show(BoundedLoad.effectiveAt(guideLoad, nowMs), channels.size) == LiveGuideColumnPolicy.Show.FAILED) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(NuvioTokens.Space.s12),
+                        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+                    ) {
+                        Text(stringResource(Res.string.compose_iptv_hub_error_title), color = colors.textPrimary)
+                        Text(stringResource(Res.string.compose_iptv_hub_error_message), color = colors.textSecondary)
+                        Chip(label = stringResource(Res.string.action_retry), selected = false, onClick = { guideAttempt++ })
+                    }
+                } else if (LiveGuideColumnPolicy.show(BoundedLoad.effectiveAt(guideLoad, nowMs), channels.size) == LiveGuideColumnPolicy.Show.LOADING) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { NuvioLoadingIndicator(color = colors.accent) }
                 } else if (
                     com.nuvio.app.features.iptv.overlay.ChannelOrderPolicy.emptyBecauseFiltered(channels.size, filteredChannels.size, activeListFilters)
                 ) {
@@ -1985,6 +2080,9 @@ fun LiveTvScreen(
                                 sheetTarget = null
                                 onOpenRecordings()
                             },
+                            remind = { modifier ->
+                                ProgrammeRemindButton(target.channel, target.programme, nowMs, modifier)
+                            },
                         )
                     }
                 } else null,
@@ -2013,12 +2111,11 @@ private fun GuideSearchField(query: String, onQueryChange: (String) -> Unit, mod
         modifier = modifier,
         trailingContent = if (query.isEmpty()) null else {
             {
-                androidx.compose.material3.IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(Res.string.compose_search_clear),
-                    )
-                }
+                com.nuvio.app.core.ui.NuvioIconActionButton(
+                    icon = Icons.Filled.Close,
+                    contentDescription = stringResource(Res.string.compose_search_clear),
+                    onClick = { onQueryChange("") },
+                )
             }
         },
     )
@@ -2681,6 +2778,8 @@ private fun ProgrammeSheet(
                 XtreamCatchUp.ProgrammeAction.NONE -> Unit
             }
             recordSection?.invoke(fullDescription)
+            // DR-42: with no recordings section there is no Record row to sit beside; Remind me stands alone.
+            if (recordSection == null) ProgrammeRemindButton(target.channel, target.programme, nowMs, Modifier.fillMaxWidth())
         }
     }
 }

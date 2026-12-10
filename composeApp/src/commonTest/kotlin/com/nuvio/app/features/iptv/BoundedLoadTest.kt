@@ -1,14 +1,18 @@
 package com.nuvio.app.features.iptv
 
+import com.nuvio.app.core.concurrent.StoppableDispatcher
 import com.nuvio.app.core.telemetry.RecordingTelemetryPort
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import com.nuvio.app.features.addons.HttpStatusException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -30,6 +34,31 @@ class BoundedLoadTest {
     fun tearDown() {
         BoundedLoad.stallOverrideMsForTests = null
         TelemetryAccess.resetForTest()
+    }
+
+    /**
+     * Apple TV crash (lab C4, 2026-12-07): called from Swift, the caller's dispatcher is SKIE's per-call one, stopped
+     * when the call returns. Work that ignored cancellation and finished after the deadline resumed on it: fatal.
+     */
+    @Test
+    fun `work that outlives its caller never resumes on the caller dispatcher`(): Unit = runBlocking {
+        val caller = StoppableDispatcher(Dispatchers.Default)
+        val gate = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+
+        val outcome = withContext(caller) {
+            BoundedLoad.run<String>(LoadSurface.HUB_ROW) {
+                withContext(NonCancellable) { gate.await() } // a blocking call that ignores cancellation
+                finished.complete(Unit)
+                "late"
+            }
+        }
+        assertIs<LoadOutcome.Failed>(outcome)
+        caller.stop() // what SKIE does once the Swift call has returned
+        gate.complete(Unit)
+        withTimeout(5_000) { finished.await() }
+
+        assertEquals(0, caller.lateDispatches, "the late work resumed on the stopped caller dispatcher")
     }
 
     @Test
@@ -134,6 +163,25 @@ class BoundedLoadTest {
         assertEquals("xtream", loads.first()["source_type"])
         assertEquals("IllegalStateException", loads.last()["error_type"])
         assertTrue(loads.none { props -> props.values.any { it.toString().contains("pass") } }, "no message, host or credential")
+    }
+
+    // B294 (reopened): a Stalker Series row that comes back EMPTY looked exactly like a row that never loaded, and nothing
+    // said which - the reporter's hub_row loads left no trace at all. An empty row is now counted (capped, like failures).
+    @Test
+    fun `an empty hub row is reported and a full one still is not`(): Unit = runBlocking {
+        BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }, report = mapOf("source_type" to "stalker", "section" to "series")) { listOf(1) }
+        BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }, report = mapOf("source_type" to "stalker", "section" to "series")) { emptyList<Int>() }
+
+        val loads = events.filter { it.first == "iptv_load" }.map { it.second }
+        assertEquals(listOf("hub_row" to "empty"), loads.map { it["surface"] to it["outcome"] })
+        assertEquals("series", loads.single()["section"])
+    }
+
+    @Test
+    fun `empty hub row reports are capped per process like failures`(): Unit = runBlocking {
+        repeat(25) { BoundedLoad.run(LoadSurface.HUB_ROW, isEmpty = { it: List<Int> -> it.isEmpty() }) { emptyList<Int>() } }
+
+        assertEquals(10, events.count { it.first == "iptv_load" })
     }
 
     // Stands in for an R8-renamed class: phone 1.21.0 sent error_type=fb4 for a guide_history failure.

@@ -15,8 +15,7 @@ class ClosedCaptionTracksTest {
         buildSubtitleLanguageItems(
             subtitleTracks = tracks.toList(),
             addonSubtitles = emptyList(),
-            preferredLanguage = "en",
-            secondaryPreferredLanguage = null,
+            preferredLanguages = listOf("en"),
             showOnlyPreferredLanguages = false,
             selectedLanguageKey = SubtitleOffLanguageKey,
         ).map { it.key }

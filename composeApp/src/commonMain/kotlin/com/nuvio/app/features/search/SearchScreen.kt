@@ -269,6 +269,8 @@ fun SearchScreen(
             else -> stringResource(Res.string.compose_nav_search)
         }
 
+        val askRow = rememberSearchAskRow(query)
+
         NuvioScreen(
             horizontalPadding = 0.dp,
             listState = listState,
@@ -318,6 +320,10 @@ fun SearchScreen(
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(14.dp))
                 }
             }
+        }
+
+        if (askRow != null) {
+            item(key = "search_ask_row") { SearchAskRow(askRow) }
         }
 
         if (query.isBlank()) {

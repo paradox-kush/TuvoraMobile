@@ -563,8 +563,14 @@ internal fun AndroidPlaybackEngine.telemetryEngine(): PlaybackEngine = when (thi
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
+// Encrypted HLS stays on ExoPlayer (libmpv's FFmpeg cannot decrypt it), so a switch to libmpv would do nothing.
+private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
+    get() = activeStream?.behaviorHints?.clearKeys != null &&
+        (activeStreamType == "hls" || activeSourceUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true))
+
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return
     // Same rule as a source swap (B59-H1): until the first frame the snapshot can still read 0 while
     // the engine seeks to the resume point, so keep the requested target; afterwards, where the viewer is.
     val swapStart = sourceSwapStart()
@@ -618,6 +624,7 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     } else {
         AndroidPlaybackEngine.Libmpv
     }
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return false
 
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity

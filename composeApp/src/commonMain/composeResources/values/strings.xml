@@ -68,8 +68,6 @@
     <string name="addons_modal_failure_title">Install Failed</string>
     <string name="addons_modal_success_message">%1$s was validated and added successfully.</string>
     <string name="addons_modal_success_title">Addon Installed</string>
-    <string name="addons_move_down">Move addon down</string>
-    <string name="addons_move_up">Move addon up</string>
     <string name="addons_overview_active">Active</string>
     <string name="addons_overview_addons">Addons</string>
     <string name="addons_overview_catalogs">Catalogs</string>
@@ -463,7 +461,6 @@
     <string name="compose_player_panel_streams">Streams</string>
     <string name="compose_player_playback_error">Playback error</string>
     <string name="compose_player_playing">Playing</string>
-    <string name="compose_player_fetch_subtitles">Tap to fetch subtitles</string>
     <string name="compose_player_go_back">Go back</string>
     <string name="compose_player_retry">Retry</string>
     <string name="player_live_reconnect_failed">The channel stopped streaming and wouldn't reconnect after several tries. Your provider may have closed the connection or hit its connection limit. Try again in a moment.</string>
@@ -699,6 +696,7 @@
     <string name="settings_appearance_app_icon_change_failed">The icon could not be changed. Please try again.</string>
     <string name="settings_appearance_app_icon_copper">Copper</string>
     <string name="settings_appearance_app_icon_emerald">Emerald</string>
+    <string name="settings_appearance_app_icon_gold">Gold</string>
     <string name="settings_appearance_app_icon_graphite">Graphite</string>
     <string name="settings_appearance_app_icon_original">Original</string>
     <string name="settings_appearance_app_icon_rose_gold">Rose Gold</string>
@@ -740,6 +738,12 @@
     <string name="settings_homescreen_no_sources_selected">No hero sources selected</string>
     <string name="settings_homescreen_not_in_hero">Not in hero</string>
     <string name="settings_homescreen_pin_to_move_toast">Remove pin to top from collection to move</string>
+    <string name="settings_homescreen_follow_addons_order">Follow addons order</string>
+    <string name="settings_homescreen_follow_addons_order_description">Catalogs follow the addon order and each addon's manifest. Collections can still be moved between addons.</string>
+    <plurals name="settings_homescreen_addon_catalog_count">
+        <item quantity="one">%1$d catalog</item>
+        <item quantity="other">%1$d catalogs</item>
+    </plurals>
     <string name="settings_homescreen_pinned">Pinned</string>
     <string name="settings_homescreen_pinned_to_top">Pinned to top</string>
     <string name="settings_homescreen_reorder">Reorder</string>
@@ -1048,7 +1052,7 @@
     <string name="settings_meta_trailers_description">Trailer rail and playback shortcuts.</string>
     <string name="settings_notifications_disabled_in_app">Notifications are currently disabled in Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Episode release alerts</string>
-    <string name="settings_notifications_episode_release_alerts_description">We'll tell you when a new episode has aired. Whether your sources have it yet is between you and them.</string>
+    <string name="settings_notifications_episode_release_alerts_description">Schedule local notifications when a new episode for a saved show becomes available.</string>
     <string name="settings_notifications_permission_disabled">System notifications are disabled for Tuvora. Enable them to receive alerts and test notifications.</string>
     <string name="settings_notifications_scheduled_count">%1$d release alerts are currently scheduled on this device.</string>
     <string name="settings_notifications_section_alerts">ALERTS</string>
@@ -1124,6 +1128,9 @@
     <string name="settings_playback_auto_play_next_episode_description">Start next episode automatically when prompt appears.</string>
     <string name="settings_playback_auto_play_next_episode_fallback">Fallback when binge group fails</string>
     <string name="settings_playback_auto_play_next_episode_fallback_description">Auto-select first available stream if binge group is not found. When off, shows the stream picker instead.</string>
+    <string name="settings_playback_still_watching">Are You Still Watching?</string>
+    <string name="settings_playback_still_watching_description">Prompt after consecutive auto-played episodes.</string>
+    <string name="settings_playback_still_watching_threshold">Episode Threshold</string>
     <string name="settings_playback_decoder_device_only">Device decoders only</string>
     <string name="settings_playback_decoder_prefer_app">Prefer app decoders (FFmpeg)</string>
     <string name="settings_playback_decoder_prefer_device">Prefer device decoders</string>
@@ -1211,7 +1218,7 @@
     <string name="settings_playback_render_mode_video_effect_description">Draws subtitles directly onto each video frame. Frame-accurate timing on all hardware. HDR content is tone-mapped to SDR.</string>
     <string name="settings_playback_render_mode_overlay">Overlay</string>
     <string name="settings_playback_render_mode_overlay_description">Renders subtitles on a separate surface layer. Preserves HDR output. Subtitle timing may not be perfectly accurate on some devices.</string>
-    <string name="settings_playback_iptv_first">Show IPTV sources first</string>
+    <string name="settings_playback_iptv_first">Show IPTV playlists first</string>
     <string name="settings_playback_iptv_first_description">IPTV movies and episodes appear above add-on sources, and autoplay tries them first.</string>
     <string name="settings_playback_reuse_last_link">Reuse Last Link</string>
     <string name="settings_playback_reuse_last_link_description">Auto-play your last working stream for this same movie/episode when cache is still valid</string>
@@ -1254,6 +1261,7 @@
     <string name="settings_playback_subtitle_outline_description">Draw a border around subtitle text.</string>
     <string name="settings_playback_subtitle_show_preferred_only">Show Only Preferred Languages</string>
     <string name="settings_playback_subtitle_show_preferred_only_description">Only show subtitles matching your preferred subtitle languages.</string>
+    <string name="settings_playback_subtitle_show_preferred_only_needs_language">Choose a preferred or secondary subtitle language first.</string>
     <string name="settings_playback_subtitle_size">Subtitle Size</string>
     <string name="settings_playback_subtitle_strip_sdh">Strip SDH Subtitles</string>
     <string name="settings_playback_subtitle_strip_sdh_description">Hide sound descriptions and speaker labels from text subtitles.</string>
@@ -1526,6 +1534,9 @@
     <string name="player_next_episode_playing_via_countdown">Playing via %1$s in %2$ds…</string>
     <string name="player_next_episode_thumbnail">Next episode thumbnail</string>
     <string name="player_next_episode_unaired">Unaired</string>
+    <string name="player_still_watching_title">Are you still watching?</string>
+    <string name="player_still_watching_countdown">Stopping in %1$d</string>
+    <string name="player_still_watching_exit">Exit</string>
     <string name="player_skip">Skip</string>
     <string name="player_skip_intro">Skip Intro</string>
     <string name="player_skip_outro">Skip Outro</string>
@@ -1764,6 +1775,16 @@
     <string name="profile_unnamed">Unnamed profile</string>
     <string name="profile_use_primary_addons">Use Primary Addons</string>
     <string name="profile_use_primary_addons_description">Share the main profile's addon setup instead of managing a separate list.</string>
+    <string name="profile_kids">Kids profile</string>
+    <string name="profile_kids_description">No assistant on this profile. It doesn&apos;t filter what can be watched.</string>
+    <string name="profile_kids_locked">Switch to an adult profile to change this.</string>
+    <string name="profile_kids_tag">Kids</string>
+    <string name="profile_kids_no_pin_hint">Set a PIN on an adult profile so kids can&apos;t change this.</string>
+    <string name="profile_manage_choose_guardian_title">Unlock profile management</string>
+    <string name="profile_manage_choose_guardian_message">Choose an adult profile and enter its PIN.</string>
+    <string name="profile_manage_pin_check_failed">Couldn&apos;t check the PIN.</string>
+    <string name="profile_manage_pin_check_failed_message">Profile editing stays locked until the PIN can be checked.</string>
+    <string name="profile_manage_requires_sign_in">Sign in to manage profiles.</string>
     <string name="profile_who_is_watching">Who&apos;s watching?</string>
     <string name="profile_already_active">You&apos;re already on &quot;%1$s&quot;</string>
     <string name="provider_downloaded">Downloaded</string>
@@ -1814,6 +1835,7 @@
     <string name="streams_no_direct_link">No direct stream link available</string>
     <string name="streams_no_metadata">No metadata available</string>
     <string name="streams_refresh">Refresh streams</string>
+    <string name="streams_iptv_first">IPTV first</string>
     <string name="streams_resume_from_percent">Resume from %1$d%</string>
     <string name="streams_resume_from_time">Resume from %1$s</string>
     <string name="streams_size">SIZE %1$s</string>
@@ -1827,6 +1849,7 @@
     <string name="external_player_unavailable">No external player is available</string>
     <string name="trailer_close">Close trailer</string>
     <string name="trailer_unable_to_play">Unable to play trailer</string>
+    <string name="trailer_stalled">The trailer stopped loading.</string>
     <string name="trakt_lists_load_failed">Failed to load Trakt lists</string>
     <string name="trakt_lists_update_failed">Failed to update Trakt lists</string>
     <string name="tracking_lists_update_failed">Failed to update tracking lists</string>
@@ -1888,7 +1911,7 @@
     <string name="library_remove_message">Remove %1$s from your library?</string>
     <string name="library_remove_title">Remove from Library?</string>
     <string name="media_movie">Movie</string>
-    <string name="notifications_channel_episode_releases_description">Alerts when a show you follow airs a new episode.</string>
+    <string name="notifications_channel_episode_releases_description">Alerts when a saved show's new episode is released.</string>
     <string name="notifications_test_preview_body">Preview episode release alert.</string>
     <string name="notifications_test_send_failed">Failed to send a test notification.</string>
     <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
@@ -2132,10 +2155,10 @@
     <string name="media_movies">Movies</string>
     <string name="media_series">Series</string>
     <string name="media_tv">TV</string>
-    <string name="notifications_episode_release_body_code">%1$s aired today</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s aired today</string>
-    <string name="notifications_episode_release_body_generic">A new episode aired today</string>
-    <string name="notifications_episode_release_body_title">%1$s aired today</string>
+    <string name="notifications_episode_release_body_code">%1$s is out now</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s is out now</string>
+    <string name="notifications_episode_release_body_generic">A new episode is out now</string>
+    <string name="notifications_episode_release_body_title">%1$s is out now</string>
     <string name="notifications_channel_episode_releases_name">Episode Releases</string>
     <string name="parental_alcohol">Alcohol/Drugs</string>
     <string name="parental_frightening">Frightening</string>
@@ -2711,7 +2734,7 @@
     <string name="account_switch_unknown_account">another account</string>
     <string name="live_channel_play_failed">Couldn't play this channel.</string>
     <string name="compose_auth_age_terms_confirmation">I confirm I am at least 18 years old and agree to the</string>
-    <string name="compose_iptv_hub_add_provider">Add IPTV provider</string>
+    <string name="compose_iptv_hub_add_provider">Add playlist</string>
     <string name="compose_iptv_hub_empty_message">This playlist has no categories in this section. Try again, pick another section, or add a different playlist.</string>
     <string name="compose_iptv_hub_empty_checked_note">Checked just now, still empty.</string>
     <string name="compose_iptv_hub_empty_title">Nothing here yet</string>
@@ -2722,17 +2745,18 @@
     <string name="compose_iptv_hub_error_title">Couldn't reach this playlist</string>
     <string name="compose_iptv_hub_blocked_title">This provider is blocking us</string>
     <string name="compose_iptv_hub_blocked_message">The portal is up — its firewall answered HTTP %1$d instead of letting us in. This usually clears by itself; a different network gets past it sooner.</string>
-    <string name="compose_iptv_hub_no_series_title">This provider has no series</string>
+    <string name="compose_iptv_hub_no_series_title">This playlist has no series</string>
     <string name="compose_iptv_hub_no_section_message">Its portal says there is nothing in this section, so there is nothing to retry.</string>
     <string name="compose_iptv_hub_refused_title">The portal wouldn't serve this playlist</string>
     <string name="compose_iptv_hub_no_provider_message">Add an IPTV playlist to browse Live TV, Movies and Series.</string>
-    <string name="compose_iptv_hub_no_provider_title">No IPTV provider yet</string>
+    <string name="compose_iptv_hub_no_provider_title">No playlist yet</string>
     <string name="compose_iptv_hub_playlist_fallback">Playlist</string>
     <string name="compose_iptv_hub_playlists_title">Playlists</string>
     <string name="compose_iptv_hub_favorites">Favorites</string>
     <string name="compose_iptv_hub_recent">Recent Channels</string>
     <string name="compose_iptv_hub_recently_added_movies">Recently added</string>
     <string name="compose_iptv_hub_recently_updated_series">Recently updated</string>
+    <string name="compose_iptv_hub_guide">Guide</string>
     <string name="compose_iptv_hub_section_live">Live TV</string>
     <string name="compose_livetv_catchup_badge">CATCH-UP</string>
     <string name="compose_livetv_catchup_channel">This channel keeps a replay archive</string>
@@ -2740,10 +2764,10 @@
     <string name="compose_livetv_search_channels">Search channels</string>
     <string name="compose_livetv_search_no_match">No channels match “%1$s”</string>
     <!-- F1/F2: copies of one channel (other qualities, other playlists) and the automatic backup switch. -->
-    <string name="compose_livetv_sources_chip">Sources · %1$d</string>
+    <string name="compose_livetv_sources_chip">Copies · %1$d</string>
     <string name="compose_livetv_backup_chip">Backup · %1$s</string>
-    <string name="compose_livetv_sources_title">Sources for %1$s</string>
-    <string name="compose_livetv_sources_hint">If a source stops working, Tuvora quietly switches to the next one.</string>
+    <string name="compose_livetv_sources_title">Copies of %1$s</string>
+    <string name="compose_livetv_sources_hint">If a copy stops working, Tuvora quietly switches to the next one.</string>
     <string name="compose_livetv_sources_playing">Playing</string>
     <string name="compose_livetv_sources_row">%1$s · %2$s</string>
     <!-- F32 + F3: Live TV sort & filter -->
@@ -2806,7 +2830,7 @@
     <string name="compose_livetv_error_reason_connections">Your provider allows fewer connections than you are using. Close another device and retry.</string>
     <string name="compose_livetv_error_reason_provider_down">The provider's server had a problem. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_link">The provider did not give a stream link for this channel.</string>
-    <string name="compose_livetv_error_reason_network">Couldn't reach the provider. Check your connection.</string>
+    <string name="compose_livetv_error_reason_network">Can’t reach this playlist’s server. Check your connection, then retry.</string>
     <string name="compose_livetv_error_reason_unsupported">This device can't read this stream.</string>
     <string name="compose_livetv_error_reason_not_started">The stream did not start, even after a few tries. Try again in a moment.</string>
     <string name="compose_livetv_error_reason_provider_no_data">The provider's server sent no video. Try again later, or check with your provider.</string>
@@ -2858,7 +2882,7 @@
     <string name="settings_playback_picture_in_picture_blocked_description">Android is blocking Picture-in-Picture for Tuvora, so playback continues as audio only. Tap to allow it.</string>
     <string name="theme_marigold">Marigold</string>
     <string name="home_empty_iptv_hint_title">No content yet</string>
-    <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add IPTV provider to add your playlist.</string>
+    <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add playlist.</string>
     <string name="discover_empty_playlist_only_title">Nothing to discover yet</string>
     <string name="discover_empty_playlist_only_message">Your playlist's movies and series are in the IPTV tab, and Search finds them too.</string>
     <string name="streams_empty_no_playlist_match_message">None of your playlists have this title.</string>
@@ -2889,13 +2913,13 @@
     <string name="iptv_playlist_error_source_disabled">This playlist is turned off on this device — turn it on under Sources on this device</string>
     <string name="iptv_playlist_error_source_disabled_account">This playlist is turned off on your account — turn it on in your playlist settings, then try again</string>
     <string name="iptv_playlist_error_signing_in">Still signing in — try again in a moment</string>
-    <string name="iptv_details_turn_on_to_check">Turn this playlist on to check its account</string>
+    <string name="iptv_details_turn_on_to_check">Turn this playlist on to check its subscription</string>
     <string name="iptv_playlist_error_unreachable">Couldn&apos;t reach the server — check the address</string>
     <string name="iptv_playlist_error_wrong_credentials">Wrong username or password</string>
     <string name="iptv_playlist_error_secure_connection">Secure connection failed — try http:// or check the certificate</string>
     <string name="iptv_playlist_error_file_unreadable">Could not read that playlist file</string>
     <string name="iptv_playlist_saved_provider_says">Saved — the provider says: %1$s</string>
-    <string name="iptv_playlist_saved_unverified">Saved, but the provider couldn&apos;t be checked: %1$s</string>
+    <string name="iptv_playlist_saved_unverified">Saved, but the playlist couldn&apos;t be checked: %1$s</string>
     <string name="details_cast_tmdb_off_hint">Turn on TMDB enrichment to see people</string>
     <string name="addons_not_synced_yet">Not synced yet</string>
     <string name="addons_not_synced_retry_description">Retry syncing add-ons to your account</string>
@@ -2930,6 +2954,8 @@
     <string name="provider_source_resolve_failed">Could not open this source. Try again or choose another source.</string>
     <string name="provider_source_session_limit">Your provider says too many screens are in use</string>
     <string name="provider_source_nothing_to_play">The portal has nothing to play for this title</string>
+    <string name="provider_source_unreachable">Can’t reach this playlist’s server. Check your connection, then retry.</string>
+    <string name="streams_empty_playlist_item_failed">Couldn’t get this from your playlist. Check your connection, then retry.</string>
     <string name="provider_source_access_denied">The portal refused this title for your account</string>
     <!-- Recordings (wave 3) -->
     <string name="recordings_title">Recordings</string>
@@ -3149,7 +3175,7 @@
     <string name="settings_alerts_shows_count">%1$d of %2$d</string>
     <string name="settings_alerts_shows_empty">Save a show or start watching one and it will appear here.</string>
     <string name="settings_alerts_prompt_title">Ask at the end of an episode</string>
-    <string name="settings_alerts_prompt_description">When you are nearly caught up on a show, offer to alert you when the next episode is out.</string>
+    <string name="settings_alerts_prompt_description">When you\'re nearly caught up on a show, offer to alert you when the next episode is out.</string>
     <string name="settings_alerts_denied_title">Notifications are off for Tuvora</string>
     <string name="settings_alerts_denied_body">Turn them on in your phone's settings to get episode alerts.</string>
     <string name="settings_alerts_denied_button">Open phone settings</string>
@@ -3158,17 +3184,27 @@
     <string name="alert_prompt_accept">Alert me</string>
     <string name="alert_prompt_decline">Not now</string>
     <string name="alert_prompt_change_in_settings">Change this in Settings › Notifications</string>
+    <!-- DR-57: the day-2 "what's on your channels" notification for a new phone install. -->
+    <string name="day_two_title">%1$s at %2$s</string>
+    <string name="day_two_body">On %1$s, which you watched yesterday</string>
+    <string name="day_two_private_title">Something's on your channels at %1$s</string>
+    <string name="day_two_private_body">On a channel you watched yesterday</string>
+    <string name="day_two_prompt_title">Want a heads-up tomorrow?</string>
+    <string name="day_two_prompt_body">We'll send one notification tomorrow about what's on the channels you just watched. Just the once.</string>
+    <string name="day_two_prompt_accept">Yes, tell me</string>
+    <string name="settings_day_two_title">Tomorrow on your channels</string>
+    <string name="settings_day_two_description">One notification on your second day about what's on the channels you watched. Sent once.</string>
     <string name="calendar_alert_chip_on">Alert me · On</string>
     <string name="calendar_alert_chip_off">Alert me · Off</string>
     <string name="calendar_alert_change_in_settings">Change in Settings</string>
-    <string name="notifications_alert_title_batch">%1$d new episodes aired</string>
-    <string name="notifications_alert_body_same_show">%1$d new episodes aired today</string>
-    <string name="notifications_alert_body_list">%1$s aired today</string>
-    <string name="notifications_alert_body_list_more">%1$s and %2$d more aired today</string>
+    <string name="notifications_alert_title_batch">%1$d new episodes are out</string>
+    <string name="notifications_alert_body_same_show">%1$d new episodes are out now</string>
+    <string name="notifications_alert_body_list">Out now: %1$s</string>
+    <string name="notifications_alert_body_list_more">Out now: %1$s and %2$d more</string>
     <string name="notifications_alert_less_often">You skipped the last few, so we're sending fewer. Fair enough. Change in Settings</string>
 
-    <string name="notifications_away_title_one">While you were out: a show you watch aired a new episode</string>
-    <string name="notifications_away_title_many">While you were out: %1$d of your shows aired new episodes</string>
+    <string name="notifications_away_title_one">While you were away: a new episode of a show you watch is out</string>
+    <string name="notifications_away_title_many">While you were away: new episodes of %1$d of your shows are out</string>
     <string name="notifications_away_names_two">%1$s and %2$s</string>
     <string name="notifications_away_body_names">%1$s. That's the only nudge you get. Turn it off in Settings › Notifications.</string>
     <string name="notifications_away_body_count">Open Tuvora to see them. That's the only nudge you get. Turn it off in Settings › Notifications.</string>

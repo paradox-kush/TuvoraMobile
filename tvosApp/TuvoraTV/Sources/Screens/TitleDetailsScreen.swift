@@ -6,6 +6,8 @@ import TuvoraCore
 struct TitleDetailsScreen: View {
     let preview: MetaPreview
     @EnvironmentObject private var playback: PlaybackCoordinator
+    /// Save / Watched in flight: a second Select must not toggle again before the first lands.
+    @State private var toggling = false
     @Environment(\.nuvio) private var colors
     @Environment(\.dismiss) private var dismiss
     @State private var state: MetaDetailsUiState?
@@ -61,23 +63,16 @@ struct TitleDetailsScreen: View {
             } else if let error = state?.errorMessage {
                 NuvioStateMessage(title: "Couldn't load this title", message: error, retry: { TvTitle.shared.load(type: preview.type, id: preview.id) }, retryTakesFocus: true)
             } else {
-                ProgressView()
+                DeadlineLoading(retry: { TvTitle.shared.load(type: preview.type, id: preview.id) }) { ProgressView() }
             }
         }
         .ignoresSafeArea()
-        // The shell's toast sits under this full-screen cover; repeat it here (same look as MainShell.toast).
-        .overlay(alignment: .bottom) {
-            if let message = playback.message {
-                Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.textPrimary)
-                    .padding(.horizontal, dp(20)).padding(.vertical, dp(10))
-                    .background(colors.backgroundElevated, in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
-                    .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-                    .padding(.bottom, dp(32))
-                    .transition(.opacity)
-            }
-        }
+        // The shell's toast sits under this full-screen cover; repeat it here.
+        .overlay(alignment: .bottom) { PlaybackToast() }
         .task {
             #if DEBUG && targetEnvironment(simulator)
+            // Simulator smoke hook: `-smokeStallTitle` never loads the title, so the page waits (with `-smokeLoadDeadline`).
+            if AppArguments.list.contains("-smokeStallTitle") { return }
             if AppArguments.list.contains("-smokePresentationTitle") {
                 state = MetaDetailsUiState(isLoading: false, meta: TvTitlePresentation.shared.sample(), errorMessage: nil)
                 return
@@ -154,8 +149,15 @@ struct TitleDetailsScreen: View {
             HStack(spacing: dp(12)) {
                 PlayPill(title: playLabel(meta)) { openSources(meta: meta, video: isSeries ? resumeEpisode(meta) : nil) }
                     .prefersDefaultFocus(true, in: namespace)
-                CircleIconButton(icon: saved ? "md_check_circle" : "library_add_plus", identifier: "title.save") {
-                    Task { try? await TvTitle.shared.toggleSaved(meta: meta); saved = TvTitle.shared.isSaved(meta: meta) }
+                CircleIconButton(icon: saved ? "md_check_circle" : "library_add_plus", identifier: "title.save",
+                                 label: saved ? "Remove from library" : "Save to library") {
+                    guard !toggling else { return }
+                    toggling = true
+                    Task {
+                        defer { toggling = false }
+                        do { try await TvTitle.shared.toggleSaved(meta: meta) } catch { playback.notify("Couldn't update your library.") }
+                        saved = TvTitle.shared.isSaved(meta: meta)
+                    }
                 }
                 // The new-episode reminder lives in the + button's long-press menu (the app's secondary-action
                 // pattern: .contextMenu), not as its own button.
@@ -175,8 +177,15 @@ struct TitleDetailsScreen: View {
                         bellOn = TvCalendar.shared.isBellOn(state: next, contentId: calendarId(meta), type: meta.type)
                     }
                 }
-                CircleIconButton(icon: watched ? "md_check_circle" : "md_bookmark_border", filledWhite: watched) {
-                    Task { try? await TvTitle.shared.toggleWatched(meta: meta); watched = TvTitle.shared.isWatched(meta: meta) }
+                CircleIconButton(icon: watched ? "md_check_circle" : "md_bookmark_border", filledWhite: watched, identifier: "title.watched",
+                                 label: watched ? "Mark as unwatched" : "Mark as watched") {
+                    guard !toggling else { return }
+                    toggling = true
+                    Task {
+                        defer { toggling = false }
+                        do { try await TvTitle.shared.toggleWatched(meta: meta) } catch { playback.notify("Couldn't update watched status.") }
+                        watched = TvTitle.shared.isWatched(meta: meta)
+                    }
                 }
             }
             .scrollClipDisabled()
@@ -354,6 +363,7 @@ struct PlayPill: View {
         .buttonStyle(PlainNoChromeButtonStyle())
         .focused($focused)
         .reportsFocus(focused)
+        .accessibilityIdentifier("details.play")
     }
 }
 
@@ -362,6 +372,8 @@ struct CircleIconButton: View {
     let icon: String
     var filledWhite = false   // NuvioTV: watched-selected circle is white
     var identifier: String? = nil
+    /// VoiceOver label; an icon-only button is otherwise unnamed.
+    var label: String? = nil
     let action: () -> Void
     @Environment(\.nuvio) private var colors
     @FocusState private var focused: Bool
@@ -378,6 +390,7 @@ struct CircleIconButton: View {
         .focused($focused)
         .reportsFocus(focused)
         .accessibilityIdentifier(identifier ?? "")
+        .accessibilityLabel(label ?? "")
     }
 }
 
@@ -470,6 +483,8 @@ struct StreamPickerScreen: View {
     /// B246: why Tuvora Connect gave no sources (shared policy, decided in Kotlin); nil = the generic empty state is honest.
     @State private var managed: TvManagedBridgeExplanation?
     @State private var managedShown = false
+    /// Keeps the first source the default focus even though the F100 "IPTV first" switch sits above it.
+    @Namespace private var sourceFocusScope
 
     var body: some View {
         ZStack {
@@ -507,7 +522,13 @@ struct StreamPickerScreen: View {
             }
             .padding(dp(48))
         }
+        // The title page's toast is under this cover: without one here a dead source gave no feedback.
+        .overlay(alignment: .bottom) { PlaybackToast() }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            // Simulator smoke hook: `-smokePickerToast` raises the playback toast as the picker opens.
+            if AppArguments.list.contains("-smokePickerToast") { playback.notify("Smoke source toast") }
+            #endif
             TvTitle.shared.loadStreams(type: meta.type, videoId: video?.id ?? meta.id, parentMetaId: meta.id,
                                        season: video?.season?.int32Value ?? -1, episode: video?.episode?.int32Value ?? -1)
             for await next in TvTitle.shared.streams {
@@ -535,7 +556,9 @@ struct StreamPickerScreen: View {
         let groups = (streams?.groups ?? []).filter { !$0.streams.isEmpty }
         if groups.isEmpty {
             if streams?.isAnyLoading ?? true {
-                VStack(spacing: dp(12)) { ForEach(0..<5, id: \.self) { _ in NuvioShimmer().frame(height: dp(84)) } }
+                DeadlineLoading(title: "Sources are taking a while", message: "Your add-ons haven't answered yet.", retry: { reloadStreams() }) {
+                    VStack(spacing: dp(12)) { ForEach(0..<5, id: \.self) { _ in NuvioShimmer().frame(height: dp(84)) } }
+                }
             } else if streams?.emptyStateReason == .sourcesStillLoading {
                 // A playlist hasn't finished loading its catalog: its title may well be there (shared
                 // StreamsEmptyStateReason, decided in commonMain), so never claim "No sources found".
@@ -561,12 +584,19 @@ struct StreamPickerScreen: View {
             }
         } else {
             VStack(alignment: .leading, spacing: dp(8)) {
+                // F100: shown only when the list mixes IPTV and add-on sources (decided in commonMain).
+                if streams?.showIptvFirstSwitch == true {
+                    SettingsToggleRow(title: "IPTV first", isOn: streams?.orderContext?.iptvFirst ?? false) {
+                        TvTitle.shared.setIptvFirst(enabled: !(streams?.orderContext?.iptvFirst ?? false))
+                    }
+                }
                 if !(streams?.isAnyLoading ?? true) { noLinkNote }
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: dp(12)) {
                         ForEach(groups, id: \.addonId) { group in
-                            ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
+                            ForEach(Array(group.streams.enumerated()), id: \.offset) { index, stream in
                                 StreamCard(stream: stream) { open(stream) }
+                                    .prefersDefaultFocus(index == 0 && group.addonId == groups.first?.addonId, in: sourceFocusScope)
                             }
                         }
                     }
@@ -575,6 +605,7 @@ struct StreamPickerScreen: View {
                 .scrollClipDisabled()
                 .focusSection()
             }
+            .focusScope(sourceFocusScope)
         }
     }
 

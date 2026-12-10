@@ -33,4 +33,19 @@ class TvSingleUseLinkPolicyTest {
         assertTrue(TvSingleUseLinkPolicy.allowsLaneEscalation(singleUse = false))
         assertTrue(TvSingleUseLinkPolicy.allowsPlayerRetry(singleUse = false))
     }
+
+    @Test
+    fun `the viewer's retry on a failed single-use live channel mints a fresh link`() {
+        // Sim pass 12-09 F-6: Retry on Apple TV's "Couldn't reach this channel" card did nothing for a Stalker
+        // channel: the spent-link guard returned before the live branch, which re-mints instead of replaying.
+        assertEquals(TvSingleUseLinkPolicy.RetryAction.LIVE_REMINT, TvSingleUseLinkPolicy.retryAction(singleUse = true, isLive = true, canReresolveVod = false))
+        assertEquals(TvSingleUseLinkPolicy.RetryAction.LIVE_REMINT, TvSingleUseLinkPolicy.retryAction(singleUse = false, isLive = true, canReresolveVod = false))
+    }
+
+    @Test
+    fun `a retry that would replay a spent url does nothing`() {
+        assertEquals(TvSingleUseLinkPolicy.RetryAction.NONE, TvSingleUseLinkPolicy.retryAction(singleUse = true, isLive = false, canReresolveVod = false))
+        assertEquals(TvSingleUseLinkPolicy.RetryAction.REPLAY, TvSingleUseLinkPolicy.retryAction(singleUse = false, isLive = false, canReresolveVod = false))
+        assertEquals(TvSingleUseLinkPolicy.RetryAction.VOD_RERESOLVE, TvSingleUseLinkPolicy.retryAction(singleUse = true, isLive = false, canReresolveVod = true))
+    }
 }

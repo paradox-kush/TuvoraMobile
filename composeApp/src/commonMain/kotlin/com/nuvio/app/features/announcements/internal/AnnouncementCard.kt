@@ -1,13 +1,12 @@
 package com.nuvio.app.features.announcements.internal
 
+import com.nuvio.app.core.ui.NuvioIconActionButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,13 +47,12 @@ internal fun AnnouncementCard(
                 color = tokens.colors.textPrimary,
             )
             Spacer(modifier = Modifier.width(tokens.spacing.controlGap))
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.announcement_dismiss),
-                    tint = tokens.colors.textMuted,
-                )
-            }
+            NuvioIconActionButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.announcement_dismiss),
+                tint = tokens.colors.textMuted,
+                onClick = onDismiss,
+            )
         }
         if (announcement.body.isNotBlank()) {
             Text(
