@@ -96,6 +96,17 @@ internal object HubEntrySectionPolicy {
     }
 
     /**
+     * UX273 (DR-62): the tab after the viewer picks another playlist. The current tab stays while the new playlist
+     * has it enabled and it is not known to be empty; otherwise the first of Live TV, Movies, Series that qualifies.
+     * Same rule as entry, so a switch can never strand the viewer on a tab the new playlist lacks.
+     */
+    fun afterSwitch(
+        current: XtreamHubSection,
+        enabled: Set<XtreamHubSection>,
+        knownEmpty: Set<XtreamHubSection>,
+    ): XtreamHubSection = initial(remembered = current, enabled = enabled, knownEmpty = knownEmpty)
+
+    /**
      * UX5 (sim pass 2026-11-16): whether the hub search is still open when the viewer comes back. A bare search
      * (nothing typed, or too short to have searched) is treated like an empty tab: it closes on leave, so the hub
      * reopens on its section instead of a bare input prompt. A real query keeps the viewer's results.
