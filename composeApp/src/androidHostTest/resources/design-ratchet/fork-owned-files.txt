@@ -213,6 +213,7 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/MetricKit
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/PlaybackTelemetryPrivacy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/ReportRateLimit.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/SessionHealth.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/SessionMemoryPeaks.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/SupportCodeGenerator.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/TelemetryBuildProperties.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/core/telemetry/internal/TelemetryHost.kt
