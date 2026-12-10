@@ -2,6 +2,11 @@
 // CalendarMonthView.kt, rebuilt for touch in Compose Multiplatform with Tuvora's components and tokens.
 package com.nuvio.app.features.calendar.internal
 
+import com.nuvio.app.core.ui.nuvioPlatformExtraTopPadding
+import com.nuvio.app.navigation.nativeNavigationBarVisible
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -200,7 +205,15 @@ internal fun CalendarScreen(
     var showSettings by remember { mutableStateOf(false) }
     val tokens = MaterialTheme.nuvio
 
-    Column(modifier = modifier.fillMaxSize().background(tokens.colors.background)) {
+    // iPhone/iPad with SwiftUI navigation: the system bar owns the title and back button and NuvioScreenHeader drops
+    // its own top padding, so the page clears the status bar itself (as upstream's CalendarPage does). Without it the
+    // actions sat under the clock and Dynamic Island and the back button covered the filters (12-10 sim pass).
+    val nativeTop = if (nativeNavigationBarVisible()) {
+        tokens.spacing.screenTop + WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + nuvioPlatformExtraTopPadding
+    } else {
+        0.dp
+    }
+    Column(modifier = modifier.fillMaxSize().background(tokens.colors.background).padding(top = nativeTop)) {
         NuvioScreenHeader(title = stringResource(Res.string.calendar_title), onBack = onBack) {
             Chip(
                 label = stringResource(Res.string.calendar_view_list),
