@@ -344,6 +344,9 @@ kotlin {
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))
             // Signed-in devices: the policy and controller behind Apple TV's Settings › Account › Signed-in devices.
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/devices"))
+            // Tracker sign-ins kept in the account + "Sign in from your phone": the policy, wire, coordinator and phone
+            // login Apple TV runs on.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/trackersync"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.

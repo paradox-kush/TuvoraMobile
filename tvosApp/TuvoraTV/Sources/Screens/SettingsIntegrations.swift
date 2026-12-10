@@ -21,6 +21,10 @@ final class IntegrationsModel: ObservableObject {
     @Published var tmdb: TmdbSettings?
     @Published var debrid: DebridSettings?
     @Published var mdbSettings: MdbListSettings?
+    /// "Keep tracker sign-ins in my Tuvora account" (shared feature, per profile, default off).
+    @Published var keep: TvKeepSignInsRow?
+    /// "Sign in from your phone": the bounded wait for tuvora.co (shared controller).
+    @Published var phone: TvPhoneSignIn?
 
     var traktConnected: Bool { trakt?.mode == .connected }
     var simklConnected: Bool { simkl?.mode == .connected }
@@ -43,6 +47,8 @@ final class IntegrationsModel: ObservableObject {
             group.addTask { @MainActor in for await s in TmdbSettingsRepository.shared.uiState { self.tmdb = s } }
             group.addTask { @MainActor in for await s in DebridSettingsRepository.shared.uiState { self.debrid = s } }
             group.addTask { @MainActor in for await s in MdbListSettingsRepository.shared.uiState { self.mdbSettings = s } }
+            group.addTask { @MainActor in for await s in TvTrackerSignIns.shared.keep { self.keep = s } }
+            group.addTask { @MainActor in for await s in TvTrackerSignIns.shared.phone { self.phone = s } }
         }
     }
 }
@@ -66,10 +72,21 @@ struct TrackingSettingsDetail: View {
         VStack(alignment: .leading, spacing: dp(14)) {
             SettingsDetailHeader(title: "Tracking",
                                  subtitle: "Connect tracking providers and choose which one powers your Library and Continue Watching.")
+                .onAppear { TvTrackerSignIns.shared.refreshKeep() }
             SettingsGroupCard(title: "Accounts", subtitle: "Connect and manage tracking services") {
                 providerRow(.trakt, presentation: traktPresentation)
                 providerRow(.simkl, presentation: simklPresentation)
                 providerRow(.mdblist, presentation: mdbPresentation)
+            }
+            if let keep = model.keep {
+                SettingsGroupCard(title: TvTrackerSignIns.shared.SECTION) {
+                    SettingsToggleRow(title: keep.title, subtitle: keep.subtitle, isOn: keep.isOn, enabled: keep.enabled) {
+                        TvTrackerSignIns.shared.setKeep(enabled: !keep.isOn)
+                    }
+                    if keep.showRetry {
+                        SettingsActionRow(title: TvTrackerSignIns.shared.RETRY) { TvTrackerSignIns.shared.refreshKeep() }
+                    }
+                }
             }
             SettingsGroupCard(title: "Sources",
                               subtitle: "Choose where Tuvora reads your library and watch progress. Playback scrobbles to every connected service.") {
@@ -305,6 +322,14 @@ struct TrackingAccountDialog: View {
             SettingsDialogButton(title: "Cancel") { dialogs.pop() }
             if !d.loading && d.code == nil && d.configured {
                 SettingsDialogButton(title: "Retry", primary: true) { start() }
+            }
+            if provider != .mdblist && TvTrackerSignIns.shared.available() {
+                // Replaces this dialog (stacked dialogs stay mounted, so popping is what stops the device-code poll).
+                SettingsDialogButton(title: "Sign in from your phone") {
+                    let p = provider
+                    dialogs.pop()
+                    dialogs.push(.custom(AnyView(TrackerPhoneSignInDialog(provider: p, model: model, dialogs: dialogs))))
+                }
             }
         }
     }
@@ -801,6 +826,78 @@ private struct AnimeSkipSettingsDetail: View {
                         })))
                 }
             }
+        }
+    }
+}
+
+/// "Sign in from your phone": the TV shows a code and QR for tuvora.co/link/tracker; the phone signs in to Tuvora and
+/// then to the tracker there, and the TV receives the sign-in. The wait has a deadline and ends in Signed in or a
+/// failure with Retry (shared TrackerPhoneLoginPolicy). Polls only while this dialog is open; nothing closes by itself.
+struct TrackerPhoneSignInDialog: View {
+    let provider: TrackingProvider
+    @ObservedObject var model: IntegrationsModel
+    @ObservedObject var dialogs: SettingsDialogs
+    @Environment(\.nuvio) private var colors
+    @State private var now = Date()
+
+    private var trakt: Bool { provider == .trakt }
+
+    var body: some View {
+        NuvioDialog(title: "Sign in to \(provider.name) from your phone", width: dp(720)) {
+            VStack(spacing: dp(14)) { content }.frame(maxWidth: .infinity)
+        }
+        .onAppear { TvTrackerSignIns.shared.startPhone(trakt: trakt) }
+        .onDisappear { TvTrackerSignIns.shared.cancelPhone() }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let phone = model.phone
+        switch phone?.phase ?? "idle" {
+        case "waiting":
+            Text(TvTrackerSignIns.shared.phoneInstruction(trakt: trakt))
+                .font(NuvioType.bodyMedium).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
+            if let url = phone?.url, let image = QrHandOffDialog.qrImage(url) {
+                Image(uiImage: image).interpolation(.none).resizable()
+                    .frame(width: dp(144), height: dp(144))
+                    .padding(dp(8))
+                    .background(RoundedRectangle(cornerRadius: dp(8)).fill(Color.white))
+            }
+            VStack(spacing: dp(4)) {
+                Text(phone?.code ?? "").font(NuvioType.inter(24, .bold)).foregroundStyle(colors.textPrimary)
+                if let short = phone?.shortUrl { Text(short).font(NuvioType.bodySmall).foregroundStyle(colors.textTertiary) }
+                if let deadline = phone?.deadlineEpochMs, deadline > 0 {
+                    let remaining = max(0, Int64(Double(deadline) - now.timeIntervalSince1970 * 1000))
+                    Text("Code expires in \(TvTrackingPolicy.shared.formatDuration(valueMs: remaining))")
+                        .font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary)
+                }
+            }
+            HStack(spacing: dp(8)) {
+                ProgressView().scaleEffect(0.6)
+                Text("Waiting for your phone…").font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary)
+            }
+            SettingsDialogButton(title: "Cancel", initialFocus: true) { dialogs.pop() }
+        case "signedIn":
+            Image("md_check_circle").renderingMode(.template).resizable().frame(width: dp(40), height: dp(40)).foregroundStyle(colors.success)
+            Text("Signed in to \(provider.name)").font(NuvioType.titleLarge).foregroundStyle(colors.textPrimary)
+            // Stays until the viewer dismisses it (DR-12/DR-50: nothing leaves by itself on TV).
+            SettingsDialogButton(title: "Done", primary: true, initialFocus: true) { dialogs.pop() }
+        case "failed":
+            Text(phone?.message ?? "").font(NuvioType.bodyMedium).foregroundStyle(colors.error).multilineTextAlignment(.center)
+            HStack(spacing: dp(8)) {
+                SettingsDialogButton(title: "Cancel") { dialogs.pop() }
+                SettingsDialogButton(title: TvTrackerSignIns.shared.RETRY, primary: true, initialFocus: true) {
+                    TvTrackerSignIns.shared.startPhone(trakt: trakt)
+                }
+            }
+        default:
+            // idle / starting: the start call has its own deadline and always ends in waiting or failed.
+            HStack(spacing: dp(12)) {
+                ProgressView()
+                Text("Getting a code…").font(NuvioType.bodyMedium).foregroundStyle(colors.textSecondary)
+            }
+            SettingsDialogButton(title: "Cancel", initialFocus: true) { dialogs.pop() }
         }
     }
 }

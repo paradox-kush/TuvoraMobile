@@ -1,6 +1,10 @@
 package com.nuvio.app.features.simkl
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.contracts.TrackerKind
+import com.nuvio.app.core.contracts.TrackerSignIn
+import com.nuvio.app.core.contracts.TrackerSignInEventsAccess
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingAuthProvider
 import com.nuvio.app.features.tracking.TrackingCapability
 import com.nuvio.app.features.tracking.TrackingProviderDescriptor
@@ -168,7 +172,24 @@ object SimklAuthRepository : TrackingAuthProvider {
         storedState = SimklStoredAuthState()
         persistMetadata()
         SimklSyncRepository.clearLocalState()
+        TrackerSignInEventsAccess.current().signedOut(TrackerKind.SIMKL, ProfileRepository.activeProfileId)
         publish(error = null)
+    }
+
+    /** Tuvora: this device's Simkl sign-in as the neutral type the "keep tracker sign-ins" feature moves. */
+    internal fun currentSignIn(): TrackerSignIn? {
+        ensureLoaded()
+        val token = accessToken?.takeIf(String::isNotBlank) ?: return null
+        val expiresAtMs = storedState.tokenExpiresAtEpochMs
+        val nowSec = SimklPlatformClock.nowEpochMs() / 1_000L
+        return TrackerSignIn(
+            accessToken = token,
+            refreshToken = null,
+            issuedAtEpochSec = if (expiresAtMs != null) nowSec else null,
+            expiresInSec = expiresAtMs?.let { (it / 1_000L - nowSec).coerceAtLeast(0L) },
+            userId = storedState.accountId?.toString(),
+            username = storedState.username,
+        )
     }
 
     internal fun authorizedAccessToken(): String? {
@@ -273,6 +294,8 @@ object SimklAuthRepository : TrackingAuthProvider {
             persistMetadata()
             publish(isLoading = false, error = null)
             fetchAndStoreUserSettings()
+            // Tuvora: kept in the account when this profile keeps tracker sign-ins (no-op otherwise).
+            currentSignIn()?.let { TrackerSignInEventsAccess.current().signedIn(TrackerKind.SIMKL, ProfileRepository.activeProfileId, it) }
             SimklSyncRepository.refreshAsync(
                 intent = TrackingRefreshIntent.INVALIDATED,
                 origin = SimklRefreshOrigin.AUTHORIZATION,
@@ -339,6 +362,7 @@ object SimklAuthRepository : TrackingAuthProvider {
     }
 
     private fun invalidateCredentials(error: SimklAuthError) {
+        val rejectedToken = accessToken
         accessToken = null
         SimklAuthStorage.saveAccessToken(null)
         clearPendingAuthorization()
@@ -346,6 +370,8 @@ object SimklAuthRepository : TrackingAuthProvider {
         persistMetadata()
         SimklSyncRepository.clearLocalState()
         publish(isLoading = false, error = error)
+        // The account may hold a different, working Simkl sign-in (signed in again on another device).
+        rejectedToken?.let { TrackerSignInEventsAccess.current().rejected(TrackerKind.SIMKL, ProfileRepository.activeProfileId, it) }
     }
 
     private fun clearPendingAuthorization() {

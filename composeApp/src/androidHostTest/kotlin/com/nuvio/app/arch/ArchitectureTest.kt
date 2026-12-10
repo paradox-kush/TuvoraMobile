@@ -38,9 +38,12 @@ class ArchitectureTest {
         // Signed-in devices (2026-12-10): absent upstream, so fork side; reached from upstream's Account page only
         // through core/contracts/SignedInDevices.kt.
         "/features/devices/",
+        // Tracker sign-ins kept in the account + "Sign in from your phone" (2026-12-10): absent upstream. The upstream
+        // Trakt / Simkl repositories reach it only through core/contracts/TrackerSignIns.kt.
+        "/features/trackersync/",
         "/core/analytics/", "/core/db/", "/core/diag/", "/core/memory/", "/core/rec/", "/core/telemetry/",
     )
-    private val forkFiles = listOf("ImmersivePlaybackGate.kt")
+    private val forkFiles = listOf("ImmersivePlaybackGate.kt", "TraktTrackerSignIn.kt")
     private fun isForkFile(path: String) =
         forkPaths.any { path.contains(it) } || forkFiles.any { path.endsWith("/$it") }
     private fun isWiringFile(path: String) =
@@ -53,7 +56,7 @@ class ArchitectureTest {
 
     // fork FEATURE refs (R2b) + fork-only core SUBSYSTEM refs (R2d — rec+memory get ports;
     // analytics+diag are DELIBERATELY EXEMPT: cross-cutting telemetry, accepted as thin diff).
-    private val forkRef = Regex("""\bcom\.nuvio\.app\.features\.(radar|iptv|epg|livetv|dev|announcements|calendar\.(?:api|internal)|recordings|sportsdetail|assistant|devices)\.""")
+    private val forkRef = Regex("""\bcom\.nuvio\.app\.features\.(radar|iptv|epg|livetv|dev|announcements|calendar\.(?:api|internal)|recordings|sportsdetail|assistant|devices|trackersync)\.""")
     private val forkCoreRef = Regex("""\bcom\.nuvio\.app\.core\.(rec|memory)\.""")
 
     // Strip block + WHOLE-LINE // comments only. A naive //.* eats the // in "https://…" literals and

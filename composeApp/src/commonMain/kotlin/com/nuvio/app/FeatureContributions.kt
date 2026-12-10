@@ -1,5 +1,10 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.trakt.toTrackerSignIn
+import com.nuvio.app.features.trakt.toTraktAuthState
+import io.github.jan.supabase.postgrest.postgrest
+import com.nuvio.app.core.network.hasSameConnectionIdentity
+import com.nuvio.app.core.auth.isLocalOnly
 import com.nuvio.app.core.contracts.DayTwoGuideAccess
 import com.nuvio.app.features.iptv.XtreamDayTwoGuide
 import com.nuvio.app.features.notifications.DayTwoNudge
@@ -128,6 +133,91 @@ fun registerLogicFeatureContributions() {
     CalendarFeature.register(CalendarSourcesAdapter, CalendarAccountsAdapter, CalendarSportsAdapter)
     // Copy Settings (profile -> profile, through sync_copy_profile_setup): phone, desktop and Apple TV.
     com.nuvio.app.features.profilecopy.api.ProfileCopyFeature.install()
+    // "Keep tracker sign-ins in my Tuvora account" (opt-in per profile) + "Sign in from your phone" on TVs.
+    com.nuvio.app.features.trackersync.api.TrackerSignInSyncFeature.install(TrackerSignInWiring.ports)
+}
+
+/**
+ * The app-side facts the tracker sign-in feature needs: this device's Trakt / Simkl sign-ins, one RPC, and which
+ * profile is active while a real account is signed in to Tuvora's hosted backend (the RPCs exist only there).
+ */
+private object TrackerSignInWiring {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private fun hosted(): Boolean = com.nuvio.app.core.network.SyncBackendDefaults.hosted()
+        .hasSameConnectionIdentity(com.nuvio.app.core.network.SyncBackendRepository.selectedBackend)
+
+    private val activeProfile: StateFlow<Int?> by lazy {
+        kotlinx.coroutines.flow.combine(
+            com.nuvio.app.core.auth.AuthRepository.state,
+            ProfileRepository.state,
+        ) { auth, profiles ->
+            if (auth.isLocalOnly || !hosted()) null else profiles.activeProfile?.profileIndex
+        }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
+    }
+
+    private val local = object : com.nuvio.app.features.trackersync.api.TrackerLocalSessions {
+        override fun current(kind: com.nuvio.app.core.contracts.TrackerKind, profileId: Int): com.nuvio.app.core.contracts.TrackerSignIn? =
+            when (kind) {
+                com.nuvio.app.core.contracts.TrackerKind.TRAKT ->
+                    com.nuvio.app.features.trakt.TraktAuthStorage.loadPayload(profileId)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { runCatching { json.decodeFromString(com.nuvio.app.features.trakt.TraktAuthState.serializer(), it) }.getOrNull() }
+                        ?.toTrackerSignIn()
+                // Simkl's store is scoped to the active profile.
+                com.nuvio.app.core.contracts.TrackerKind.SIMKL ->
+                    if (profileId == ProfileRepository.activeProfileId) com.nuvio.app.features.simkl.SimklAuthRepository.currentSignIn() else null
+            }
+
+        override suspend fun install(
+            kind: com.nuvio.app.core.contracts.TrackerKind,
+            profileId: Int,
+            signIn: com.nuvio.app.core.contracts.TrackerSignIn,
+        ) {
+            if (profileId != ProfileRepository.activeProfileId) return
+            when (kind) {
+                com.nuvio.app.core.contracts.TrackerKind.TRAKT -> {
+                    val state = signIn.toTraktAuthState() ?: return
+                    com.nuvio.app.features.trakt.TraktAuthStorage.savePayload(profileId, json.encodeToString(com.nuvio.app.features.trakt.TraktAuthState.serializer(), state))
+                    TraktAuthRepository.onProfileChanged(profileId)
+                    runCatching { TraktAuthRepository.refreshUserSettings(profileId) }
+                }
+                com.nuvio.app.core.contracts.TrackerKind.SIMKL -> {
+                    com.nuvio.app.features.simkl.SimklAuthStorage.saveAccessToken(signIn.accessToken)
+                    com.nuvio.app.features.simkl.SimklAuthRepository.onProfileChanged()
+                    runCatching { com.nuvio.app.features.simkl.SimklAuthRepository.refreshUserSettings() }
+                    com.nuvio.app.features.simkl.SimklSyncRepository.refreshAsync(
+                        intent = com.nuvio.app.features.tracking.TrackingRefreshIntent.INVALIDATED,
+                        origin = com.nuvio.app.features.simkl.SimklRefreshOrigin.AUTHORIZATION,
+                    )
+                }
+            }
+        }
+    }
+
+    private val rpc = com.nuvio.app.features.trackersync.api.TrackerRpc { name, params ->
+        try {
+            com.nuvio.app.core.network.SupabaseProvider.client.postgrest.rpc(name, params)
+                .decodeAs<kotlinx.serialization.json.JsonElement>()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: io.github.jan.supabase.postgrest.exception.PostgrestRestException) {
+            throw com.nuvio.app.features.trackersync.api.TrackerRpcError(e.code, e)
+        } catch (e: Throwable) {
+            throw com.nuvio.app.features.trackersync.api.TrackerRpcError(null, e)
+        }
+    }
+
+    val ports by lazy {
+        com.nuvio.app.features.trackersync.api.TrackerSignInPorts(
+            local = local,
+            rpc = rpc,
+            activeProfile = activeProfile,
+            webBaseUrl = { com.nuvio.app.features.iptv.ProviderSetupConfig.webBaseUrl },
+            nowEpochMs = { com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs() },
+        )
+    }
 }
 
 /**
