@@ -411,9 +411,14 @@ final class PlaybackCoordinator: ObservableObject {
         }
     }
 
+    /// DR-12/DR-50: on TV nothing leaves by itself. The notice stays until the viewer presses OK
+    /// (`dismissMessage`), or a newer notice replaces it. Owner decision 2026-12-10.
     func notify(_ text: String) {
         message = text
-        Task { try? await Task.sleep(nanoseconds: 3_500_000_000); if message == text { message = nil } }
+    }
+
+    func dismissMessage() {
+        message = nil
     }
 
     private func present(_ view: AnyView, onPresented: @escaping (UIViewController) -> Void) {

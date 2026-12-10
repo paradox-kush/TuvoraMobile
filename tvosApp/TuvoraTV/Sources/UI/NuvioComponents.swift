@@ -185,21 +185,27 @@ struct SeeAllButton: View {
     }
 }
 
-/// The playback toast (`PlaybackCoordinator.message`), same look as MainShell's. A full-screen cover hides the
-/// shell's copy, so every screen presented as one repeats it.
+/// The playback notice (`PlaybackCoordinator.message`), drawn by MainShell and repeated by every screen
+/// presented as a full-screen cover (which hides the shell's copy). DR-12/DR-50: it never fades; its OK
+/// takes first focus and clears it.
 struct PlaybackToast: View {
     @EnvironmentObject private var playback: PlaybackCoordinator
     @Environment(\.nuvio) private var colors
 
     var body: some View {
         if let message = playback.message {
-            Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.textPrimary)
-                .padding(.horizontal, dp(20)).padding(.vertical, dp(10))
-                .background(colors.backgroundElevated, in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
-                .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-                .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
-                .transition(.opacity)
-                .accessibilityIdentifier("playback.toast")
+            HStack(spacing: dp(16)) {
+                Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.textPrimary)
+                SettingsDialogButton(title: "OK", primary: true, initialFocus: true) { playback.dismissMessage() }
+            }
+            .padding(.leading, dp(20)).padding(.trailing, dp(10)).padding(.vertical, dp(10))
+            .background(colors.backgroundElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
+            .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
+            .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
+            .focusSection()
+            .transition(.opacity)
+            .id(message) // a newer notice re-takes focus
+            .accessibilityIdentifier("playback.toast")
         }
     }
 }
