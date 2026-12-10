@@ -942,6 +942,7 @@
     <string name="settings_meta_trailers_description">Полка трейлеров и быстрый запуск воспроизведения.</string>
     <string name="settings_notifications_disabled_in_app">Уведомления в настоящее время отключены в Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Оповещения о выходе эпизода</string>
+    <string name="settings_notifications_episode_release_alerts_description">Запланируйте локальные уведомления, когда станет доступен новый выпуск сохраненного шоу.</string>
     <string name="settings_notifications_permission_disabled">Системные уведомления отключены для Tuvora. Разрешите им получать оповещения и тестовые уведомления.</string>
     <string name="settings_notifications_scheduled_count">На этом устройстве в настоящее время запланированы оповещения о выпуске %1$d.</string>
     <string name="settings_notifications_section_alerts">ПРЕДУПРЕЖДЕНИЯ</string>
@@ -1632,6 +1633,7 @@
     <string name="library_remove_message">Удалить %1$s из своей библиотеки?</string>
     <string name="library_remove_title">Удалить из библиотеки?</string>
     <string name="media_movie">Фильм</string>
+    <string name="notifications_channel_episode_releases_description">Оповещения о выходе нового эпизода сохраненного шоу.</string>
     <string name="notifications_test_preview_body">Оповещение о выпуске предварительного просмотра эпизода.</string>
     <string name="notifications_test_send_failed">Не удалось отправить тестовое уведомление.</string>
     <string name="notifications_test_sent_for">Уведомление о тестировании отправлено для %1$s.</string>
@@ -1802,6 +1804,11 @@
     <string name="library_source_cloud">Облако</string>
     <string name="library_source_saved">Сохранено</string>
     <string name="library_title">Библиотека</string>
+    <string name="library_status_watching">Смотрю</string>
+    <string name="library_status_plan_to_watch">Буду смотреть</string>
+    <string name="library_status_on_hold">Отложено</string>
+    <string name="library_status_completed">Просмотрено</string>
+    <string name="library_status_dropped">Брошено</string>
     <string name="library_trakt_empty_message">Подключите Trakt и сохраняйте названия в свой список наблюдения или личные списки.</string>
     <string name="library_trakt_empty_title">Ваша библиотека Trakt пуста.</string>
     <string name="library_trakt_load_failed">Не удалось загрузить библиотеку Trakt.</string>
@@ -1847,6 +1854,10 @@
     <string name="media_movies">Фильмы</string>
     <string name="media_series">Сериалы</string>
     <string name="media_tv">ТВ</string>
+    <string name="notifications_episode_release_body_code">%1$s уже вышел</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s уже доступен</string>
+    <string name="notifications_episode_release_body_generic">Новая серия уже вышла</string>
+    <string name="notifications_episode_release_body_title">%1$s уже вышел</string>
     <string name="notifications_channel_episode_releases_name">Релизы эпизодов</string>
     <string name="parental_alcohol">Алкоголь и наркотики</string>
     <string name="parental_frightening">Пугающие сцены</string>
@@ -2277,12 +2288,8 @@
     <string name="stream_info_subtitle_source_addon">Аддон</string>
     <string name="stream_info_subtitle_source_embedded">Вшитые</string>
     <string name="stream_info_player_engine">Движок плеера</string>
-    <string name="settings_notifications_episode_release_alerts_description">Запланируйте локальные уведомления, когда станет доступен новый выпуск сохраненного шоу.</string>
-    <string name="notifications_channel_episode_releases_description">Оповещения о выходе нового эпизода сохраненного шоу.</string>
-    <string name="notifications_episode_release_body_code">%1$s уже вышел</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s уже доступен</string>
-    <string name="notifications_episode_release_body_generic">Новая серия уже вышла</string>
-    <string name="notifications_episode_release_body_title">%1$s уже вышел</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Современный рендерер libmpv с более качественной обработкой.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Рендерер совместимости для устройств с проблемами с GPU next.</string>
     <string name="notifications_alert_title_batch">Новых эпизодов вышло: %1$d</string>
     <string name="notifications_alert_body_same_show">Новых эпизодов уже вышло: %1$d</string>
     <string name="notifications_alert_body_list">Уже вышло: %1$s</string>

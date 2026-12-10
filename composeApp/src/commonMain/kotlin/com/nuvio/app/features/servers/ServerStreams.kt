@@ -5,6 +5,7 @@ import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.SourceLaneGuard
 import com.nuvio.app.features.streams.laneFailureMessage
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamProxyHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -113,6 +114,18 @@ internal object ServerStreams {
                     serverTarget = candidate.target,
                 )
             }
+    }
+
+    suspend fun prepareDownload(stream: StreamItem): StreamItem {
+        val target = stream.serverTarget ?: return stream
+        val download = ServerRepository.call(target.item.connectionId) { provider, session -> provider.download(session, target) }
+        return stream.copy(
+            url = download.url,
+            externalSubtitles = download.subtitles + stream.externalSubtitles,
+            behaviorHints = stream.behaviorHints.copy(
+                proxyHeaders = download.headers.takeIf { it.isNotEmpty() }?.let { StreamProxyHeaders(request = it) },
+            ),
+        )
     }
 
     private fun groupId(connectionId: String) = "$GROUP_PREFIX$connectionId"

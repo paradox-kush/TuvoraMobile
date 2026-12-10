@@ -1859,6 +1859,11 @@ private fun LibmpvPlayerSurface(
     }
 
     val mpvPaused = remember { AtomicBoolean(true) }
+    // Upstream libmpv startup watchdog (3a1a42a94) + 403/428 agent retry (d45916e1b): shared per-view state.
+    val isForeground = remember { AtomicBoolean(true) }
+    val latestSourceUrl = rememberUpdatedState(sourceUrl)
+    val errorLog = remember(playerViewRef) { MpvErrorLog() }
+    val startupErrorReported = remember(playerViewRef) { AtomicBoolean(false) }
     val audioFocus = remember(context) {
         PlayerAudioFocus(
             context = context,
@@ -1877,8 +1882,12 @@ private fun LibmpvPlayerSurface(
         val observer = LifecycleEventObserver { _, event ->
             val view = playerViewRef ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_START -> view.setPaused(!latestPlayWhenReady.value)
+                Lifecycle.Event.ON_START -> {
+                    isForeground.set(true)
+                    view.setPaused(!latestPlayWhenReady.value)
+                }
                 Lifecycle.Event.ON_STOP -> {
+                    isForeground.set(false)
                     val isInPictureInPicture =
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
                     val isFinishing = activity?.isFinishing == true
@@ -1908,7 +1917,6 @@ private fun LibmpvPlayerSurface(
                 }
             }
         }
-        val errorLog = MpvErrorLog()
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
@@ -1954,6 +1962,7 @@ private fun LibmpvPlayerSurface(
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
                         view.onFileStarted()
                         errorLog.clear()
+                        startupErrorReported.set(false)
                         Log.i(
                             PLAYER_DIAGNOSTIC_TAG,
                             "mpv_event=START_FILE attempt=${playbackDiagnostics.attempt} " +
@@ -1993,7 +2002,24 @@ private fun LibmpvPlayerSurface(
                         val endReason = data.nodeString("reason")
                         val fileError = data.nodeString("file_error")
                         val endFileJson = data.toJson()
+                        // Read now: a retry's START_FILE clears the log before the launched block runs.
+                        val capturedLogLine = errorLog.logLine()
                         coroutineScope.launch(Dispatchers.Main.immediate) {
+                            // Upstream 403/428 agent retry (VOD only; fork-guarded by UserAgentFallbackPolicy):
+                            // a retried open must not publish this ended snapshot or an error.
+                            if (!isLiveStream && endReason.equals("error", ignoreCase = true)) {
+                                val retried = view.tryRetryWithFallbackUserAgent(
+                                    httpStatus = mpvHttpStatusCode(capturedLogLine),
+                                    playWhenReady = latestPlayWhenReady.value,
+                                    resumePositionMs = view.snapshot().positionMs,
+                                )
+                                if (retried) {
+                                    startupErrorReported.set(false)
+                                    return@launch
+                                }
+                                // The startup watchdog may already have reported this open.
+                                if (!startupErrorReported.compareAndSet(false, true)) return@launch
+                            }
                             val snapshot = LivePlaybackStartupPolicy.endFileSnapshot(
                                 view.snapshot(), data.nodeString("reason"), isLiveStream,
                             )
@@ -2040,7 +2066,7 @@ private fun LibmpvPlayerSurface(
                                     "mpv_error attempt=${playbackDiagnostics.attempt} " +
                                         "fileError=${diagnosticPlayerMessage(fileError)}",
                                 )
-                                val logLine = errorLog.logLine()
+                                val logLine = capturedLogLine ?: errorLog.logLine()
                                 val httpCode = mpvHttpStatusCode(logLine)
                                 // mpvCodecContextLine reads mpv properties: never on Main (nuvio-mpv-anr-fix),
                                 // so it runs on the view's mpv-ctl queue and the message is posted back.
@@ -2122,6 +2148,7 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, clearKeys, externalSubtitles, streamLavfOptions) {
         val view = playerViewRef ?: return@LaunchedEffect
+        startupErrorReported.set(false)
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -2177,7 +2204,9 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         onControllerReady(
             autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController),
+                view.controller(context, nowPlayingController) {
+                    startupErrorReported.set(false)
+                },
                 view::replaceExternalSubtitle,
             ),
         )
@@ -2191,6 +2220,117 @@ private fun LibmpvPlayerSurface(
             nowPlayingController?.syncPlayback(snapshot)
             view.keepScreenOn = view.shouldKeepScreenOn()
             delay(250L)
+        }
+    }
+
+    // Upstream libmpv startup watchdog (3a1a42a94, parity with NuvioTV): a VOD open that never loads ends with an error
+    // and Retry instead of spinning. Fork: live keeps its own startup/reconnect policies (LivePlaybackStartupPolicy), and
+    // the mpv facts are read from the view's property shadow, never with a blocking mpv call on Main.
+    LaunchedEffect(playerViewRef, isLiveStream) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        if (isLiveStream) return@LaunchedEffect
+        var trackedAttemptId = view.currentStartupAttemptId()
+        var counters = MpvStartupWatchdogPolicy.Counters()
+        var lastCacheSec = 0.0
+        while (isActive) {
+            delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS)
+            val attemptId = view.currentStartupAttemptId()
+            if (attemptId != trackedAttemptId) {
+                trackedAttemptId = attemptId
+                counters = MpvStartupWatchdogPolicy.Counters()
+                lastCacheSec = 0.0
+            }
+            val currentUrl = latestSourceUrl.value
+            val enabled = !view.isFileLoaded() &&
+                !startupErrorReported.get() &&
+                latestPlayWhenReady.value &&
+                isForeground.get() &&
+                currentUrl.isNotBlank()
+            val waitingForSurface = !view.isSurfaceReady()
+            var idleActive = false
+            var cacheProgressing = false
+            if (enabled && !waitingForSurface) {
+                idleActive = view.isIdleActiveNow()
+                if (!idleActive) {
+                    val cacheSec = view.demuxerCacheDurationSecNow()
+                    cacheProgressing = MpvStartupWatchdogPolicy.cacheIsProgressing(lastCacheSec, cacheSec)
+                    if (cacheSec > lastCacheSec) {
+                        lastCacheSec = cacheSec
+                    }
+                }
+            }
+            val limits = MpvStartupWatchdogPolicy.limitsFor(
+                url = currentUrl,
+                usenetSession = isLoopbackPlaybackSource(currentUrl),
+            )
+            val step = MpvStartupWatchdogPolicy.step(
+                MpvStartupWatchdogPolicy.Input(
+                    enabled = enabled,
+                    waitingForSurface = waitingForSurface,
+                    idleActive = idleActive,
+                    cacheProgressing = cacheProgressing,
+                    counters = counters,
+                    limits = limits,
+                ),
+            )
+            counters = step.counters
+            if (step.action != MpvStartupWatchdogPolicy.Action.Continue &&
+                startupErrorReported.compareAndSet(false, true)
+            ) {
+                Log.e(
+                    PLAYER_DIAGNOSTIC_TAG,
+                    "mpv_startup_watchdog action=${step.action} attempt=${playbackDiagnostics.attempt} " +
+                        "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
+                )
+                view.abortStartupLoad()
+                val logLine = errorLog.logLine()
+                val httpCode = mpvHttpStatusCode(logLine)
+                val message = when (step.action) {
+                    MpvStartupWatchdogPolicy.Action.SurfaceTimeout ->
+                        getString(Res.string.player_error_mpv_unavailable)
+                    MpvStartupWatchdogPolicy.Action.IdleError -> mpvErrorMessage(
+                        fileError = "loading failed",
+                        logLine = logLine,
+                        codecContext = null,
+                        fallback = getString(Res.string.player_unable_to_play_stream),
+                        httpExplanation = httpCode?.let { httpStatusExplanationText(it) }.orEmpty(),
+                        statusExplanation = if (httpCode == null) {
+                            mpvNonHttpExplanationText("loading failed", logLine)
+                        } else {
+                            ""
+                        },
+                    )
+                    MpvStartupWatchdogPolicy.Action.StallTimeout,
+                    MpvStartupWatchdogPolicy.Action.AbsoluteTimeout,
+                    -> {
+                        val timeoutTicks = if (step.action == MpvStartupWatchdogPolicy.Action.StallTimeout) {
+                            limits.stallTicks
+                        } else {
+                            limits.absoluteTicks
+                        }
+                        val timeoutSec = ((timeoutTicks * MpvStartupWatchdogPolicy.POLL_INTERVAL_MS) / 1000L)
+                            .toInt()
+                            .coerceAtLeast(1)
+                        val timeoutText = getString(Res.string.player_error_source_startup_timeout, timeoutSec)
+                        if (logLine.isNullOrBlank()) {
+                            timeoutText
+                        } else {
+                            mpvErrorMessage(
+                                fileError = "loading failed",
+                                logLine = logLine,
+                                codecContext = null,
+                                fallback = timeoutText,
+                                httpExplanation = httpCode?.let { httpStatusExplanationText(it) }.orEmpty(),
+                                statusExplanation = if (httpCode == null) timeoutText else "",
+                            )
+                        }
+                    }
+                    MpvStartupWatchdogPolicy.Action.Continue -> ""
+                }
+                if (message.isNotBlank()) {
+                    latestOnError.value(message)
+                }
+            }
         }
     }
 
@@ -2220,6 +2360,7 @@ private fun LibmpvPlayerSurface(
         update = { view ->
             playerViewRef = view
             view.isLiveStream = isLiveStream
+            view.singleUseLink = singleUseLink
             view.playWhenReadyIntent = playWhenReady
             view.applyResizeMode(resizeMode)
             view.applyVideoZoom(videoZoom)
@@ -2255,6 +2396,17 @@ private class NuvioLibmpvView(
     private var currentClearKeys: String? = null
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
     private var currentStreamLavfOptions: String = LiveLinkReconnectPolicy.ENGINE_RECONNECT_LAVF_OPTIONS
+    // Upstream 403/428 second-agent retry (d45916e1b). Fork: only for a source UserAgentFallbackPolicy allows (a plain
+    // add-on / CDN stream); an IPTV, live, single-use or media-server source keeps exactly the agent it had before.
+    private var originalRequestHeaders: Map<String, String> = emptyMap()
+    private var fallbackUserAgentRetried: Boolean = false
+    private var startedWithCachedFallbackUa: Boolean = false
+    private var userAgentFallbackAllowed: Boolean = false
+    /** libmpv's own agent, read once at init: what a source that keeps the engine agent sends. */
+    @Volatile private var engineUserAgent: String? = null
+    var singleUseLink: Boolean = false
+    private val startupAttemptId = AtomicInteger(0)
+    @Volatile private var surfaceAttached = false
 
     // Set from the composable. Live streams must rejoin the live edge when the surface returns:
     // a live stream paused in the background goes stale (the server keeps sending real time and
@@ -2327,6 +2479,7 @@ private class NuvioLibmpvView(
                     // same wrapper here). idle is runtime-settable, last write wins: re-assert
                     // after the library's overwrite and verify.
                     mpv.setOptionString("idle", "yes")
+                    engineUserAgent = runCatching { mpv.getPropertyString("user-agent") }.getOrNull()
                     val idleNow = runCatching { mpv.getPropertyString("idle") }.getOrNull()
                     if (idleNow != "yes") {
                         Log.e(TAG, "mpv idle mode is '" + idleNow + "' after re-assert; core will die on a dead channel")
@@ -2457,6 +2610,8 @@ private class NuvioLibmpvView(
     // Idle until mpv says otherwise (iOS MPVPropertyShadow does the same): starting "busy" made a
     // not-yet-loaded file read as playing the moment setPaused(false) echoed into the shadow.
     @Volatile private var obsCoreIdle = true
+    @Volatile private var obsIdleActive = false
+    @Volatile private var obsDemuxerCacheDurationSec = 0.0
     @Volatile private var obsEofReached = false
     @Volatile private var obsSeeking = false
     @Volatile private var obsCacheBufferingState: Int? = null
@@ -2551,9 +2706,36 @@ private class NuvioLibmpvView(
     /** mpv has opened the current file and read its tracks (upstream isOpening). Written on the event/ctl threads. */
     @Volatile private var fileLoaded = false
 
-    fun onFileStarted() { fileLoaded = false }
+    fun onFileStarted() {
+        fileLoaded = false
+        startupAttemptId.incrementAndGet()
+    }
 
-    fun onFileLoaded() { fileLoaded = true }
+    fun onFileLoaded() {
+        fileLoaded = true
+        val sourceUrl = currentSourceUrl
+        // The second agent worked for this host: later opens on it start with that agent.
+        if (sourceUrl != null && userAgentFallbackAllowed && fallbackUserAgentRetried &&
+            !PlayerPlaybackNetworking.isBrowserUserAgent(PlayerPlaybackNetworking.effectiveUserAgent(currentRequestHeaders))
+        ) {
+            PlayerPlaybackNetworking.rememberFallbackUserAgentHost(sourceUrl)
+        }
+    }
+
+    // Startup watchdog facts. Lock-free reads of the property shadow and volatile flags: safe from Main.
+    fun currentStartupAttemptId(): Int = startupAttemptId.get()
+
+    fun isSurfaceReady(): Boolean = surfaceAttached
+
+    fun isFileLoaded(): Boolean = fileLoaded
+
+    fun isIdleActiveNow(): Boolean = !released.get() && obsIdleActive
+
+    fun demuxerCacheDurationSecNow(): Double = if (released.get()) 0.0 else obsDemuxerCacheDurationSec
+
+    fun abortStartupLoad() {
+        ctl { mpv.command("stop") }
+    }
 
     private fun shadowPositionSec(timePosSec: Double): Double = mpvPlaybackPositionSec(
         timePosSec = timePosSec,
@@ -2582,6 +2764,8 @@ private class NuvioLibmpvView(
                 "pause" -> obsPaused = true
                 "paused-for-cache" -> obsPausedForCache = false
                 "core-idle" -> obsCoreIdle = true
+                "idle-active" -> obsIdleActive = false
+                "demuxer-cache-duration" -> obsDemuxerCacheDurationSec = 0.0
                 "eof-reached" -> obsEofReached = false
                 "seeking" -> obsSeeking = false
                 "cache-buffering-state" -> obsCacheBufferingState = null
@@ -2626,6 +2810,7 @@ private class NuvioLibmpvView(
                 "pause" -> obsPaused = value
                 "paused-for-cache" -> obsPausedForCache = value
                 "core-idle" -> obsCoreIdle = value
+                "idle-active" -> obsIdleActive = value
                 "eof-reached" -> obsEofReached = value
                 "seeking" -> obsSeeking = value
             }
@@ -2648,6 +2833,7 @@ private class NuvioLibmpvView(
                 "avsync" -> obsAvSyncSec = value
                 "audio-delay" -> obsAudioDelaySec = value
                 "demuxer-cache-time" -> obsCachePositionMs = value.toMillis()
+                "demuxer-cache-duration" -> obsDemuxerCacheDurationSec = value
                 "speed" -> obsSpeed = value
                 "video-bitrate" -> obsVideoBitrate = value.takeIf { it > 0.0 }
                 "audio-bitrate" -> obsAudioBitrate = value.takeIf { it > 0.0 }
@@ -2730,6 +2916,7 @@ private class NuvioLibmpvView(
         detachSurfaceInternal()
         mpv.attachSurface(surface)
         attachedSurface = surface
+        surfaceAttached = true
         mpv.setOptionString("force-window", "yes")
         mpv.setPropertyString("vo", videoOutput)
         // Logged so the applied renderer (gpu on live, else the user's choice) is visible in logcat
@@ -2744,6 +2931,7 @@ private class NuvioLibmpvView(
         runCatching { mpv.setPropertyString("force-window", "no") }
         runCatching { mpv.detachSurface() }
         attachedSurface = null
+        surfaceAttached = false
     }
 
     var subtitleCues by mutableStateOf(StyledSubtitleCues())
@@ -2868,6 +3056,9 @@ private class NuvioLibmpvView(
             "pause" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "paused-for-cache" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "core-idle" to MPV.mpvFormat.MPV_FORMAT_FLAG,
+            // Startup watchdog (idle after a failed open, demuxer cache growth): shadow-only.
+            "idle-active" to MPV.mpvFormat.MPV_FORMAT_FLAG,
+            "demuxer-cache-duration" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
             "eof-reached" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "seeking" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "cache-buffering-state" to MPV.mpvFormat.MPV_FORMAT_INT64,
@@ -2912,22 +3103,28 @@ private class NuvioLibmpvView(
         val sameSource =
             currentSourceUrl == sourceUrl &&
                 currentSourceAudioUrl == sourceAudioUrl &&
-                currentRequestHeaders == requestHeaders &&
+                originalRequestHeaders == requestHeaders &&
                 currentClearKeys == clearKeys &&
                 currentExternalSubtitles == externalSubtitles &&
                 currentStreamLavfOptions == streamLavfOptions
         currentStreamLavfOptions = streamLavfOptions
         currentSourceUrl = sourceUrl
         currentSourceAudioUrl = sourceAudioUrl
-        currentRequestHeaders = requestHeaders
         currentClearKeys = clearKeys
         currentExternalSubtitles = externalSubtitles
         if (!sameSource) {
-            ctl { loadCurrentSource(playWhenReady = playWhenReady, startOption = startOption) }
+            originalRequestHeaders = requestHeaders
+            // Live is IPTV in practice: it keeps the engine's own agent even on a host no lane has noted yet.
+            userAgentFallbackAllowed = !isLiveStream &&
+                PlayerPlaybackNetworking.userAgentFallbackAllowedFor(sourceUrl, requestHeaders, singleUseLink)
+            resetUserAgentFallback(sourceUrl)
+            val headers = currentRequestHeaders
+            ctl { loadCurrentSource(playWhenReady = playWhenReady, startOption = startOption, headers = headers) }
         } else {
             obsPaused = !playWhenReady
+            val headers = currentRequestHeaders
             ctl {
-                applyRequestHeaders(requestHeaders)
+                applyRequestHeaders(headers)
                 mpv.setPropertyBoolean("pause", !playWhenReady)
             }
         }
@@ -2939,11 +3136,63 @@ private class NuvioLibmpvView(
         ctl { mpv.setPropertyString("msg-level", MpvLogLevelPolicy.specFor(liveOpen = false)) }
     }
 
+    /** A fresh open of [sourceUrl]: start with the second agent when this host already needed it. Main thread. */
+    private fun resetUserAgentFallback(sourceUrl: String) {
+        val effective = if (userAgentFallbackAllowed) {
+            PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(sourceUrl, originalRequestHeaders)
+        } else {
+            originalRequestHeaders
+        }
+        currentRequestHeaders = effective
+        startedWithCachedFallbackUa = effective != originalRequestHeaders
+        fallbackUserAgentRetried = false
+    }
+
+    /**
+     * Upstream's one retry of a VOD open refused with 403/428 under a browser agent (d45916e1b), or the eviction of a
+     * remembered host whose second agent is now refused too. False (no retry) for any source the fork guard keeps out:
+     * IPTV, live, single-use, media server, credentials. Main thread; the re-open runs on mpv-ctl.
+     */
+    fun tryRetryWithFallbackUserAgent(httpStatus: Int?, playWhenReady: Boolean, resumePositionMs: Long = 0L): Boolean {
+        if (released.get() || !userAgentFallbackAllowed) return false
+        val sourceUrl = currentSourceUrl ?: return false
+        val startOption = MpvStartPosition.loadOption(resumePositionMs, isLiveStream = false)
+        if (startedWithCachedFallbackUa && httpStatus in PlayerPlaybackNetworking.UA_REJECTION_CODES) {
+            PlayerPlaybackNetworking.forgetFallbackUserAgentHost(sourceUrl)
+            startedWithCachedFallbackUa = false
+            fallbackUserAgentRetried = true
+            currentRequestHeaders = originalRequestHeaders
+            Log.w(PLAYER_DIAGNOSTIC_TAG, "mpv_ua_cache_evict httpStatus=$httpStatus")
+            val headers = currentRequestHeaders
+            ctl { loadCurrentSource(playWhenReady = playWhenReady, startOption = startOption, headers = headers) }
+            return true
+        }
+        if (!PlayerPlaybackNetworking.shouldRetryWithFallbackUserAgent(
+                httpStatus = httpStatus,
+                headers = currentRequestHeaders,
+                alreadyRetried = fallbackUserAgentRetried,
+            )
+        ) {
+            return false
+        }
+        fallbackUserAgentRetried = true
+        currentRequestHeaders = PlayerPlaybackNetworking.withFallbackUserAgent(currentRequestHeaders)
+        Log.w(PLAYER_DIAGNOSTIC_TAG, "mpv_ua_fallback_retry httpStatus=$httpStatus")
+        val headers = currentRequestHeaders
+        ctl { loadCurrentSource(playWhenReady = playWhenReady, startOption = startOption, headers = headers) }
+        return true
+    }
+
     // Runs on the mpv-ctl thread only.
-    private fun loadCurrentSource(playWhenReady: Boolean, startOption: String? = null) {
+    private fun loadCurrentSource(
+        playWhenReady: Boolean,
+        startOption: String? = null,
+        headers: Map<String, String> = currentRequestHeaders,
+    ) {
         val sourceUrl = currentSourceUrl ?: return
         recordMpvStage("load_source")
-        applyRequestHeaders(currentRequestHeaders)
+        startupAttemptId.incrementAndGet()
+        applyRequestHeaders(headers)
         obsPaused = !playWhenReady
         mpv.setPropertyBoolean("pause", !playWhenReady)
         // Upstream (original-audio-language fix): let mpv re-pick the audio track per source.
@@ -3212,6 +3461,7 @@ private class NuvioLibmpvView(
     fun controller(
         context: Context,
         nowPlayingController: AndroidPlayerNowPlayingController?,
+        onRetry: () -> Unit = {},
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
@@ -3232,7 +3482,10 @@ private class NuvioLibmpvView(
             override suspend fun getChapters(): List<PlayerChapter> = this@NuvioLibmpvView.readChapters()
 
             override fun retry() {
-                ctl { loadCurrentSource(playWhenReady = true) }
+                onRetry()
+                currentSourceUrl?.let(::resetUserAgentFallback)
+                val headers = currentRequestHeaders
+                ctl { loadCurrentSource(playWhenReady = true, headers = headers) }
             }
 
             // mpv drops a seek issued before playback initialises, so reload at 0 instead.
@@ -3619,16 +3872,25 @@ private class NuvioLibmpvView(
     }
 
     private fun applyRequestHeaders(headers: Map<String, String>) {
-        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+        // Upstream gives every source a browser agent when it names none (extractMpvUserAgentAndHeaders). Fork: only a
+        // source the UA guard allows; an IPTV / live / single-use / media-server source sends exactly what it did
+        // before the sync: its own header, else libmpv's agent (restored, since `user-agent` outlives the file).
+        val userAgent = if (userAgentFallbackAllowed) {
+            extractMpvUserAgentAndHeaders(headers).first
+        } else {
+            headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: engineUserAgent
+        }
         if (!userAgent.isNullOrBlank()) {
             mpv.setPropertyString("user-agent", userAgent)
         }
         mpv.setPropertyString("http-header-fields", serializeHeaderFields(headers))
     }
 
+    // Upstream d45916e1b: a backslash is mpv's list escape too, so it is escaped before the commas.
     private fun serializeHeaderFields(headers: Map<String, String>): String = headers
         .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-        .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
+        .map { (key, value) -> "${key}: $value".replace("\\", "\\\\").replace(",", "\\,") }
         .joinToString(",")
 
     private fun extractLibmpvTracks(context: Context, type: String): List<LibmpvTrack> {
@@ -3749,6 +4011,29 @@ internal fun playerTargetBufferBytes(tier: MemoryTier, maxHeapBytes: Long): Int 
     return (maxHeapBytes / 4)
         .coerceIn(24L * 1024 * 1024, 64L * 1024 * 1024)
         .toInt()
+}
+
+/**
+ * Upstream (d45916e1b): splits `User-Agent` out of [headers] so libmpv receives it via its dedicated `user-agent`
+ * property (defaulting to [PlayerPlaybackNetworking.DEFAULT_USER_AGENT]) and never duplicates it inside
+ * `http-header-fields`. Fork: used only for sources the UA guard allows (see NuvioLibmpvView.applyRequestHeaders).
+ */
+internal fun extractMpvUserAgentAndHeaders(
+    headers: Map<String, String>,
+): Pair<String, Map<String, String>> {
+    var userAgent: String? = null
+    val otherHeaders = LinkedHashMap<String, String>(headers.size)
+    headers.forEach { (rawKey, rawValue) ->
+        val key = rawKey.trim()
+        val value = rawValue.trim()
+        if (key.isEmpty() || value.isEmpty()) return@forEach
+        if (key.equals("User-Agent", ignoreCase = true)) {
+            userAgent = value
+        } else {
+            otherHeaders[key] = value
+        }
+    }
+    return (userAgent ?: PlayerPlaybackNetworking.DEFAULT_USER_AGENT) to otherHeaders
 }
 
 private const val LIBMPV_MAX_VOLUME_PERCENT = 400

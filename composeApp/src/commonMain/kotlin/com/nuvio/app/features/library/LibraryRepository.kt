@@ -495,6 +495,14 @@ object LibraryRepository {
         return if (type != null) localState.contains(id, type) else localState.containsId(id)
     }
 
+    fun membershipLookup(): LibraryMembershipLookup {
+        ensureLoaded()
+
+        activeLibraryProvider()?.let { provider -> return provider.membershipLookup() }
+
+        return LibraryMembershipLookup(localState::contains)
+    }
+
     fun savedItem(id: String): LibraryItem? {
         ensureLoaded()
 

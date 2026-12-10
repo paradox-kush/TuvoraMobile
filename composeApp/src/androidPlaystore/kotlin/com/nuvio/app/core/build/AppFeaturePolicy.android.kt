@@ -18,8 +18,11 @@ actual object AppFeaturePolicy {
     actual val p2pEnabled: Boolean = false
     // Usenet is a download-source engine: same store posture as P2P and debrid (upstream sets true).
     actual val usenetEnabled: Boolean = false
-    actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.EXTERNAL
-    actual val heroTrailerPlaybackSupported: Boolean = false
+    // Upstream (sync 19): store builds play add-on trailers that are direct URLs in the app; YouTube
+    // trailers still open outside it.
+    actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.IN_APP
+    actual val youTubeTrailerPlaybackEnabled: Boolean = false
+    actual val heroTrailerPlaybackSupported: Boolean = true
     actual val inAppUpdaterEnabled: Boolean = false
     actual val imdbRatingLogoEnabled: Boolean = false
     actual val debugBackendSwitcherEnabled: Boolean = AppBuildConfig.IS_DEBUG_BUILD

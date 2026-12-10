@@ -31,7 +31,6 @@
     <string name="addons_badge_unavailable">Tidak Tersedia</string>
     <string name="addons_configure">Konfigurasi addon</string>
     <string name="addons_delete">Hapus addon</string>
-    <string name="addons_empty_subtitle">Tambahkan URL manifes untuk mulai memuat katalog, metadata, streaming, atau subtitle ke Tuvora.</string>
     <string name="addons_appstore_add_description">Bawa pustaka Anda ke Tuvora dengan addon yang Anda gunakan.</string>
     <string name="addons_appstore_empty_subtitle">Tambahkan addon untuk mulai membangun pustaka Anda.</string>
     <string name="addons_appstore_empty_title">Jadikan Tuvora milik Anda.</string>
@@ -39,6 +38,7 @@
     <string name="addons_appstore_install_button">Tambah Addon</string>
     <string name="store_empty_unavailable_title">Belum ada apa pun di sini</string>
     <string name="store_empty_unavailable_message">Addon yang Anda gunakan belum memiliki apa pun untuk ditampilkan di sini.</string>
+    <string name="addons_empty_subtitle">Tambahkan URL manifes untuk mulai memuat katalog, metadata, streaming, atau subtitle ke Tuvora.</string>
     <string name="addons_empty_title">Belum ada addon yang terpasang.</string>
     <string name="addons_error_enter_url">Masukkan URL addon.</string>
     <string name="addons_input_placeholder">URL Addon</string>
@@ -704,6 +704,7 @@
     <string name="settings_meta_trailers_description">Baris trailer dan pintasan pemutaran.</string>
     <string name="settings_notifications_disabled_in_app">Notifikasi saat ini dinonaktifkan di Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Peringatan rilis episode</string>
+    <string name="settings_notifications_episode_release_alerts_description">Jadwalkan notifikasi lokal ketika episode baru untuk serial yang disimpan tersedia.</string>
     <string name="settings_notifications_permission_disabled">Notifikasi sistem dinonaktifkan untuk Tuvora. Aktifkan untuk menerima peringatan dan uji notifikasi.</string>
     <string name="settings_notifications_scheduled_count">%1$d peringatan rilis saat ini dijadwalkan di perangkat ini.</string>
     <string name="settings_notifications_section_alerts">PERINGATAN</string>
@@ -976,6 +977,14 @@
     <string name="player_skip_intro">Lewati Intro</string>
     <string name="player_skip_outro">Lewati Outro</string>
     <string name="player_skip_recap">Lewati Rekap</string>
+    <string name="player_ios_preset_native_edr_label">EDR Asli</string>
+    <string name="player_ios_preset_native_edr_desc">Terbaik untuk iPhone dan iPad yang mendukung HDR.</string>
+    <string name="player_ios_preset_sdr_tone_mapped_label">Pemetaan nada SDR</string>
+    <string name="player_ios_preset_sdr_tone_mapped_desc">Putih dan hitam lebih konsisten pada output bergaya SDR.</string>
+    <string name="player_ios_preset_compatibility_label">Kompatibilitas</string>
+    <string name="player_ios_preset_compatibility_desc">Paling dekat dengan perilaku MPV iOS versi lama.</string>
+    <string name="player_ios_preset_custom_label">Kustom</string>
+    <string name="player_ios_preset_custom_desc">Gunakan nilai lanjutan di bawah.</string>
     <string name="compose_player_no_subtitles_found">Tidak ada subtitle ditemukan</string>
     <string name="lang_afrikaans">Afrikaans</string>
     <string name="lang_albanian">Albania</string>
@@ -1260,6 +1269,7 @@
     <string name="library_remove_message">Hapus %1$s dari pustaka Anda?</string>
     <string name="library_remove_title">Hapus dari Pustaka?</string>
     <string name="media_movie">Film</string>
+    <string name="notifications_channel_episode_releases_description">Peringatan saat episode baru dari serial yang disimpan dirilis.</string>
     <string name="notifications_test_preview_body">Pratinjau peringatan rilis episode.</string>
     <string name="notifications_test_send_failed">Gagal mengirim notifikasi uji coba.</string>
     <string name="notifications_test_sent_for">Notifikasi uji coba terkirim untuk %1$s.</string>
@@ -1368,6 +1378,11 @@
     <string name="library_source_cloud">Cloud</string>
     <string name="library_source_saved">Tersimpan</string>
     <string name="library_title">Pustaka</string>
+    <string name="library_status_watching">Sedang ditonton</string>
+    <string name="library_status_plan_to_watch">Rencana ditonton</string>
+    <string name="library_status_on_hold">Ditunda</string>
+    <string name="library_status_completed">Selesai</string>
+    <string name="library_status_dropped">Dibatalkan</string>
     <string name="library_trakt_empty_message">Hubungkan Trakt dan simpan judul ke daftar tonton atau daftar pribadi Anda.</string>
     <string name="library_trakt_empty_title">Pustaka Trakt Anda kosong</string>
     <string name="library_trakt_load_failed">Tidak dapat memuat pustaka Trakt</string>
@@ -1406,6 +1421,10 @@
     <string name="media_movies">Film</string>
     <string name="media_series">Serial</string>
     <string name="media_tv">TV</string>
+    <string name="notifications_episode_release_body_code">%1$s sudah tersedia</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s sudah tersedia</string>
+    <string name="notifications_episode_release_body_generic">Episode baru sudah tersedia</string>
+    <string name="notifications_episode_release_body_title">%1$s sudah tersedia</string>
     <string name="notifications_channel_episode_releases_name">Rilis Episode</string>
     <string name="parental_alcohol">Alkohol/Obat Terlarang</string>
     <string name="parental_frightening">Menyeramkan</string>
@@ -1476,12 +1495,8 @@
     <string name="stream_info_subtitle_source_addon">Addon</string>
     <string name="stream_info_subtitle_source_embedded">Tertanam</string>
     <string name="stream_info_player_engine">Mesin Pemutar</string>
-    <string name="settings_notifications_episode_release_alerts_description">Jadwalkan notifikasi lokal ketika episode baru untuk serial yang disimpan tersedia.</string>
-    <string name="notifications_channel_episode_releases_description">Peringatan saat episode baru dari serial yang disimpan dirilis.</string>
-    <string name="notifications_episode_release_body_code">%1$s sudah tersedia</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s sudah tersedia</string>
-    <string name="notifications_episode_release_body_generic">Episode baru sudah tersedia</string>
-    <string name="notifications_episode_release_body_title">%1$s sudah tersedia</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Renderer libmpv modern dengan pemrosesan berkualitas lebih tinggi.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Renderer kompatibilitas untuk perangkat yang bermasalah dengan GPU next.</string>
     <string name="notifications_alert_title_batch">%1$d episode baru sudah tersedia</string>
     <string name="notifications_alert_body_same_show">%1$d episode baru sudah tersedia sekarang</string>
     <string name="notifications_alert_body_list">Sudah tersedia: %1$s</string>

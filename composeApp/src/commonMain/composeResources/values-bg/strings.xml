@@ -1015,6 +1015,7 @@
     <string name="settings_meta_trailers_description">Ред с трейлъри и преки пътища за възпроизвеждане.</string>
     <string name="settings_notifications_disabled_in_app">Известията в момента са деактивирани в Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Известия за излизане на епизоди</string>
+    <string name="settings_notifications_episode_release_alerts_description">Планирай локални известия, когато е наличен нов епизод от запазен сериал.</string>
     <string name="settings_notifications_permission_disabled">Системните известия за Tuvora са деактивирани. Активирайте ги, за да получавате известия и тестови уведомления.</string>
     <string name="settings_notifications_scheduled_count">%1$d известия за излизане са планирани в момента на това устройство.</string>
     <string name="settings_notifications_section_alerts">ИЗВЕСТИЯ</string>
@@ -1770,6 +1771,7 @@
     <string name="library_remove_message">Премахни %1$s от вашата библиотека?</string>
     <string name="library_remove_title">Премахване от библиотеката?</string>
     <string name="media_movie">Филм</string>
+    <string name="notifications_channel_episode_releases_description">Известия, когато излезе нов епизод от запазен сериал.</string>
     <string name="notifications_test_preview_body">Преглед на известие за излизане на епизод.</string>
     <string name="notifications_test_send_failed">Тестовото известие не можа да се изпрати.</string>
     <string name="notifications_test_sent_for">Тестовото известие е изпратено за %1$s.</string>
@@ -1940,6 +1942,11 @@
     <string name="library_source_cloud">Облак</string>
     <string name="library_source_saved">Запазени</string>
     <string name="library_title">Библиотека</string>
+    <string name="library_status_watching">Наблюдава се</string>
+    <string name="library_status_plan_to_watch">План за гледане</string>
+    <string name="library_status_on_hold">В режим на задържане</string>
+    <string name="library_status_completed">Завършено</string>
+    <string name="library_status_dropped">Премахнато</string>
     <string name="library_trakt_empty_message">Свържете Trakt и запазвайте заглавия в своя списък за гледане или лични списъци.</string>
     <string name="library_trakt_empty_title">Вашата Trakt библиотека е празна</string>
     <string name="library_trakt_load_failed">Trakt библиотеката не можа да се зареди</string>
@@ -1985,6 +1992,10 @@
     <string name="media_movies">Филми</string>
     <string name="media_series">Сериали</string>
     <string name="media_tv">ТВ</string>
+    <string name="notifications_episode_release_body_code">%1$s вече е наличен</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s вече е наличен</string>
+    <string name="notifications_episode_release_body_generic">Нов епизод вече е наличен</string>
+    <string name="notifications_episode_release_body_title">%1$s вече е наличен</string>
     <string name="notifications_channel_episode_releases_name">Излизания на епизоди</string>
     <string name="parental_alcohol">Алкохол/Наркотици</string>
     <string name="parental_frightening">Страшно</string>
@@ -2460,12 +2471,8 @@
     <string name="stream_info_subtitle_source_addon">Добавка</string>
     <string name="stream_info_subtitle_source_embedded">Вградени</string>
     <string name="stream_info_player_engine">Двигател на плейъра</string>
-    <string name="settings_notifications_episode_release_alerts_description">Планирай локални известия, когато е наличен нов епизод от запазен сериал.</string>
-    <string name="notifications_channel_episode_releases_description">Известия, когато излезе нов епизод от запазен сериал.</string>
-    <string name="notifications_episode_release_body_code">%1$s вече е наличен</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s вече е наличен</string>
-    <string name="notifications_episode_release_body_generic">Нов епизод вече е наличен</string>
-    <string name="notifications_episode_release_body_title">%1$s вече е наличен</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Модерен рендер libmpv с по-високо качество на обработка.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Съвместим рендер за устройства с проблеми с GPU next.</string>
     <string name="notifications_alert_title_batch">Нови епизоди вече са налични: %1$d</string>
     <string name="notifications_alert_body_same_show">Нови епизоди, налични сега: %1$d</string>
     <string name="notifications_alert_body_list">Вече налично: %1$s</string>

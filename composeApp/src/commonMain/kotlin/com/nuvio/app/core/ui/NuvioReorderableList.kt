@@ -2,6 +2,8 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
@@ -12,7 +14,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -22,6 +26,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import sh.calvin.reorderable.ReorderableCollectionItemScope
@@ -35,20 +40,40 @@ val LocalNuvioListItemSpacing = staticCompositionLocalOf<Dp?> { null }
 
 val LocalNuvioReorderSession = staticCompositionLocalOf<NuvioReorderSession?> { null }
 
-class NuvioReorderSession internal constructor() {
+private const val NuvioReorderTailSpaceKey = "nuvio_reorder_tail_space"
+
+class NuvioReorderSession internal constructor(private val listState: LazyListState) {
     var isCompact by mutableStateOf(false)
         private set
     internal var draggedKey: Any? = null
         private set
+    internal var tailSpacePx by mutableIntStateOf(0)
+        private set
+    internal var pendingAnchor by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
 
     internal fun start(key: Any) {
         draggedKey = key
+        if (isCompact) return
+        val draggedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
         isCompact = true
+        if (draggedItem != null) {
+            tailSpacePx = (listState.layoutInfo.viewportEndOffset - draggedItem.offset).coerceAtLeast(0)
+            pendingAnchor = draggedItem.index to draggedItem.offset
+        }
+    }
+
+    internal fun applyPendingAnchor() {
+        val (index, offset) = pendingAnchor ?: return
+        pendingAnchor = null
+        listState.requestScrollToItem(index, -offset)
     }
 
     internal fun finish() {
         draggedKey = null
         isCompact = false
+        tailSpacePx = 0
+        pendingAnchor = null
     }
 }
 
@@ -74,7 +99,7 @@ fun ProvideNuvioReorderableList(
             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    val session = remember { NuvioReorderSession() }
+    val session = remember(listState) { NuvioReorderSession(listState) }
     LaunchedEffect(reorderableState, session) {
         snapshotFlow { reorderableState.isAnyItemDragging }.collect { dragging ->
             if (dragging || !session.isCompact) return@collect
@@ -84,6 +109,9 @@ fun ProvideNuvioReorderableList(
             }
             session.finish()
         }
+    }
+    if (session.pendingAnchor != null) {
+        SideEffect { session.applyPendingAnchor() }
     }
     CompositionLocalProvider(
         LocalNuvioReorderableListState provides reorderableState,
@@ -132,13 +160,21 @@ fun NuvioReorderableLazyColumn(
         itemSpacing = itemSpacing,
         scrollThresholdPadding = scrollThresholdPadding,
     ) {
+        val tailSpacePx = LocalNuvioReorderSession.current?.tailSpacePx ?: 0
+        val density = LocalDensity.current
         LazyColumn(
             state = state,
             modifier = modifier,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(itemSpacing),
-            content = content,
-        )
+        ) {
+            content()
+            if (tailSpacePx > 0) {
+                item(key = NuvioReorderTailSpaceKey) {
+                    Spacer(modifier = Modifier.height(with(density) { tailSpacePx.toDp() }))
+                }
+            }
+        }
     }
 }
 

@@ -984,6 +984,11 @@
     <string name="library_source_cloud">Sky</string>
     <string name="library_source_saved">Lagret</string>
     <string name="library_title">Bibliotek</string>
+    <string name="library_status_watching">Ser på</string>
+    <string name="library_status_plan_to_watch">Planlagt å se</string>
+    <string name="library_status_on_hold">På vent</string>
+    <string name="library_status_completed">Fullført</string>
+    <string name="library_status_dropped">Droppet</string>
     <string name="library_trakt_empty_message">Koble til Trakt og lagre titler til watchlist eller personlige lister.</string>
     <string name="library_trakt_empty_title">Trakt-biblioteket ditt er tomt</string>
     <string name="library_trakt_load_failed">Kunne ikke laste Trakt-bibliotek</string>
@@ -1019,7 +1024,12 @@
     <string name="network_no_internet_connection">Ingen internettforbindelse</string>
     <string name="network_please_check_connection">Sjekk tilkoblingen din og prøv på nytt.</string>
     <string name="network_request_failed_http">Forespørsel mislyktes med HTTP %1$d</string>
+    <string name="notifications_channel_episode_releases_description">Varsler når en ny episode for en lagret serie er ute.</string>
     <string name="notifications_channel_episode_releases_name">Episodeutgivelser</string>
+    <string name="notifications_episode_release_body_code">%1$s er ute nå</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s er ute nå</string>
+    <string name="notifications_episode_release_body_generic">En ny episode er ute nå</string>
+    <string name="notifications_episode_release_body_title">%1$s er ute nå</string>
     <string name="notifications_test_preview_body">Forhåndsvisning av episodeutgivelsesvarsel.</string>
     <string name="notifications_test_send_failed">Kunne ikke sende testvarsel.</string>
     <string name="notifications_test_sent_for">Testvarsel sendt for %1$s.</string>
@@ -1677,6 +1687,7 @@ Du bruker denne funksjonen helt på eget ansvar. P2P kan deaktiveres når som he
     <string name="settings_nav_bar_summary">%1$s · %2$s</string>
     <string name="settings_notifications_disabled_in_app">Varsler er for øyeblikket deaktivert i Tuvora.</string>
     <string name="settings_notifications_episode_release_alerts">Episodeutgivelsesvarsler</string>
+    <string name="settings_notifications_episode_release_alerts_description">Send lokale varsler når en ny episode for en lagret serie blir tilgjengelig.</string>
     <string name="settings_notifications_permission_disabled">Systemvarsler er deaktivert for Tuvora. Skru dem på for å motta varsler.</string>
     <string name="settings_notifications_scheduled_count">%1$d utgivelsesvarsler er planlagt på denne enheten.</string>
     <string name="settings_notifications_section_alerts">VARSLER</string>
@@ -2310,12 +2321,8 @@ Du bruker denne funksjonen helt på eget ansvar. P2P kan deaktiveres når som he
     <string name="movie_status_rumored">Ryktet</string>
     <string name="movie_status_in_production">I produksjon</string>
     <string name="movie_status_post_production">Postproduksjon</string>
-    <string name="settings_notifications_episode_release_alerts_description">Send lokale varsler når en ny episode for en lagret serie blir tilgjengelig.</string>
-    <string name="notifications_channel_episode_releases_description">Varsler når en ny episode for en lagret serie er ute.</string>
-    <string name="notifications_episode_release_body_code">%1$s er ute nå</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s er ute nå</string>
-    <string name="notifications_episode_release_body_generic">En ny episode er ute nå</string>
-    <string name="notifications_episode_release_body_title">%1$s er ute nå</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Moderne libmpv-renderer med høyere kvalitet på behandlingen.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Kompatibilitetsrenderer for enheter som har problemer med GPU next.</string>
     <string name="notifications_alert_title_batch">%1$d nye episoder er ute</string>
     <string name="notifications_alert_body_same_show">%1$d nye episoder er ute nå</string>
     <string name="notifications_alert_body_list">Ute nå: %1$s</string>
