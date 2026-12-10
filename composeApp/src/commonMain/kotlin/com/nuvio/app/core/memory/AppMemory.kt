@@ -13,9 +13,11 @@ import kotlinx.atomicfu.locks.synchronized
  *
  * Public because the iOS host feeds pressure in from Swift (DispatchSource.memoryPressure in
  * iOSApp.swift — os_proc_available_memory is not reachable from Kotlin/Native without a
- * cinterop, verified against the 2.3.0 platform klibs). Android has NO foreground pressure
- * signal since 14: only TRIM_MEMORY_UI_HIDDEN/BACKGROUND still fire, and those are wired to
- * [trimCaches] from NuvioApplication. Desktop has no pressure source worth trusting.
+ * cinterop, verified against the 2.3.0 platform klibs). Android: TRIM_MEMORY_UI_HIDDEN/BACKGROUND
+ * call [trimCaches] from NuvioApplication; foreground pressure comes in through [onTrimLevel]
+ * (RUNNING_* trims, delivered below API 34 only) and [onSystemMemory] (the 30 s MemoryInfo sample
+ * in AppExitReporter, pressure on API 34+), decided and debounced by [MemoryPressureSignalPolicy].
+ * Desktop has no pressure source worth trusting (named gap — nothing is faked there).
  */
 object AppMemory {
 
@@ -25,6 +27,7 @@ object AppMemory {
     private val origin = TimeSource.Monotonic.markNow()
     private var base = MemoryTier.HIGH
     private var governor = MemoryPressureGovernor(base)
+    private val pressureDebouncer = MemoryPressureSignalPolicy.Debouncer()
 
     private fun nowMs(): Long = origin.elapsedNow().inWholeMilliseconds
 
@@ -57,6 +60,23 @@ object AppMemory {
 
     /** The platform's all-clear (iOS: DispatchSource normal). Never relaxes the hold early. */
     fun onRelax() = synchronized(lock) { governor.onRelax(nowMs()) }
+
+    /** Android: an Application.onTrimMemory level; only RUNNING_* below API 34 count as pressure. */
+    internal fun onTrimLevel(level: Int, apiLevel: Int) =
+        deliver(MemoryPressureSignalPolicy.fromTrimLevel(level, apiLevel))
+
+    /** Android: one ActivityManager.MemoryInfo sample from the 30 s diagnostics sampler. */
+    internal fun onSystemMemory(sample: MemoryPressureSignalPolicy.SystemMemory, apiLevel: Int) =
+        deliver(MemoryPressureSignalPolicy.fromSystemMemory(sample, apiLevel))
+
+    private fun deliver(signal: MemoryPressureSignalPolicy.Signal) {
+        val admitted = synchronized(lock) { pressureDebouncer.admit(signal, nowMs()) }
+        when (admitted) {
+            MemoryPressureSignalPolicy.Signal.PRESSURE -> onPressure()
+            MemoryPressureSignalPolicy.Signal.RELAX -> onRelax()
+            MemoryPressureSignalPolicy.Signal.NONE -> Unit
+        }
+    }
 
     /** Drops every registered cache (Android UI_HIDDEN/BACKGROUND trim; iOS pressure). */
     internal fun trimCaches() = registry.trimAll()

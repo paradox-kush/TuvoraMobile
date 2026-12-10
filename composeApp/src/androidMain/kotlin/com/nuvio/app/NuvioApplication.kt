@@ -139,6 +139,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         ) {
             MemoryPortAccess.current().trimCaches()
         }
+        // Foreground pressure: RUNNING_* trims (delivered below API 34 only) shed caches while on screen.
+        MemoryPortAccess.current().reportTrimLevel(level, android.os.Build.VERSION.SDK_INT)
         TelemetryAccess.current().record(
             DiagEntry(System.currentTimeMillis(), DiagArea.MEMORY, "trim_memory", mapOf("trim_level" to level)),
         )
