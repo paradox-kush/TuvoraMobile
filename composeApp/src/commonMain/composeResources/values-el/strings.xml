@@ -1010,6 +1010,7 @@
     <string name="calendar_today">Σήμερα</string>
     <string name="calendar_tomorrow">Αύριο</string>
     <string name="calendar_yesterday">Χθες</string>
+    <string name="calendar_updating">Ενημέρωση…</string>
     <string name="calendar_empty_subtitle">Τα νέα επεισόδια των σειρών της βιβλιοθήκης σας και όσων παρακολουθείτε εμφανίζονται εδώ</string>
     <string name="calendar_view_month">Μήνας</string>
     <string name="calendar_view_agenda">Ατζέντα</string>

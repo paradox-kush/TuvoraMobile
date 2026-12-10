@@ -2628,6 +2628,7 @@
     <string name="calendar_today">Oggi</string>
     <string name="calendar_tomorrow">Domani</string>
     <string name="calendar_yesterday">Ieri</string>
+    <string name="calendar_updating">Aggiornamento…</string>
     <string name="calendar_empty_subtitle">Qui compaiono i nuovi episodi delle serie nella tua libreria e delle serie che stai guardando</string>
     <string name="calendar_view_month">Mese</string>
     <string name="calendar_view_agenda">Agenda</string>

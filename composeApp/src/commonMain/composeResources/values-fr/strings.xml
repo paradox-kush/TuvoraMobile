@@ -2628,6 +2628,7 @@
     <string name="calendar_today">Aujourd’hui</string>
     <string name="calendar_tomorrow">Demain</string>
     <string name="calendar_yesterday">Hier</string>
+    <string name="calendar_updating">Mise à jour…</string>
     <string name="calendar_empty_subtitle">Les nouveaux épisodes des séries de votre bibliothèque et de celles que vous regardez apparaissent ici.</string>
     <string name="calendar_view_month">Mois</string>
     <string name="calendar_view_agenda">Agenda</string>

@@ -43,6 +43,7 @@ fun analyticsNameOf(route: AppRoute): String = when (route) {
     is DownloadsRoute -> "downloads"
     is RecordingsRoute -> "recordings"
     is CalendarRoute -> "calendar"
+    is EpisodeScheduleRoute -> "calendar_schedule"
     is AddonsSettingsRoute -> "settings_addons"
     is PluginsSettingsRoute -> "settings_plugins"
     is AccountSettingsRoute -> "settings_account"

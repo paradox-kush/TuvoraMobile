@@ -122,6 +122,13 @@ object CalendarRepository {
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
+    // Fork (egress): premieres are tracked only while "premieres in Continue Watching" is on (PremiereRefreshPolicy).
+    private val trackedPremieres: Flow<List<CalendarTarget>> = combine(
+        premiereTargets,
+        ContinueWatchingPreferencesRepository.uiState.map { it.showPremieresInCw }.distinctUntilChanged(),
+    ) { candidates, showPremieresInCw -> PremiereRefreshPolicy.premieresToTrack(showPremieresInCw, candidates) }
+        .distinctUntilChanged()
+
     private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current ->
         flow {
             ensureLoaded(current.profileId)
@@ -155,7 +162,7 @@ object CalendarRepository {
         LibraryRepository.uiState.map { it.items }.distinctUntilChanged(),
         WatchProgressRepository.uiState.map { it.entries }.distinctUntilChanged(),
         WatchedRepository.uiState.map { it.items }.distinctUntilChanged(),
-        premiereTargets,
+        trackedPremieres,
         upcomingIds,
     ) { library, progress, watched, premieres, upcoming ->
         val siblings = WatchProgressRepository.showIdSiblings()

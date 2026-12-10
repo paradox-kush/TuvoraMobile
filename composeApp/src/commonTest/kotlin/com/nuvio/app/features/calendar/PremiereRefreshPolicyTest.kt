@@ -19,4 +19,15 @@ class PremiereRefreshPolicyTest {
         assertEquals(setOf("tt1"), PremiereRefreshPolicy.idsToRefresh(showPremieresInCw = true, dueIds = setOf("tt1")))
         assertEquals(emptySet(), PremiereRefreshPolicy.idsToRefresh(showPremieresInCw = true, dueIds = emptySet()))
     }
+
+    /** Opening upstream's episode calendar must not look premieres up behind a toggle that is off. */
+    @Test
+    fun premieresOffAreNotTrackedByTheEpisodeCalendar() {
+        assertEquals(emptyList<String>(), PremiereRefreshPolicy.premieresToTrack(showPremieresInCw = false, candidates = listOf("tt1", "tt2")))
+    }
+
+    @Test
+    fun premieresOnAreTrackedAsGiven() {
+        assertEquals(listOf("tt1", "tt2"), PremiereRefreshPolicy.premieresToTrack(showPremieresInCw = true, candidates = listOf("tt1", "tt2")))
+    }
 }

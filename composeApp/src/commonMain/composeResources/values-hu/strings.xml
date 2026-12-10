@@ -2628,6 +2628,7 @@
     <string name="calendar_today">Ma</string>
     <string name="calendar_tomorrow">Holnap</string>
     <string name="calendar_yesterday">Tegnap</string>
+    <string name="calendar_updating">Frissítés...</string>
     <string name="calendar_empty_subtitle">A könyvtáradban lévő és az általad nézett sorozatok új epizódjai itt jelennek meg</string>
     <string name="calendar_view_month">Hónap</string>
     <string name="calendar_view_agenda">Napirend</string>

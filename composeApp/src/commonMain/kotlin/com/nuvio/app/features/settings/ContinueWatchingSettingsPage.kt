@@ -148,8 +148,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
         ) {
             SettingsGroup(isTablet = isTablet) {
                 val episodeThumbnailsApply = style != ContinueWatchingSectionStyle.Poster
-                // Tuvora: the fork has no calendar, so the calendar-only variants (Poster style) do nothing; hide them.
-                if (episodeThumbnailsApply) {
                 SettingsSwitchRow(
                     title = stringResource(
                         if (episodeThumbnailsApply) {
@@ -170,7 +168,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     onCheckedChange = ContinueWatchingPreferencesRepository::setUseEpisodeThumbnails,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
-                }
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_continue_watching_up_next_title),
                     description = stringResource(Res.string.settings_continue_watching_up_next_description),
@@ -194,7 +191,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = ContinueWatchingPreferencesRepository::setShowPremieresInCw,
                 )
-                if (useEpisodeThumbnails && episodeThumbnailsApply) {
+                if (useEpisodeThumbnails) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(

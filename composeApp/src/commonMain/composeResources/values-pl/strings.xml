@@ -2581,6 +2581,7 @@
     <string name="calendar_today">Dziś</string>
     <string name="calendar_tomorrow">Jutro</string>
     <string name="calendar_yesterday">Wczoraj</string>
+    <string name="calendar_updating">Aktualizowanie…</string>
     <string name="calendar_empty_subtitle">Tutaj pojawiają się nowe odcinki seriali z biblioteki i tych, które oglądasz</string>
     <string name="calendar_view_month">Miesiąc</string>
     <string name="calendar_view_agenda">Agenda</string>

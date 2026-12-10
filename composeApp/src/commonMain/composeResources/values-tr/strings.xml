@@ -36,6 +36,7 @@
     <string name="calendar_view_agenda">Günlük görünüm</string>
     <string name="calendar_view_month">Ay</string>
     <string name="calendar_yesterday">Dün</string>
+    <string name="calendar_updating">Yükleniyor</string>
     <plurals name="calendar_episode_count">
         <item quantity="one">%1 bölüm</item>
         <item quantity="other">%1 bölüm</item>

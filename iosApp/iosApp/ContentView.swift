@@ -1151,7 +1151,7 @@ private struct DetailDestinationView: View {
     }
 
     private var showsReadabilityFade: Bool {
-        !hidesNativeNavigationBar && !usesComposeNavigationHeader
+        !hidesNativeNavigationBar && !usesComposeNavigationHeader && !(wrapper.route is EpisodeScheduleRoute)
     }
 
     private var content: some View {
@@ -1199,6 +1199,13 @@ private struct DetailDestinationView: View {
                     }
                 }
             }
+            // Upstream's episode calendar hides its Compose header under the native bar; the month/agenda toggle
+            // lives here, as upstream wrote it for its CalendarRoute (the fork's CalendarRoute is the fork page).
+            if wrapper.route is EpisodeScheduleRoute {
+                ToolbarItem(placement: .primaryAction) {
+                    CalendarViewModeButton()
+                }
+            }
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbar(
@@ -1231,6 +1238,20 @@ private final class LibraryToolbarModel: ObservableObject {
             isVisible = item.isVisible
             isSaved = item.isSaved
             label = item.label
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct CalendarViewModeButton: View {
+    // EpisodeScheduleToolbar forwards to upstream's CalendarRepository; the fork has same-named types (see its KDoc).
+    @State private var showsAgenda = EpisodeScheduleToolbar.shared.showsAgenda()
+
+    var body: some View {
+        Button {
+            showsAgenda = EpisodeScheduleToolbar.shared.toggle()
+        } label: {
+            Image(showsAgenda ? "CalendarMonth" : "ViewAgenda")
         }
     }
 }
