@@ -353,6 +353,7 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/auth/EmailTypoSuggestion
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/autosync/AutoSyncSourcePolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarCloudSyncPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/CalendarIdPolicy.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/PremiereRefreshPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/api/CalendarFeature.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/api/CalendarPorts.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/calendar/api/CalendarSports.kt
@@ -408,7 +409,6 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/epg/GuideChannelMatcher.
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/ContinueWatchingRowsPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeListTopPadding.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeNoAddonsCardPolicy.kt
-composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomePremiereRefreshPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRecentsVisibilityPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRowOrderPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeSectionMerge.kt

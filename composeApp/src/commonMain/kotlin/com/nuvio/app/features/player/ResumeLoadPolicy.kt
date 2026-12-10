@@ -12,19 +12,25 @@ internal object ResumeLoadPolicy {
     const val START_OVER_OFFER_AFTER_MS = 15_000L
 
     /**
-     * A resume opens at a saved position, or — for a percent-only resume (MDBList/Simkl, which know a
-     * percentage but not the stream's runtime) — at 0 ms with a fraction the first seek places on the
-     * stream's own duration. Both are resumes.
+     * A percent-only resume (MDBList/Simkl progress with no runtime) opens at position 0 and carries the
+     * saved spot as [initialProgressFraction], placed by the first seek; it is as much a resume as a
+     * saved position and gets the same message and way out.
      */
-    fun isResumeLoad(initialPositionMs: Long, initialProgressFraction: Float?, isLive: Boolean): Boolean =
+    fun isResumeLoad(initialPositionMs: Long, isLive: Boolean, initialProgressFraction: Float? = null): Boolean =
         !isLive && (initialPositionMs > 0L || (initialProgressFraction ?: 0f) > 0f)
 
-    /** Where the resume lands, for "Resuming at…"; null while a percent-only resume's duration is unknown. */
-    fun resumeAtMs(initialPositionMs: Long, initialProgressFraction: Float?, durationMs: Long): Long? = when {
-        initialPositionMs > 0L -> initialPositionMs
-        initialProgressFraction != null && initialProgressFraction > 0f && durationMs > 0L ->
-            (durationMs * initialProgressFraction.toDouble()).toLong()
-        else -> null
+    /** Where the loading screen says it resumes: the saved time, or the saved percentage when only that is known. */
+    fun resumePointLabel(
+        initialPositionMs: Long,
+        initialProgressFraction: Float?,
+        formatTime: (Long) -> String,
+    ): String {
+        val fraction = initialProgressFraction ?: 0f
+        return if (initialPositionMs <= 0L && fraction > 0f) {
+            "${(fraction.coerceAtMost(1f) * 100f).toInt()}%"
+        } else {
+            formatTime(initialPositionMs)
+        }
     }
 
     fun offerStartOver(isResumeLoad: Boolean, firstFrameShown: Boolean, loadingForMs: Long): Boolean =

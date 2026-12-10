@@ -9,35 +9,30 @@ class ResumeLoadPolicyTest {
 
     @Test
     fun a_vod_load_with_a_saved_position_is_a_resume() {
-        assertTrue(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 822_000L, initialProgressFraction = null, isLive = false))
+        assertTrue(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 822_000L, isLive = false))
     }
 
     @Test
     fun a_load_from_zero_or_a_live_channel_is_not_a_resume() {
-        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, initialProgressFraction = null, isLive = false))
-        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 822_000L, initialProgressFraction = null, isLive = true))
-    }
-
-    // Regression: an MDBList/Simkl percent-only resume opens at 0 ms and seeks to a fraction of the
-    // stream's own duration; keyed on the position alone it lost "Resuming at…" and "Start from beginning".
-    @Test
-    fun a_percent_only_resume_is_a_resume() {
-        assertTrue(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, initialProgressFraction = 0.42f, isLive = false))
-        assertFalse(
-            ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, initialProgressFraction = 0f, isLive = false),
-            "a zero fraction starts from the beginning",
-        )
-        assertFalse(
-            ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, initialProgressFraction = 0.42f, isLive = true),
-            "live never resumes",
-        )
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 822_000L, isLive = true))
     }
 
     @Test
-    fun a_percent_only_resume_names_its_time_once_the_duration_is_known() {
-        assertEquals(822_000L, ResumeLoadPolicy.resumeAtMs(822_000L, initialProgressFraction = null, durationMs = 0L))
-        assertEquals(1_200_000L, ResumeLoadPolicy.resumeAtMs(0L, initialProgressFraction = 0.5f, durationMs = 2_400_000L))
-        assertEquals(null, ResumeLoadPolicy.resumeAtMs(0L, initialProgressFraction = 0.5f, durationMs = 0L), "duration unknown: show the percent")
+    fun a_percent_only_resume_at_position_zero_is_a_resume() {
+        // MDBList/Simkl progress with no runtime opens at 0 with only a fraction (PlayerScreenRuntimeState).
+        assertTrue(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = 0.42f))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = 0f))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = null))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = true, initialProgressFraction = 0.42f))
+    }
+
+    @Test
+    fun a_percent_only_resume_says_the_percentage() {
+        val time: (Long) -> String = { "t$it" }
+        assertEquals("42%", ResumeLoadPolicy.resumePointLabel(0L, 0.42f, time))
+        assertEquals("t822000", ResumeLoadPolicy.resumePointLabel(822_000L, 0.42f, time))
+        assertEquals("t822000", ResumeLoadPolicy.resumePointLabel(822_000L, null, time))
     }
 
     @Test
