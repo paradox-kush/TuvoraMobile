@@ -1,6 +1,9 @@
 package com.tuvora.tvos.screens
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.contracts.TrackerKind
+import com.nuvio.app.core.contracts.TrackerSignIn
+import com.nuvio.app.core.contracts.TrackerSignInEventsAccess
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.mdblist.MdbListTracker
@@ -162,6 +165,19 @@ object TvTracking {
         TraktAuthStorage.savePayload(profileId, json.encodeToString(state))
         TraktAuthRepository.onProfileChanged(profileId)
         runCatching { TraktAuthRepository.refreshUserSettings(profileId) }
+        // The tokens were written to storage directly, so report the sign-in here: kept in the account when this
+        // profile keeps tracker sign-ins (no-op otherwise). created_at is Trakt's own clock.
+        TrackerSignInEventsAccess.current().signedIn(
+            TrackerKind.TRAKT,
+            profileId,
+            TrackerSignIn(
+                accessToken = token.accessToken,
+                refreshToken = token.refreshToken,
+                issuedAtEpochSec = token.createdAt,
+                expiresInSec = token.expiresIn.toLong(),
+                username = TraktAuthRepository.uiState.value.username,
+            ),
+        )
     }
 
     fun disconnectTrakt() = TraktAuthRepository.onDisconnectRequested()
@@ -223,6 +239,9 @@ object TvTracking {
         SimklAuthStorage.saveAccessToken(token)
         SimklAuthRepository.onProfileChanged()
         runCatching { SimklAuthRepository.refreshUserSettings() }
+        SimklAuthRepository.currentSignIn()?.let {
+            TrackerSignInEventsAccess.current().signedIn(TrackerKind.SIMKL, ProfileRepository.activeProfileId, it)
+        }
         SimklSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED, SimklRefreshOrigin.AUTHORIZATION)
     }
 
