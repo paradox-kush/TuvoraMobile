@@ -758,6 +758,7 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/LiveVideoOutputPo
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/MpvExternalAudio.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/MpvLiveCache.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/MpvStartPosition.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/NextEpisodePreloadPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PictureInPictureEnableLatch.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackCredentialScope.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlaybackFailureTrail.kt

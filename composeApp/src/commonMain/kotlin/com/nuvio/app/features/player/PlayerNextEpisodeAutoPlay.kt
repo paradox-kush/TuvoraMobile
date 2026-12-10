@@ -372,6 +372,8 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     val type = contentType ?: return
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
+    // Fork: an IPTV episode is never resolved ahead of time (no pre-minted single-use link).
+    if (!NextEpisodePreloadPolicy.mayPreload(nextEp.videoId, parentMetaId)) return
 
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()
