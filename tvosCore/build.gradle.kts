@@ -339,6 +339,9 @@ kotlin {
             // Ask (assistant): the shared connection, chat controller, wire, parser and TV-pairing logic Apple TV
             // runs on, incl. the pairing golden-vector fixture (PairingCryptoConformance, called by a platform test).
             kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/assistant"))
+            // Tracker sign-ins kept in the account + "Sign in from your phone": the policy, wire, coordinator and phone
+            // login Apple TV runs on.
+            kotlin.srcDir(composeAppSrc.resolve("commonTest/kotlin/com/nuvio/app/features/trackersync"))
             // Tests SportsDetailLocals (Compose CompositionLocal wiring), which tvosCore excludes.
             kotlin.exclude("**/SportsDetailAccessTest.kt")
             // Tests a Compose-side helper (CalendarHomeSection.kt) that tvosCore excludes: Apple TV draws the Calendar in SwiftUI.

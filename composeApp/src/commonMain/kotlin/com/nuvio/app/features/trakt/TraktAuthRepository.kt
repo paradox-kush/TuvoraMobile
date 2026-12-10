@@ -4,6 +4,8 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpPostJsonWithHeaders
 import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.core.contracts.TrackerKind
+import com.nuvio.app.core.contracts.TrackerSignInEventsAccess
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingAuthProvider
 import com.nuvio.app.features.tracking.TrackingCapability
@@ -339,6 +341,8 @@ object TraktAuthRepository : TrackingAuthProvider {
         )
         persist(profileId)
         refreshUserSettings(profileId)
+        // Tuvora: kept in the account when this profile keeps tracker sign-ins (no-op otherwise).
+        authState.toTrackerSignIn()?.let { TrackerSignInEventsAccess.current().signedIn(TrackerKind.TRAKT, profileId, it) }
         publish(
             isLoading = false,
             statusMessage = localizedString(Res.string.trakt_connected_status),
@@ -372,6 +376,7 @@ object TraktAuthRepository : TrackingAuthProvider {
 
         authState = TraktAuthState()
         persist(profileId)
+        TrackerSignInEventsAccess.current().signedOut(TrackerKind.TRAKT, profileId)
         publish(
             isLoading = false,
             statusMessage = localizedString(Res.string.trakt_disconnected_status),
@@ -443,13 +448,19 @@ object TraktAuthRepository : TrackingAuthProvider {
             expiresIn = parsed.expiresIn,
         )
         persist(profileId)
+        authState.toTrackerSignIn()?.let {
+            TrackerSignInEventsAccess.current().refreshed(TrackerKind.TRAKT, profileId, it, previousRefreshToken = refreshToken)
+        }
         publish()
         true
     }
 
     private fun invalidateCredentials(profileId: Int) {
+        val rejectedToken = authState.accessToken
         authState = TraktAuthState()
         persist(profileId)
+        // Another device may have refreshed this sign-in first: the account may hold a newer one to use instead.
+        rejectedToken?.let { TrackerSignInEventsAccess.current().rejected(TrackerKind.TRAKT, profileId, it) }
         publish(
             isLoading = false,
             statusMessage = null,

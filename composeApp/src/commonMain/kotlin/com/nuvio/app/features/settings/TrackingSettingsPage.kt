@@ -142,6 +142,11 @@ internal fun LazyListScope.trackingSettingsContent(
         }
     }
 
+    // Tuvora: "Keep tracker sign-ins in my Tuvora account" (fork slot; renders nothing when absent).
+    com.nuvio.app.core.contracts.TrackerSignInSettingsSectionAccess.current()?.let { section ->
+        item(key = "tracker_sign_in_keep") { section.Content(isTablet) }
+    }
+
     item {
         SettingsSection(
             title = stringResource(Res.string.settings_tracking_data_sources),
