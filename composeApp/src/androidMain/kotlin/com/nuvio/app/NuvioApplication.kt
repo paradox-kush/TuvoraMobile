@@ -68,8 +68,32 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // ActivityManager never happens in practice and falls to the bigger cache, as before.
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryTier = if (activityManager == null) MemoryTier.HIGH
-            else MemoryTierPolicy.androidTier(activityManager.isLowRamDevice, activityManager.memoryClass)
+            else MemoryTierPolicy.androidTier(
+                activityManager.isLowRamDevice,
+                activityManager.memoryClass,
+                runCatching { ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo).totalMem / (1024L * 1024L) }
+                    .getOrDefault(0L).coerceAtLeast(0L),
+            )
         MemoryPortAccess.current().setBaseTier(memoryTier)
+        // Whether a screen is showing, so the next launch's app_exit can tell a kill the user saw from one of a
+        // job-bound process with no screen (ExitUiState, 12-10).
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (started++ == 0) AppExitReporter.recordUiVisible(this@NuvioApplication, true)
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (--started <= 0) {
+                    started = 0
+                    AppExitReporter.recordUiVisible(this@NuvioApplication, false)
+                }
+            }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
         SentrySettingsStorage.initialize(this)
         SentrySettingsRepository.ensureLoaded()
         val crashReportsEnabled = SentrySettingsRepository.enabled.value

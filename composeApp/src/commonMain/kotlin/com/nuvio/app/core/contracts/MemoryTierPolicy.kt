@@ -6,13 +6,19 @@ package com.nuvio.app.core.contracts
  */
 internal object MemoryTierPolicy {
 
+    /** The 2.3 GB low-RAM line, in MB (TV's DeviceClass uses the same). */
+    const val LOW_TOTAL_RAM_MB = 2_355L
+
     /**
      * Android (phone + TV): the OS's own words — isLowRamDevice / memoryClass (MB).
      * memoryClass stays the floor everywhere: budget TV boxes declare no Media
      * Performance Class, so MPC can only ever upgrade phones, never gate boxes.
      */
-    fun androidTier(isLowRamDevice: Boolean, memoryClassMb: Int): MemoryTier = when {
+    fun androidTier(isLowRamDevice: Boolean, memoryClassMb: Int, totalRamMb: Long = 0L): MemoryTier = when {
         isLowRamDevice || memoryClassMb <= 192 -> MemoryTier.LOW
+        // 12-10: 1.5–1.9 GB boxes declare heap class 256 and so read as MID. The heap class is the Java ceiling,
+        // not the device's RAM; total RAM under 2.3 GB (0 = unknown, never degrades) is LOW too.
+        totalRamMb in 1 until LOW_TOTAL_RAM_MB -> MemoryTier.LOW
         memoryClassMb <= 320 -> MemoryTier.MID
         else -> MemoryTier.HIGH
     }
