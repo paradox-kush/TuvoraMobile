@@ -349,7 +349,7 @@ object CalendarRepository {
     }
 
     private suspend fun pushPending(current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
-        val rows = snapshot.series.filter { it.contentId in snapshot.pending }
+        val rows = snapshot.pushRows()
         return try {
             CalendarSync.push(current.profileId, rows)
             snapshot.copy(pending = emptySet()).also { save(current.profileId, it) }
