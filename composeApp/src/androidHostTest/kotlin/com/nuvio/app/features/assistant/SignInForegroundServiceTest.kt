@@ -1,0 +1,76 @@
+package com.nuvio.app.features.assistant
+
+import android.app.Application
+import com.nuvio.app.features.assistant.connection.internal.ShortServiceKeepAlive
+import com.nuvio.app.features.assistant.connection.internal.SignInForegroundService
+import com.nuvio.app.features.assistant.connection.internal.SignInServiceGate
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Phone 1.28.0 crash (ForegroundServiceDidNotStartInTimeException, 3 users on Android 11/13/17 on day one): the
+ * sign-in keep-alive is started with startForegroundService() and stopped with stopService() when the loopback
+ * listener is disposed. A sign-in that ends (or is cancelled) before the service's first callback stopped a service
+ * that never called startForeground(), and Android kills the app for that. The service must never be stopped from
+ * outside before it has gone foreground: a stop that arrives early is handed to the service, which goes foreground
+ * first and then stops itself.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SignInForegroundServiceTest {
+
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+
+    @After
+    fun reset() = SignInServiceGate.onDestroyed()
+
+    @Test
+    fun `a stop before the service started never stops it from outside`() {
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        keepAlive.stop()
+        assertNull(shadowOf(app).nextStoppedService, "no stopService before the service went foreground")
+    }
+
+    @Test
+    fun `an early stop is carried out by the service right after it goes foreground`() {
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        keepAlive.stop()
+        val service = Robolectric.buildService(SignInForegroundService::class.java).create().get()
+        val shadow = shadowOf(service)
+        assertNotNull(shadow.lastForegroundNotification, "foreground first")
+        assertTrue(shadow.isStoppedBySelf, "then stops itself")
+    }
+
+    @Test
+    fun `a stop after the service went foreground stops it normally`() {
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        val service = Robolectric.buildService(SignInForegroundService::class.java).create().get()
+        assertFalse(shadowOf(service).isStoppedBySelf, "still holding the process")
+        keepAlive.stop()
+        assertEquals(
+            SignInForegroundService::class.java.name,
+            shadowOf(app).nextStoppedService?.component?.className,
+            "stopped from outside once foreground",
+        )
+    }
+
+    @Test
+    fun `a stop without a start does nothing`() {
+        ShortServiceKeepAlive(app).stop()
+        assertNull(shadowOf(app).nextStoppedService)
+    }
+}

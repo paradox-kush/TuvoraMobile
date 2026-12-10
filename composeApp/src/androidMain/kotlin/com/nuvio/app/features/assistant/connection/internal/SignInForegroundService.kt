@@ -26,7 +26,30 @@ import androidx.core.content.ContextCompat
 class SignInForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Foreground at the first callback, before anything can stop the service: a service started with
+     * startForegroundService() that is stopped before startForeground() kills the app
+     * (ForegroundServiceDidNotStartInTimeException; phone 1.28.0). A stop that arrived meanwhile is carried out here.
+     */
+    override fun onCreate() {
+        super.onCreate()
+        goForeground()
+        if (SignInServiceGate.onForeground()) stopSelf()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every startForegroundService() call must be answered with startForeground(), not only the first.
+        goForeground()
+        if (SignInServiceGate.onForeground()) stopSelf()
+        return START_NOT_STICKY // a shortService cannot be sticky
+    }
+
+    override fun onDestroy() {
+        SignInServiceGate.onDestroyed()
+        super.onDestroy()
+    }
+
+    private fun goForeground() {
         val notification = buildNotification()
         try {
             if (Build.VERSION.SDK_INT >= 34) {
@@ -35,10 +58,9 @@ class SignInForegroundService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Exception) {
-            stopSelf(startId)
-            return START_NOT_STICKY
+            // Not allowed now (e.g. the app already left the foreground): the sign-in works without it while the
+            // process lives. The service stays until the listener stops it, as before.
         }
-        return START_NOT_STICKY // a shortService cannot be sticky
     }
 
     /** Android 14: the system asks the service to stop; it must do so promptly. */
@@ -68,17 +90,71 @@ class SignInForegroundService : Service() {
     }
 }
 
+/**
+ * Whether the sign-in service may be stopped from outside yet. A stop that arrives before the service went foreground
+ * is left to the service (it goes foreground, then stops itself), so stopService() never meets a service that has not
+ * called startForeground().
+ */
+internal object SignInServiceGate {
+    private var requested = false
+    private var foreground = false
+    private var stopPending = false
+
+    @Synchronized
+    fun onStartRequested() {
+        requested = true
+        stopPending = false
+    }
+
+    /** startForegroundService() itself was refused: nothing will start. */
+    @Synchronized
+    fun onStartRefused() = reset()
+
+    /** True: stop the service now. False: nothing to stop, or the service stops itself once foreground. */
+    @Synchronized
+    fun onStopRequested(): Boolean {
+        if (!requested) return false
+        if (foreground) {
+            reset()
+            return true
+        }
+        stopPending = true
+        return false
+    }
+
+    /** The service answered startForegroundService(). True: a stop came early; the service stops itself now. */
+    @Synchronized
+    fun onForeground(): Boolean {
+        foreground = true
+        val stop = stopPending
+        if (stop) reset()
+        return stop
+    }
+
+    @Synchronized
+    fun onDestroyed() = reset()
+
+    private fun reset() {
+        requested = false
+        foreground = false
+        stopPending = false
+    }
+}
+
 /** Starts and stops [SignInForegroundService]. A refusal (app not in an exempt state) never fails the sign-in. */
 internal class ShortServiceKeepAlive(private val context: Context) : SignInKeepAlive {
     override fun start() {
+        SignInServiceGate.onStartRequested()
         try {
             ContextCompat.startForegroundService(context, Intent(context, SignInForegroundService::class.java))
         } catch (_: Exception) {
+            SignInServiceGate.onStartRefused()
             // Best effort: without the service the sign-in still works while the process lives.
         }
     }
 
     override fun stop() {
+        if (!SignInServiceGate.onStopRequested()) return
         try {
             context.stopService(Intent(context, SignInForegroundService::class.java))
         } catch (_: Exception) {
