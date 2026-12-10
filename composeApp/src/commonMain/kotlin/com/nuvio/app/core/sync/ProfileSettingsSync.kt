@@ -35,6 +35,7 @@ import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.trakt.TraktSettingsStorage
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
+import com.nuvio.app.features.watchprogress.ContinueWatchingSettingsMerge
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -156,9 +157,21 @@ object ProfileSettingsSync {
                     }
 
                     if (ProfileRepository.activeProfileId != profileId) return@withLock false
-                    applyRemoteBlob(remoteBlob)
+                    // B325: a Continue Watching edit made here and not yet pushed (a Next Up dismissal) must
+                    // survive a pull that carries the older server blob.
+                    val adopted = holdLocalContinueWatchingEdits(
+                        base = loadBase(profileId)?.let(::decodeBaseBlob),
+                        local = localBlob,
+                        remote = remoteBlob,
+                    )
+                    val heldLocalEdits = adopted != remoteBlob
+                    applyRemoteBlob(adopted)
                     skipNextPushSignature = currentObservedStateSignature()
-                    saveBase(profileId, exportSettingsBlob())
+                    // Base stays the server's blob while local edits are held, so the push below still sees them as edits.
+                    saveBase(profileId, if (heldLocalEdits) remoteBlob else exportSettingsBlob())
+                    if (heldLocalEdits) {
+                        scope.launch { pushCurrentProfileToRemote() }
+                    }
                 } finally {
                     isApplyingRemoteBlob = false
                 }
@@ -276,8 +289,21 @@ object ProfileSettingsSync {
         val remote = runCatching { decodeMobileProfileSettingsBlob(remoteJson) }.getOrNull() ?: return null
         val local = json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(), blob)
         val merged = SettingsBlobMerge.merge(base, local, json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(), remote))
-        return runCatching { json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(), merged) }.getOrNull()
+        val mergedBlob = runCatching { json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(), merged) }.getOrNull()
+            ?: return null
+        // B325: the Continue Watching payload is one string to the generic merge; merge what is inside it.
+        val baseBlob = (base as? JsonObject)?.let(::decodeBaseBlob)
+        return mergedBlob.withContinueWatchingPayload(
+            ContinueWatchingSettingsMerge.merge(
+                base = baseBlob?.features?.continueWatchingSettingsPayload,
+                local = blob.features.continueWatchingSettingsPayload,
+                remote = remote.features.continueWatchingSettingsPayload,
+            ),
+        )
     }
+
+    private fun decodeBaseBlob(base: JsonElement): MobileProfileSettingsBlob? =
+        (base as? JsonObject)?.let { runCatching { decodeMobileProfileSettingsBlob(it) }.getOrNull() }
 
     private suspend fun pushToRemoteLocked(profileId: Int, blob: MobileProfileSettingsBlob) {
         val params = buildJsonObject {
@@ -437,6 +463,28 @@ object ProfileSettingsSync {
     private fun currentObservedStateSignature(): String = buildSignature(exportSettingsBlob())
 
 }
+
+/**
+ * B325: the blob a pull should apply. The server's, except that a Continue Watching payload edited here since
+ * the last sync (base) is merged with the server's instead of being overwritten. No base = server wins.
+ */
+internal fun holdLocalContinueWatchingEdits(
+    base: MobileProfileSettingsBlob?,
+    local: MobileProfileSettingsBlob,
+    remote: MobileProfileSettingsBlob,
+): MobileProfileSettingsBlob {
+    if (base == null) return remote
+    val merged = ContinueWatchingSettingsMerge.merge(
+        base = base.features.continueWatchingSettingsPayload,
+        local = local.features.continueWatchingSettingsPayload,
+        remote = remote.features.continueWatchingSettingsPayload,
+    )
+    return remote.withContinueWatchingPayload(merged)
+}
+
+internal fun MobileProfileSettingsBlob.withContinueWatchingPayload(payload: String): MobileProfileSettingsBlob =
+    if (payload == features.continueWatchingSettingsPayload) this
+    else copy(features = features.copy(continueWatchingSettingsPayload = payload))
 
 private val profileSettingsBlobJson = Json {
     ignoreUnknownKeys = true
