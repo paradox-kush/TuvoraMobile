@@ -5,6 +5,7 @@ import com.nuvio.app.features.assistant.connection.api.ChatGptHandoverRecord
 import com.nuvio.app.features.assistant.connection.api.ConnectionError
 import com.nuvio.app.features.assistant.connection.api.ConnectionResult
 import com.nuvio.app.features.assistant.connection.api.ConnectionStatus
+import com.nuvio.app.features.assistant.connection.api.ConnectMethod
 import com.nuvio.app.features.assistant.connection.api.HandoverOutcome
 import com.nuvio.app.features.assistant.connection.api.HandoverTransport
 import com.nuvio.app.features.assistant.connection.api.LoopbackCallback
@@ -85,10 +86,12 @@ class ChatGptConnectionTest {
         auth: Auth,
         store: MemoryCredentialStore = MemoryCredentialStore(),
         install: MemoryInstallStore = MemoryInstallStore(),
+        connected: MutableList<ConnectMethod> = mutableListOf(),
     ) = DefaultChatGptConnection(
         ConnectionPlatform(HttpClient(engine(auth)), store, install, FakeCrypto(), FakeJws, rig, rig) { now },
         signInWait = 1.minutes,
         revokeBackoffMillis = listOf(1, 1),
+        onConnected = { connected += it },
     )
 
     private fun okCallback(auth: Auth, clientId: String? = "oaiapp_test"): (Map<String, String>) -> Map<String, String> = { p ->
@@ -242,5 +245,55 @@ class ChatGptConnectionTest {
 
         val unusable = record.copy(refreshToken = null)
         assertEquals(ConnectionResult.Err(ConnectionError.NotSignedIn), connection(Rig { null }, auth, MemoryCredentialStore(), tvInstall).acceptHandover(unusable))
+    }
+
+    // assistant_connected (12-10): reported once per stored connection, never for a failed attempt.
+    @Test
+    fun aSuccessfulSignInReportsOneSignInConnection() = runTest {
+        val auth = Auth()
+        val connected = mutableListOf<ConnectMethod>()
+        val outcome = connection(Rig(okCallback(auth)), auth, connected = connected).signIn()
+        assertTrue(outcome is SignInOutcome.SignedIn, "$outcome")
+        assertEquals(listOf(ConnectMethod.SignIn), connected)
+    }
+
+    @Test
+    fun aSignInWhoseTokensCannotBeStoredReportsNoConnection() = runTest {
+        val auth = Auth()
+        val connected = mutableListOf<ConnectMethod>()
+        connection(Rig(okCallback(auth)), auth, MemoryCredentialStore(failSaves = true), connected = connected).signIn()
+        assertEquals(emptyList(), connected)
+    }
+
+    @Test
+    fun aRefusedCallbackReportsNoConnection() = runTest {
+        val auth = Auth()
+        val connected = mutableListOf<ConnectMethod>()
+        val outcome = connection(Rig { null }, auth, connected = connected).signIn()
+        assertTrue(outcome is SignInOutcome.Failed, "$outcome")
+        assertEquals(emptyList(), connected)
+    }
+
+    @Test
+    fun takingARecordFromAPhoneReportsATvPairingConnectionAndAnUnusableOneNothing() = runTest {
+        val auth = Auth()
+        val connected = mutableListOf<ConnectMethod>()
+        val record = ChatGptHandoverRecord(clientId = "oaiapp_test", accessToken = "access-1", refreshToken = "refresh-1", expiresAtEpochSeconds = now + 3600)
+        connection(Rig { null }, auth, MemoryCredentialStore(), MemoryInstallStore(SiwcInstallRecord("urn:uuid:tv")), connected).acceptHandover(record.copy(refreshToken = null))
+        assertEquals(emptyList(), connected)
+        connection(Rig { null }, auth, MemoryCredentialStore(), MemoryInstallStore(SiwcInstallRecord("urn:uuid:tv")), connected).acceptHandover(record)
+        assertEquals(listOf(ConnectMethod.TvPairing), connected)
+    }
+
+    @Test
+    fun aReporterThatThrowsNeverBreaksTheSignIn() = runTest {
+        val auth = Auth()
+        val rig = Rig(okCallback(auth))
+        val c = DefaultChatGptConnection(
+            ConnectionPlatform(HttpClient(engine(auth)), MemoryCredentialStore(), MemoryInstallStore(), FakeCrypto(), FakeJws, rig, rig) { now },
+            signInWait = 1.minutes,
+            onConnected = { error("telemetry down") },
+        )
+        assertTrue(c.signIn() is SignInOutcome.SignedIn)
     }
 }
