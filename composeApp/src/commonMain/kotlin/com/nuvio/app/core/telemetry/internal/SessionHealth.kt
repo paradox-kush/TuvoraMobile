@@ -17,6 +17,7 @@ internal class SessionHealth(private var windowStartMs: Long, private val maxKey
     private val counts = LinkedHashMap<String, Int>()
     private var peakJavaMb = 0L
     private var peakPssMb = 0L
+    private var peakJavaPct = -1
 
     /** What a [snapshot] captured: the payload plus the exact counts it contains. */
     class Pending(val payload: Map<String, Any>, internal val sent: Map<String, Int>)
@@ -64,7 +65,10 @@ internal class SessionHealth(private var windowStartMs: Long, private val maxKey
         count(parts.joinToString("_"))
     }
 
-    fun noteMemory(javaMb: Long?, pssMb: Long?) = synchronized(lock) {
+    fun noteMemory(javaMb: Long?, pssMb: Long?, javaMaxMb: Long? = null) = synchronized(lock) {
+        if (javaMb != null && javaMaxMb != null) {
+            SessionMemoryPeaks.javaPctBucket(javaMb, javaMaxMb)?.let { if (it > peakJavaPct) peakJavaPct = it }
+        }
         if (javaMb != null && javaMb > peakJavaMb) peakJavaMb = javaMb
         if (pssMb != null && pssMb > peakPssMb) peakPssMb = pssMb
     }
@@ -79,6 +83,8 @@ internal class SessionHealth(private var windowStartMs: Long, private val maxKey
             for ((k, v) in sent) put("n_$k", v)
             if (peakJavaMb > 0) put("peak_java_mb", peakJavaMb)
             if (peakPssMb > 0) put("peak_pss_mb", peakPssMb)
+            SessionMemoryPeaks.pssBucket(peakPssMb)?.let { put("mem_peak_pss_mb_bucket", it) }
+            if (peakJavaPct >= 0) put("mem_peak_java_pct", peakJavaPct)
         }
         Pending(payload, sent)
     }
@@ -91,11 +97,12 @@ internal class SessionHealth(private var windowStartMs: Long, private val maxKey
         }
         peakJavaMb = 0L
         peakPssMb = 0L
+        peakJavaPct = -1
         windowStartMs = nowMs
     }
 
     /** Consent is off: nothing will be sent, so do not hoard the counts. */
     fun discard(nowMs: Long) = synchronized(lock) {
-        counts.clear(); peakJavaMb = 0L; peakPssMb = 0L; windowStartMs = nowMs
+        counts.clear(); peakJavaMb = 0L; peakPssMb = 0L; peakJavaPct = -1; windowStartMs = nowMs
     }
 }
