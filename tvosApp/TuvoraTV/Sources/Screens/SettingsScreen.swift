@@ -121,6 +121,14 @@ struct SettingsScreen: View {
             // After the last dialog closes, focus returns to the row that opened it (re-enabled rows
             // don't get it back on their own); the rail item if no row is known.
             if top == nil {
+                // B290: an add flow the IPTV tab opened ends back on the IPTV tab (Menu, Cancel, or a finished add),
+                // never in Settings > IPTV. The tab's empty state takes focus on its own button when it appears.
+                if dialogs.returnsToIptvHub {
+                    dialogs.returnsToIptvHub = false
+                    if TvAddPlaylistExit.shared.returnsToHub(fromHub: true, atFlowRoot: true) {
+                        DeepLinkCenter.shared.openIptvTab = true
+                    }
+                }
                 // Put focus back before the edge catcher re-arms, or tvOS can pick the catcher first.
                 DispatchQueue.main.async {
                     if rowMemory.last != nil { rowMemory.restore() } else { railFocus = selected }
@@ -243,13 +251,24 @@ struct SettingsScreen: View {
         }
     }
 
-    /// The IPTV hub's empty state ("I have a setup code") lands here: the IPTV page, with the code screen open.
+    /// The IPTV hub's empty state lands here: the IPTV page, with the playlist form ("Add playlist") or the code
+    /// screen ("I have a setup code") open. B290: when the hub asked, Menu out of the flow returns to the IPTV tab.
     private func openRequestedSetupCode() {
-        guard DeepLinkCenter.shared.openSetupCode else { return }
-        DeepLinkCenter.shared.openSetupCode = false
+        let center = DeepLinkCenter.shared
+        guard center.openSetupCode || center.openPlaylistForm else { return }
+        let wantsForm = center.openPlaylistForm
+        center.openSetupCode = false
+        center.openPlaylistForm = false
+        dialogs.returnsToIptvHub = center.addPlaylistFromHub
+        center.addPlaylistFromHub = false
         selected = .integrations
         integrationsNav.section = .iptv
-        dialogs.push(.setupCode)
+        if wantsForm {
+            TvPlaylists.shared.clearError()
+            dialogs.push(.playlistForm(PlaylistFormModel(editing: nil)))
+        } else {
+            dialogs.push(.setupCode)
+        }
     }
 
     private func smokeDialog() {
@@ -382,6 +401,8 @@ enum SettingsDialogKind {
     case contentTypes(String)                 // account id
     case categoryChecklist(String, String)    // account id, content type
     case playlistForm(PlaylistFormModel)
+    /// UX360 / DR-64: the form's login is already saved: Open it / Update it / Cancel (never a silent replace).
+    case duplicatePlaylist(DuplicatePlaylistSpec)
     /// Step 0.3: one backup row of the playlist form (address, move, remove).
     case backupServer(PlaylistFormModel, index: Int)
     case addonActions(ManagedAddon)
@@ -390,6 +411,12 @@ enum SettingsDialogKind {
     case licences
     /// A dialog that owns its own state (tracking sign-in, key entry).
     case custom(AnyView)
+}
+
+/// UX360: what the duplicate dialog needs. [form] stays with its typed values, so Cancel returns to it unchanged.
+struct DuplicatePlaylistSpec {
+    let duplicate: TvDuplicatePlaylist
+    let form: PlaylistFormModel
 }
 
 struct PickerSpec {
@@ -420,6 +447,8 @@ struct SettingsDialogEntry: Identifiable {
 @MainActor
 final class SettingsDialogs: ObservableObject {
     @Published private(set) var stack: [SettingsDialogEntry] = []
+    /// B290: the add-playlist flow now on screen was opened from the IPTV tab (the first dialog is the flow's root).
+    var returnsToIptvHub = false
     func push(_ kind: SettingsDialogKind) { stack.append(SettingsDialogEntry(kind: kind)) }
     func pop() { _ = stack.popLast() }
 }
@@ -476,6 +505,8 @@ private struct SettingsDialogView: View {
             CategoryChecklistDialog(accountId: accountId, type: type, model: model, dialogs: dialogs)
         case .playlistForm(let form):
             PlaylistFormDialog(form: form, xtream: model.xtream, dialogs: dialogs)
+        case .duplicatePlaylist(let spec):
+            DuplicatePlaylistDialog(spec: spec, dialogs: dialogs)
         case .backupServer(let form, let index):
             BackupServerEditorDialog(form: form, index: index, dialogs: dialogs)
         case .addonActions(let addon):
@@ -1503,6 +1534,12 @@ private struct PlaylistFormDialog: View {
         guard TvPlaylistFormPolicy.shared.canSubmit(form: kotlinForm), !(xtream?.isValidating ?? false) else { return }
         smokeLog("SMOKE playlist submit source=%@ backups=%ld", form.sourceType, form.backupUrls.count)
         let isEdit = form.editing != nil
+        // UX360 / DR-64: a login that is already saved is asked about, never replaced silently. Nothing is
+        // verified or written until the viewer chooses; Cancel returns here with everything still typed.
+        if !isEdit, let duplicate = TvPlaylists.shared.duplicateOf(form: kotlinForm) {
+            dialogs.push(.duplicatePlaylist(DuplicatePlaylistSpec(duplicate: duplicate, form: form)))
+            return
+        }
         let idsBefore = TvPlaylists.shared.state.value.accounts.map(\.id)
         let done: (KotlinBoolean) -> Void = { ok in
             guard ok.boolValue else { return }
@@ -1517,6 +1554,60 @@ private struct PlaylistFormDialog: View {
             TvPlaylists.shared.edit(accountId: editing.id, form: kotlinForm, onResult: done)
         } else {
             TvPlaylists.shared.add(form: kotlinForm, onResult: done)
+        }
+    }
+}
+
+/// UX360 / DR-64: the plain confirm (catalog E2: `NuvioDialog` + `SettingsDialogButton`). Cancel is first and focused;
+/// Menu pops this dialog (Cancel). Open it discards the form and lands on that playlist's Live TV tab; Update it runs
+/// the edit path, keeping the saved name unless the form's Name was filled in.
+private struct DuplicatePlaylistDialog: View {
+    let spec: DuplicatePlaylistSpec
+    @ObservedObject var dialogs: SettingsDialogs
+    @State private var updating = false
+
+    private var lead: String {
+        switch spec.duplicate.kind {
+        case "stalker": return String(format: L("\u{2018}%@\u{2019} uses the same portal and MAC address."), spec.duplicate.displayName)
+        case "m3u": return String(format: L("\u{2018}%@\u{2019} uses the same link."), spec.duplicate.displayName)
+        default: return String(format: L("\u{2018}%@\u{2019} uses the same server and username."), spec.duplicate.displayName)
+        }
+    }
+
+    var body: some View {
+        NuvioDialog(title: L("This playlist is already added"),
+                    subtitle: lead + " " + L("Update it to keep its name, hidden channels and favourites.")) {
+            HStack(spacing: dp(8)) {
+                Spacer()
+                SettingsDialogButton(title: L("Cancel"), initialFocus: true) { dialogs.pop() }
+                    .accessibilityIdentifier("playlist.duplicate.cancel")
+                SettingsDialogButton(title: L("Open it")) { open() }
+                    .accessibilityIdentifier("playlist.duplicate.open")
+                SettingsDialogButton(title: updating ? L("Updating\u{2026}") : L("Update it"), primary: true) { update() }
+                    .accessibilityIdentifier("playlist.duplicate.update")
+            }
+        }
+    }
+
+    private func open() {
+        // Both dialogs (this one and the form under it) go; DR-40 then lands on that playlist's Live TV.
+        dialogs.pop()
+        dialogs.pop()
+        TvAfterSaveDestination.liveTv(accountId: spec.duplicate.accountId).openLiveTvIfNeeded()
+    }
+
+    private func update() {
+        guard !updating else { return }
+        updating = true
+        let id = spec.duplicate.accountId
+        TvPlaylists.shared.updateDuplicate(accountId: id, form: spec.form.kotlin) { ok in
+            DispatchQueue.main.async {
+                updating = false
+                guard ok.boolValue else { dialogs.pop(); return }   // the form shows the save error; its values are kept
+                dialogs.pop()
+                dialogs.pop()
+                TvAfterSaveDestination.liveTv(accountId: id).openLiveTvIfNeeded()
+            }
         }
     }
 }

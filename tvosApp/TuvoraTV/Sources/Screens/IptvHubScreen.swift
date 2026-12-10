@@ -24,6 +24,12 @@ struct IptvHubScreen: View {
     /// F7: no direction pressed yet since the hub opened; until then the live guide's first channel claims focus (TvIptvEntryFocus).
     @State private var viewerMoved = false
 
+    /// B290: opens the add flow in Settings from this tab, recording the tab as where Menu returns to.
+    private func openAddPlaylist(setupCode: Bool) {
+        DeepLinkCenter.shared.addPlaylistFromHub = true
+        if setupCode { DeepLinkCenter.shared.openSetupCode = true } else { DeepLinkCenter.shared.openPlaylistForm = true }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let hub, hub.accountsLoaded, !hub.accounts.isEmpty {
@@ -57,9 +63,8 @@ struct IptvHubScreen: View {
                                         : "This playlist has no categories in this section. Try again, pick another section, or add a different playlist.",
                                       retry: { TvIptvBrowse.shared.retryEmpty() }, retryTakesFocus: true,
                                       takesFocus: TvIptvEntryFocus.shared.messageClaimsFocus(viewerMoved: viewerMoved),
-                                      actionTitle: "Add Playlist", actionId: "iptv.empty.addPlaylist") {
-                        DeepLinkCenter.shared.openSetupCode = true
-                    }
+                                      actionTitle: "Add Playlist", actionId: "iptv.empty.addPlaylist",
+                                      action: { openAddPlaylist(setupCode: false) })
                 } else if hub.section == .live {
                     LiveGuideView(accountId: hub.selectedAccountId ?? hub.accounts[0].id,
                                   categories: hub.categories.map { ($0.id, $0.name) },
@@ -68,11 +73,14 @@ struct IptvHubScreen: View {
                     IptvShelves(hub: hub) { details = PreviewBox(preview: $0) }
                 }
             } else if let hub, hub.accountsLoaded {
+                // B290 / UX-3: two different doors. "Add playlist" opens the playlist form, "I have a setup code" the
+                // setup-code screen; both remember the hub as where Back returns to.
                 NuvioStateMessage(title: "No playlists yet",
                                   message: "Add an IPTV playlist in Settings, or at tuvora.co on your phone or computer.",
-                                  actionTitle: "I have a setup code", actionId: "iptv.empty.setupCode") {
-                    DeepLinkCenter.shared.openSetupCode = true
-                }
+                                  actionTitle: "Add playlist", actionId: "iptv.empty.addPlaylist",
+                                  action: { openAddPlaylist(setupCode: false) },
+                                  extraActionTitle: "I have a setup code", extraActionId: "iptv.empty.setupCode",
+                                  extraAction: { openAddPlaylist(setupCode: true) })
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
