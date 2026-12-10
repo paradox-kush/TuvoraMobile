@@ -155,7 +155,9 @@ struct CalendarScreen: View {
 
     private func header(_ screen: TvCalendarScreen) -> some View {
         HStack(spacing: dp(12)) {
+            // Never wrap or truncate the title or the trailing chip: the flexible Spacer gives way instead ("Calenda/r", "Calen…").
             Text(ui: "Calendar").font(NuvioType.headlineSmall).foregroundStyle(colors.textPrimary)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Spacer().frame(width: dp(24))
             HubChip(title: "List", selected: !screen.monthView) { TvCalendar.shared.setMonthView(on: false) }
             HubChip(title: "Month", selected: screen.monthView) { TvCalendar.shared.setMonthView(on: true) }
@@ -167,6 +169,7 @@ struct CalendarScreen: View {
             }
             Spacer()
             HubChip(title: "Calendar settings", selected: settingsOpen) { settingsOpen.toggle() }
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, CalendarMetrics.gutter)
     }
