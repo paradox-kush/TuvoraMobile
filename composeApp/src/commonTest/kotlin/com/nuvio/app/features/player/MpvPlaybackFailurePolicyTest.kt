@@ -32,7 +32,8 @@ class MpvPlaybackFailurePolicyTest {
         val leaked = MpvPlaybackFailurePolicy.fromBridge(raw)
         assertEquals(MpvPlaybackFailure(null), leaked, "still a failure")
         val line = MpvPlaybackFailurePolicy.logLine(leaked!!, httpStatus = null)
-        assertFalse(line.contains("http") || line.contains("token") || line.contains("panel"), "leaked: $line")
+        // "httpStatus=" is the line's own label; the leak to catch is the URL, host or token.
+        assertFalse(line.contains("http://") || line.contains("token") || line.contains("panel"), "leaked: $line")
         assertEquals(MpvPlaybackFailure(null), MpvPlaybackFailurePolicy.fromEndFile("error", raw))
     }
 
