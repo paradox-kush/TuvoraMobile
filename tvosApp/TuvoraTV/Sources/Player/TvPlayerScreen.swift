@@ -719,8 +719,9 @@ private struct PlayerChrome: View {
             if let subtitle = session.subtitle {
                 Text(ui: subtitle).font(NuvioType.titleMedium).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
             }
-            // F2: after an automatic switch, which playlist's copy is on screen.
-            if state.isLive, let backup = TvSourceFailover.shared.backupPlaylist(session: session) {
+            // F2: after an automatic switch, which playlist's copy is on screen. Never over a failure: the error card
+            // owns the screen then (SourceFailoverPolicy.backupNotice, TuvoraTV#70 port).
+            if state.isLive, state.errorMessage == nil, let backup = TvSourceFailover.shared.backupPlaylist(session: session) {
                 Text(L("Backup") + " · " + backup).font(NuvioType.labelLarge).foregroundStyle(colors.focusRing).lineLimit(1)
                     .accessibilityIdentifier("player.backupSource")
             }

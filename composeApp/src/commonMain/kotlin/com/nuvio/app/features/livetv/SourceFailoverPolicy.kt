@@ -71,6 +71,12 @@ object SourceFailoverPolicy {
         return otherPlaylist + samePlaylist
     }
 
+    /**
+     * The backup to name on screen ("Backup · <playlist>"): none while the screen shows a failure, so the error and its
+     * Retry own the screen and a dead backup never reads as "playing from" (TuvoraTV#70 port).
+     */
+    fun backupNotice(backup: Source?, failing: Boolean): Source? = if (failing) null else backup
+
     fun next(input: Input): Decision {
         if (input.replay || input.offline) return Decision.ShowError
         if (input.switches >= MAX_SWITCHES) return Decision.ShowError
@@ -92,6 +98,8 @@ class SourceFailoverSession {
         private set
     private val tried = LinkedHashSet<String>()
     private var switches = 0
+    /** The screen attempt whose terminal failure was already acted on (see [onTerminalFailure]'s `attempt`). */
+    private var handledAttempt: Int? = null
 
     /** A tune the viewer made: [contentId] is what they picked; [sources] are its copies (primary first). */
     fun start(contentId: String, sources: List<SourceFailoverPolicy.Source>) {
@@ -100,6 +108,7 @@ class SourceFailoverSession {
         tried.clear()
         tried += contentId
         switches = 0
+        handledAttempt = null
     }
 
     /** Copies resolved later (the cross-playlist lookup) join the session without resetting what was tried. */
@@ -108,13 +117,24 @@ class SourceFailoverSession {
         sources = sources + more.filter { known.add(it.contentId) }
     }
 
-    /** [failedContentId] ended in a terminal failure: the source to switch to, or null for the error + Retry. */
+    /**
+     * [failedContentId] ended in a terminal failure: the source to switch to, or null for the error + Retry.
+     *
+     * [attempt] names the screen's open attempt that failed. The same attempt seen again (an effect relaunched while
+     * its failure flag stayed up) is not a new failure: it answers null and burns no copy. The screen keys its failover
+     * on the attempt too, so a backup that fails at once — its flag never clearing between tries — still moves on.
+     */
     fun onTerminalFailure(
         failedContentId: String,
         offline: Boolean,
         replay: Boolean,
         playlistWide: Boolean,
+        attempt: Int? = null,
     ): SourceFailoverPolicy.Source? {
+        if (attempt != null) {
+            if (attempt == handledAttempt) return null
+            handledAttempt = attempt
+        }
         val decision = SourceFailoverPolicy.next(
             SourceFailoverPolicy.Input(
                 sources = sources, failedContentId = failedContentId, tried = tried, switches = switches,

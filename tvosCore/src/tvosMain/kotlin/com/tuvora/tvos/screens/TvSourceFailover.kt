@@ -26,6 +26,8 @@ object TvSourceFailover {
     private var copiesJob: Job? = null
     /** The session the last automatic switch opened; its arrival is not a viewer tune. */
     private var failoverSession: TvPlayerSession? = null
+    /** The session whose terminal error was already acted on: a second error text on it is not a second failure. */
+    private var handledFailure: TvPlayerSession? = null
 
     /** The live session now on screen (call on every session change). Replays and VOD are ignored. */
     fun onPlaying(session: TvPlayerSession) {
@@ -48,6 +50,9 @@ object TvSourceFailover {
     /** [failed] ended in its terminal error: the next copy's session (already resolved), or null for the error + Retry. */
     suspend fun nextAfterFailure(failed: TvPlayerSession): TvPlayerSession? {
         if (!failed.remintsLiveLink) return null
+        // F2 (TuvoraTV#70 port): one session's failure moves the walk once, so a changed error message never skips a copy.
+        if (failed === handledFailure) return null
+        handledFailure = failed
         val contentId = failed.launch.videoId ?: return null
         var failedId = contentId
         while (true) {
