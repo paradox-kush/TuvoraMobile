@@ -92,6 +92,16 @@ data class CalendarRoute(override val title: String = "") : AppRoute {
         get() = "Library"
 }
 
+/**
+ * Upstream's episode calendar (month, agenda and wide layouts: features/calendar/CalendarScreen.kt), opened from the
+ * fork Calendar page. Its own route because [CalendarRoute] hosts the fork page.
+ */
+@Serializable
+data class EpisodeScheduleRoute(override val title: String = "") : AppRoute {
+    override val preferredTabName: String
+        get() = "Library"
+}
+
 @Serializable
 data class DownloadsRoute(override val title: String = "") : AppRoute {
     override val preferredTabName: String

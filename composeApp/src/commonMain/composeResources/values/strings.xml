@@ -2630,7 +2630,7 @@
     <string name="calendar_today">Today</string>
     <string name="calendar_tomorrow">Tomorrow</string>
     <string name="calendar_yesterday">Yesterday</string>
-    <string name="calendar_updating">Updating %1$d shows…</string>
+    <string name="calendar_updating">Updating…</string>
     <string name="calendar_empty_title">Nothing on the horizon</string>
     <string name="calendar_empty_subtitle">New episodes of series in your library and the shows you are watching appear here</string>
     <string name="calendar_view_month">Month</string>
@@ -3099,6 +3099,7 @@
     <string name="recordings_weekday_6">Sun</string>
     <string name="calendar_open">Open calendar</string>
     <string name="calendar_view_list">List</string>
+    <string name="calendar_open_episode_schedule">Episode schedule</string>
     <string name="calendar_section_just_aired">Just aired</string>
     <string name="calendar_section_today">Today</string>
     <string name="calendar_section_tomorrow">Tomorrow</string>

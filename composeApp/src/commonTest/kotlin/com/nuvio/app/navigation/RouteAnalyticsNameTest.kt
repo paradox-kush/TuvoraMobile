@@ -27,6 +27,9 @@ class RouteAnalyticsNameTest {
         assertEquals("stream", analyticsNameOf(StreamRoute(launchId = 1L)))
         assertEquals("catalog", analyticsNameOf(CatalogRoute(launchId = 1L)))
         assertEquals("recordings", analyticsNameOf(RecordingsRoute()))
+        // The fork Calendar page and upstream's episode calendar it opens are separate screens in crash reports.
+        assertEquals("calendar", analyticsNameOf(CalendarRoute()))
+        assertEquals("calendar_schedule", analyticsNameOf(EpisodeScheduleRoute()))
     }
 
     /** Matches NuvioTV's existing `detail` / `player` / `stream` vocabulary. */
@@ -69,6 +72,8 @@ class RouteAnalyticsNameTest {
             ContinueWatchingSettingsRoute(),
             DownloadsRoute(),
             RecordingsRoute(),
+            CalendarRoute(),
+            EpisodeScheduleRoute(),
             DownloadShowRoute("s", "t"),
             AddonsSettingsRoute(),
             PluginsSettingsRoute(),

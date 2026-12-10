@@ -42,6 +42,11 @@ interface CalendarScreenContent {
         /** A sports game's "Watch now": the host opens the Sports channel-matching flow for that game id. */
         onWatchGame: (gameId: String) -> Unit,
         modifier: Modifier,
+        /**
+         * Opens upstream's episode calendar (month, agenda and wide layouts) as its own page. Null when the host has
+         * no such page: the Calendar then shows no button for it.
+         */
+        onOpenEpisodeSchedule: (() -> Unit)? = null,
     )
 }
 

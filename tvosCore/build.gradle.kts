@@ -49,6 +49,9 @@ val tvosExcludedCommon = listOf(
     "com/nuvio/app/features/livetv/pause/LivePauseBinding.kt",
     // Calendar: the Compose slots and their string helpers; Apple TV draws the Calendar in SwiftUI (TvCalendar facade).
     "com/nuvio/app/features/calendar/api/CalendarUiSlots.kt", "com/nuvio/app/features/calendar/internal/CalendarUiText.kt",
+    // Upstream's episode-calendar page: its @Composable date-label helper (the page's other files import Compose UI and
+    // drop out through uiFiles). Apple TV would draw these views in SwiftUI over CalendarRepository.uiState.
+    "com/nuvio/app/features/calendar/CalendarDateText.kt",
     // Game screen: the Compose locals (Apple TV draws its own game screen in SwiftUI over the shared core).
     "com/nuvio/app/features/sportsdetail/api/SportsDetailLocals.kt",
     // Ask on phone and tablet: the factory names the Compose sheet host. Apple TV draws Ask in SwiftUI; the shared

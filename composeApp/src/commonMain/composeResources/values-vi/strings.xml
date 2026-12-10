@@ -2628,6 +2628,7 @@
     <string name="calendar_today">Hôm nay</string>
     <string name="calendar_tomorrow">Ngày mai</string>
     <string name="calendar_yesterday">Hôm qua</string>
+    <string name="calendar_updating">Đang cập nhật…</string>
     <string name="calendar_empty_subtitle">Các tập mới của loạt phim trong thư viện và chương trình bạn đang xem sẽ xuất hiện tại đây</string>
     <string name="calendar_view_month">Tháng</string>
     <string name="calendar_view_agenda">Danh sách</string>

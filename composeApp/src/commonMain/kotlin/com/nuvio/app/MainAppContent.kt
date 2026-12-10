@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import com.nuvio.app.navigation.LiveTvRoute
 import com.nuvio.app.navigation.CalendarRoute
+import com.nuvio.app.navigation.EpisodeScheduleRoute
 import com.nuvio.app.navigation.IptvHubRequest
 import com.nuvio.app.navigation.SettingsPageRequest
 import com.nuvio.app.features.home.PosterShape
@@ -444,6 +445,7 @@ internal fun MainAppContent(
     val debridSettingsTitle = stringResource(Res.string.compose_settings_page_debrid)
     val notificationsSettingsTitle = stringResource(Res.string.compose_settings_page_notifications)
     val downloadsTitle = stringResource(Res.string.compose_settings_root_downloads_title)
+    val calendarTitle = stringResource(Res.string.calendar_title)
     val recordingsTitle = stringResource(Res.string.recordings_title)
     val addonsSettingsTitle = stringResource(Res.string.compose_settings_page_addons)
     val pluginsSettingsTitle = stringResource(Res.string.compose_settings_page_plugins)
@@ -2225,6 +2227,17 @@ internal fun MainAppContent(
                             activateTab(AppScreenTab.Sports)
                         },
                         modifier = Modifier.fillMaxSize(),
+                        onOpenEpisodeSchedule = { navController.navigate(EpisodeScheduleRoute(calendarTitle)) },
+                    )
+                }
+                // Upstream's episode calendar (month, agenda, wide), opened from the fork Calendar page.
+                entry<EpisodeScheduleRoute> { route ->
+                    val onBack = rememberGuardedPopBackStack(navController, route)
+                    com.nuvio.app.features.calendar.CalendarScreen(
+                        onBack = onBack,
+                        onOpenSeries = { entry ->
+                            navController.navigate(DetailRoute(type = entry.contentType, id = entry.contentId, title = entry.name))
+                        },
                     )
                 }
                 entry<DownloadShowRoute> { route ->

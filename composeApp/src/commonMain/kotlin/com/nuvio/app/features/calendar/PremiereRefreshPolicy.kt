@@ -11,4 +11,11 @@ internal object PremiereRefreshPolicy {
     /** The ids to refresh now; empty (no request) when the row is off or nothing is due. */
     fun idsToRefresh(showPremieresInCw: Boolean, dueIds: Set<String>): Set<String> =
         if (shouldWatch(showPremieresInCw)) dueIds else emptySet()
+
+    /**
+     * The premiere candidates the episode calendar tracks, and so fetches, beside the shows being followed: none while
+     * the toggle is off, so opening upstream's calendar page never looks premieres up behind it.
+     */
+    fun <T> premieresToTrack(showPremieresInCw: Boolean, candidates: List<T>): List<T> =
+        if (shouldWatch(showPremieresInCw)) candidates else emptyList()
 }
