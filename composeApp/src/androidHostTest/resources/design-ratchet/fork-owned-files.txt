@@ -408,6 +408,7 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/epg/GuideChannelMatcher.
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/ContinueWatchingRowsPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeListTopPadding.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeNoAddonsCardPolicy.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomePremiereRefreshPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRecentsVisibilityPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRowOrderPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeSectionMerge.kt

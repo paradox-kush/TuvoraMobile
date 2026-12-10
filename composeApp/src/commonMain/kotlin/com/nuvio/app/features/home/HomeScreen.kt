@@ -585,10 +585,14 @@ fun HomeScreen(
             showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
         )
     }
-    ScreenActivityEffect(activeProfileId) { active ->
-        if (!active) return@ScreenActivityEffect
+    val showPremieresInCw = continueWatchingPreferences.showPremieresInCw
+    ScreenActivityEffect(activeProfileId, showPremieresInCw) { active ->
+        // Tuvora: premieres off → no premiere metadata fetches at all (HomePremiereRefreshPolicy).
+        if (!active || !showPremieresInCw) return@ScreenActivityEffect
         delay(PREMIERE_REFRESH_DELAY_MS)
-        CalendarRepository.premiereRefreshIds.collect { ids -> CalendarRepository.refresh(ids) }
+        CalendarRepository.premiereRefreshIds.collect { ids ->
+            CalendarRepository.refresh(HomePremiereRefreshPolicy.idsToRefresh(showPremieresInCw, ids))
+        }
     }
 
     val cwPosterPattern by remember {
