@@ -57,7 +57,7 @@ object SyncDeviceReporter {
             runCatching {
                 SupabaseProvider.client.postgrest.rpc(
                     "report_device",
-                    reportDeviceParams(clientId, syncDeviceName(), AppVersionConfig.VERSION_NAME),
+                    reportDeviceParams(claim.clientId, syncDeviceName(), AppVersionConfig.VERSION_NAME),
                 )
                 log.d { "reported device name" }
             }.onFailure { e ->

@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,7 +52,7 @@ internal class TrackerSignInCoordinator(
 
     fun start() {
         scope.launch {
-            ports.activeProfile.distinctUntilChanged().collect { profileId ->
+            ports.activeProfile.collect { profileId ->
                 if (profileId == null) {
                     _view.value = TrackerKeepView(accountSignedIn = false)
                 } else {
