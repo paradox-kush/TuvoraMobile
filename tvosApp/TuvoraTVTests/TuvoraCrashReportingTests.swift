@@ -1,0 +1,65 @@
+import Sentry
+import XCTest
+@testable import TuvoraTV
+
+/// Pins what Apple TV's Sentry setup collects. The published privacy policy describes this list: a flag
+/// flipped here (screenshots, tracing, network breadcrumbs, PII) would make the policy untrue.
+final class TuvoraCrashReportingTests: XCTestCase {
+    private func configured() -> Options {
+        let options = Options()
+        TuvoraCrashReporting.configure(options, release: "com.tuvora.media@1.0.0+1", environment: "production")
+        return options
+    }
+
+    func testCollectsCrashesAndFreezesOnly() {
+        let options = configured()
+        XCTAssertTrue(options.enableCrashHandler)
+        XCTAssertTrue(options.enableAppHangTracking)
+        XCTAssertEqual(options.appHangTimeoutInterval, 5, "a freeze is 5 s, as an Android ANR")
+        XCTAssertFalse(options.enableWatchdogTerminationTracking)
+        XCTAssertEqual(options.tracesSampleRate?.doubleValue ?? 0, 0)
+        XCTAssertFalse(options.enableAutoPerformanceTracing)
+        XCTAssertFalse(options.enableNetworkTracking)
+        XCTAssertFalse(options.enableNetworkBreadcrumbs)
+        XCTAssertFalse(options.enableCaptureFailedRequests)
+        XCTAssertFalse(options.enableSwizzling)
+        XCTAssertEqual(options.maxBreadcrumbs, 50)
+    }
+
+    func testSendsNoPersonalDataOrScreenCapture() {
+        let options = configured()
+        XCTAssertFalse(options.sendDefaultPii)
+        XCTAssertFalse(options.attachScreenshot)
+        XCTAssertFalse(options.attachViewHierarchy)
+        XCTAssertEqual(options.dsn, TuvoraCrashReporting.dsn)
+        XCTAssertEqual(options.releaseName, "com.tuvora.media@1.0.0+1")
+    }
+
+    func testScrubRemovesUserRequestAndCredentials() {
+        let event = Event(level: .error)
+        event.user = User(userId: "installation-id")
+        event.serverName = "living-room"
+        event.message = SentryMessage(formatted: "open http://portal.example:8080/get.php?username=u&password=p failed")
+        let exception = Exception(value: "token=abc123 rejected", type: "PlaylistError")
+        event.exceptions = [exception]
+
+        let scrubbed = TuvoraCrashReporting.scrub(event)
+
+        XCTAssertNil(scrubbed?.user)
+        XCTAssertNil(scrubbed?.request)
+        XCTAssertNil(scrubbed?.serverName)
+        XCTAssertEqual(scrubbed?.message?.formatted, "open [REDACTED_URL] failed")
+        XCTAssertEqual(scrubbed?.exceptions?.first?.value, "token=[REDACTED] rejected")
+        XCTAssertEqual(scrubbed?.exceptions?.first?.type, "PlaylistError", "the error type stays readable")
+    }
+
+    func testRunsOnlyWithConsentOutsideTheLabAndInReleaseBuilds() {
+        typealias C = TuvoraCrashReporting
+        XCTAssertTrue(C.shouldRun(consent: true, qaLab: false, isDebugBuild: false, debugOverride: false))
+        XCTAssertFalse(C.shouldRun(consent: false, qaLab: false, isDebugBuild: false, debugOverride: false), "switch off")
+        XCTAssertFalse(C.shouldRun(consent: true, qaLab: true, isDebugBuild: false, debugOverride: true), "QA lab")
+        XCTAssertFalse(C.shouldRun(consent: true, qaLab: false, isDebugBuild: true, debugOverride: false), "debug build")
+        XCTAssertTrue(C.shouldRun(consent: true, qaLab: false, isDebugBuild: true, debugOverride: true), "-sentryDebug")
+        XCTAssertFalse(C.shouldRun(consent: false, qaLab: false, isDebugBuild: true, debugOverride: true), "override never beats consent")
+    }
+}
