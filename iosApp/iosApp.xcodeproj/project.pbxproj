@@ -251,6 +251,7 @@
 				B8D8368DBB6E1F38F403E5AA /* Frameworks */,
 				0A1B2C3D4E5F60718293A4BC /* Embed App Extensions */,
 				2DAFDB313E32F227766A2072 /* Resources */,
+				E7A1C0DE5F1A2B3C4D5E6F70 /* Fix embedded framework MinimumOSVersion */,
 				C1D2E3F40516273849A5B6C7 /* Upload PostHog dSYMs */,
 			);
 			buildRules = (
@@ -343,6 +344,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		E7A1C0DE5F1A2B3C4D5E6F70 /* Fix embedded framework MinimumOSVersion */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Fix embedded framework MinimumOSVersion";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/Scripts/fix-embedded-framework-minos.sh\"\n";
+		};
 		D4E5F6A7B8C9D0E1F2A3B4C5 /* Verify mpv engine */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
