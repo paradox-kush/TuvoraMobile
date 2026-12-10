@@ -281,6 +281,17 @@ object StalkerClient : IptvClient {
     }
 
     /**
+     * Foreground only: makes sure a usable lineup is stored (mirroring it when missing or due, exactly as a browse
+     * does) for whole-lineup readers that then stream it from SQLite ([com.nuvio.app.features.iptv.IptvStoredLineup]).
+     * False = the portal's lineup is unavailable.
+     */
+    internal suspend fun ensureStoredLineup(acc: XtreamAccount): Boolean = ensureLineup(acc)
+
+    /** One stored lineup row as the channel the app plays (logo absolutized; the link is minted at play time). */
+    internal fun storedChannel(acc: XtreamAccount, row: com.nuvio.app.features.iptv.content.IptvStreamRow): XtreamChannel =
+        row.toChannel(acc)
+
+    /**
      * No usable lineup: a stored lineup with zero channels really is empty, but NO stored lineup means the
      * fetch failed — that must surface as a failure (the IPTV page's Retry), never as "this category is empty"
      * (CLAUDE.md: a failure is never "empty").
