@@ -55,6 +55,11 @@ bad=0
 for f in "$FW"/*.framework; do
   plist="$f/Info.plist"; [ -f "$plist" ] || continue
   name=$(basename "$f" .framework)
+  # Xcode's own test frameworks, copied into the app only for a unit-test run: they never reach the App Store,
+  # and their slices legitimately disagree on minos (13.0 / 14.0), which failed every iPhone test run.
+  case "$name" in
+    XCTest|XCTestCore|XCTestSupport|XCTAutomationSupport|XCUIAutomation|XCUnit|Testing|_Testing_*) continue ;;
+  esac
   exe=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$plist" 2>/dev/null || echo "$name")
   [ -f "$f/$exe" ] || continue
   plist_min=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$plist" 2>/dev/null || echo "")
