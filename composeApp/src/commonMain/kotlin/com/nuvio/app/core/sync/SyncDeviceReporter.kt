@@ -5,7 +5,9 @@ import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.network.SupabaseProvider
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
-import kotlin.concurrent.Volatile
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,23 +21,37 @@ import kotlinx.serialization.json.put
  * "Kush's iPhone" instead of "Phone or tablet".
  *
  * The server already learns that a device exists from the origin client id stamped on every push;
- * this only adds the human name, which nothing else can supply. It is therefore best-effort in the
- * strictest sense: once per app launch, failures swallowed, and nothing waits on it.
+ * this adds the human name, which nothing else can supply, and keeps `last_seen` fresh for an app that
+ * stays open without pushing. It is the device row's single writer from the app (upstream's
+ * register_current_device is not called). Best-effort: when [DeviceReportPolicy] says it is due
+ * (sign-in, then at most every 15 min on foreground), failures swallowed, and nothing waits on it.
  */
 object SyncDeviceReporter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("SyncDeviceReporter")
 
-    @Volatile
-    private var reportedForClientId: String? = null
+    private val stateLock = SynchronizedObject()
+    private var lastReport: LastReport? = null
 
-    /** Call whenever the app is authenticated. Repeat calls in the same launch are no-ops. */
-    fun reportOnce() {
-        if (!SyncSession.canSync()) return
+    private class LastReport(val clientId: String, val atMs: Long)
 
-        val clientId = SyncClientIdentity.currentClientId()
-        if (reportedForClientId == clientId) return
-        reportedForClientId = clientId
+    /**
+     * Sends `report_device` when [DeviceReportPolicy] says it is due. Call when the account syncs and
+     * whenever the app comes to the front; repeat calls inside the window are no-ops.
+     */
+    internal fun reportIfDue(nowMs: Long = EpisodeReleaseDatePlatform.nowEpochMs()) {
+        val signedIn = SyncSession.hasAccount()
+        val hasToken = SyncSession.hasLiveAccessToken()
+        // Read the id only with a session: the policy would skip anyway, and the id is account-scoped.
+        val clientId = if (signedIn && hasToken) SyncClientIdentity.currentClientId() else null
+        val claim = synchronized(stateLock) {
+            val last = lastReport?.takeIf { it.clientId == clientId }?.atMs
+            if (clientId != null && DeviceReportPolicy.shouldReport(last, nowMs, signedIn, hasToken)) {
+                LastReport(clientId, nowMs).also { lastReport = it }
+            } else {
+                null
+            }
+        } ?: return
 
         scope.launch {
             runCatching {
@@ -45,17 +61,18 @@ object SyncDeviceReporter {
                 )
                 log.d { "reported device name" }
             }.onFailure { e ->
-                // An older backend without the RPC, or simply offline. Neither is worth a retry:
-                // the device is already listed by its sync traffic, just without a name.
-                reportedForClientId = null
+                // An older backend without the RPC, or simply offline. The device is already listed by its
+                // sync traffic, just without a name.
+                // Forget the claim so the next foreground tries again (not a retry loop).
+                synchronized(stateLock) { if (lastReport === claim) lastReport = null }
                 log.d(e) { "device name report failed (harmless)" }
             }
         }
     }
 
-    /** Forget the "already reported" flag so the next sign-in reports again. */
+    /** Forget the last report so the next sign-in reports again. */
     fun clearAccountState() {
-        reportedForClientId = null
+        synchronized(stateLock) { lastReport = null }
     }
 }
 

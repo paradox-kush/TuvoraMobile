@@ -475,6 +475,9 @@ object SyncManager {
      * [force], an activity pull now that ignores recency and backoff.
      */
     fun requestForegroundPull(profileId: Int, force: Boolean = false) {
+        // Keeps account_devices.last_seen fresh for an app that stays open (at most every 15 min, see
+        // DeviceReportPolicy), and retries a report skipped at launch for lack of a token.
+        SyncDeviceReporter.reportIfDue()
         val trigger = if (force) SyncTrigger.ForcedActivity else SyncTrigger.Foreground
         // Time away is captured now (and carried through the delay): the policy weighs a Desktop
         // window-focus gain by it.
@@ -580,8 +583,8 @@ object SyncManager {
         if (!SyncSession.canSync()) return
         if (ProfileRepository.activeProfileId != profileId) return
 
-        // Piggy-backs on the sync we were going to do anyway; it is a no-op after the first call.
-        SyncDeviceReporter.reportOnce()
+        // Piggy-backs on the sync we were going to do anyway; DeviceReportPolicy makes repeats no-ops.
+        SyncDeviceReporter.reportIfDue()
 
         val result = syncRequestGate.launch(
             scope = accountScopeSnapshot(),

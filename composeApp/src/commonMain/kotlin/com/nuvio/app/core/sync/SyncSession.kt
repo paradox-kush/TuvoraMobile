@@ -74,7 +74,7 @@ internal object SyncSession {
      * Reading `client` builds one on demand from the selected backend, which can throw before a
      * backend has been resolved. No client means no session, which is the answer we want anyway.
      */
-    private fun hasLiveAccessToken(): Boolean =
+    fun hasLiveAccessToken(): Boolean =
         runCatching { SupabaseProvider.client.auth.currentAccessTokenOrNull() }.getOrNull() != null
 }
 
