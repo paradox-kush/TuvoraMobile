@@ -15,4 +15,10 @@ internal object MemoryPortImpl : MemoryPort {
         AppMemory.registry.register(name, capBytes, priority, trim)
     }
     override fun trimCaches() = AppMemory.trimCaches()
+    override fun reportTrimLevel(level: Int, apiLevel: Int) = AppMemory.onTrimLevel(level, apiLevel)
+    override fun reportSystemMemory(lowMemory: Boolean, availBytes: Long, thresholdBytes: Long, totalBytes: Long, apiLevel: Int) =
+        AppMemory.onSystemMemory(
+            MemoryPressureSignalPolicy.SystemMemory(lowMemory, availBytes, thresholdBytes, totalBytes),
+            apiLevel,
+        )
 }

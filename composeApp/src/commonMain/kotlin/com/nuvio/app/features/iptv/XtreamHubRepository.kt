@@ -548,8 +548,6 @@ object XtreamHubRepository {
     private val groupItems = mutableMapOf<Pair<String, String>, List<MetaPreview>>()
     private val groupLoads = mutableSetOf<Pair<String, String>>()
     private val groupFailures = mutableSetOf<Pair<String, String>>()
-    /** The lineup keyed by entity id, rebuilt only when the account's channel list object changes. */
-    private var entityIndex: Triple<String, List<XtreamChannel>, Map<String, XtreamChannel>>? = null
 
     /** F02: resolve a custom group's members against the playlist's lineup, then repaint the section. */
     private fun loadGroupRow(accountId: String, rowId: String, explicit: Boolean = false) {
@@ -565,19 +563,24 @@ object XtreamHubRepository {
                 val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == accountId } ?: return@launch
                 val groupId = com.nuvio.app.features.iptv.overlay.IptvCustomGroupPolicy.groupIdOf(rowId) ?: return@launch
                 val group = overlaySnapshot.groups.firstOrNull { it.id == groupId } ?: return@launch
+                // The group's members only: the STORED lineup is streamed a page at a time (IptvStoredLineup) and a row is
+                // kept when its identity is one of the group's. This used to read the whole lineup from the shared
+                // search pool and key all of it by identity. An unreadable lineup is Failed (Retry), never an empty group.
+                val wanted = group.memberEntityIds.toHashSet()
                 val lineup = BoundedLoad.run(LoadSurface.HUB_ROW, report = mapOf("source_type" to account.sourceType, "row" to "group")) {
-                    XtreamSearchIndex.liveChannelsFor(account)
+                    val byEntity = HashMap<String, XtreamChannel>()
+                    if (wanted.isNotEmpty()) IptvStoredLineup.forEachOrThrow(account) { ch ->
+                        val entity = com.nuvio.app.features.iptv.identity.IptvIdentity.entityId(account.id, ch.name, ch.epgChannelId)
+                        if (entity in wanted) byEntity[entity] = ch
+                    }
+                    byEntity
                 }
-                val channels = lineup.valueOrNull() ?: run {
+                val index = lineup.valueOrNull() ?: run {
                     synchronized(categoryLock) { groupFailures.add(key) }
                     val st = _uiState.value
                     if (st.selectedAccountId == accountId) showSection(accountId, st.section)
                     return@launch
                 }
-                val index = entityIndex?.takeIf { it.first == accountId && it.second === channels }?.third
-                    ?: channels.associateBy {
-                        com.nuvio.app.features.iptv.identity.IptvIdentity.entityId(account.id, it.name, it.epgChannelId)
-                    }.also { entityIndex = Triple(accountId, channels, it) }
                 val members = com.nuvio.app.features.iptv.overlay.IptvCustomGroupPolicy.members(group, index, overlaySnapshot.channels)
                 members.forEach { XtreamItemRegistry.registerChannel(account.id, it) }
                 val previews = members.map { it.toMetaPreview(account.id) }
@@ -1229,7 +1232,6 @@ object XtreamHubRepository {
 
     fun resetForProfile() {
         synchronized(categoryLock) { cache.clear(); loadedOrder.clear(); groupItems.clear(); cacheCheckedAt.clear(); pendingHeals.clear() }
-        entityIndex = null
         lastPrefetchMark = null
         epgFetched.clear()
         _epg.value = emptyMap()

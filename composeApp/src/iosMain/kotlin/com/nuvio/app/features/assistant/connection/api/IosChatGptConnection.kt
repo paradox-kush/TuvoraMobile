@@ -41,11 +41,13 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The phone's ChatGPT connection: in-app `SFSafariViewController` + a loopback `NWListener` (Swift), Keychain
- * credential store. Sign-in waits 3 minutes (DR-53, phone).
+ * credential store. Sign-in waits 3 minutes (DR-53, phone). [telemetryPlatform] names the device in
+ * `assistant_connected`: `ios` here, `apple_tv` when :tvosCore builds the Apple TV's connection from this factory.
  */
-fun createIosChatGptConnection(): ChatGptConnection = DefaultChatGptConnection(
+fun createIosChatGptConnection(telemetryPlatform: String = "ios"): ChatGptConnection = DefaultChatGptConnection(
     platform(IosChatGptCredentialStore()),
     signInWait = AssistantDeadlines.connectWaitMs(AssistantDeadlines.ConnectSurface.PHONE).milliseconds,
+    onConnected = AssistantConnectedTelemetry.reporter(telemetryPlatform, com.nuvio.app.core.telemetry.api.TelemetryAccess::emit),
 )
 
 /** "Connect a TV", signer side: a SEPARATE authorization; its platform has a credential store that refuses every call. */

@@ -62,14 +62,42 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // headless IptvRefreshWorker read isSafeMode with the store uninitialised and the mode
         // undecided → fail-open false, bypassing the safe-mode skip.
         com.nuvio.app.core.journal.StartupJournalStore.initialize(this)
-        com.nuvio.app.core.journal.StartupJournal.decideStartupMode()
+        // Off Main (12-10 ANR study: the journal's fsync + rename timed out headless starts on slow flash). Ordering
+        // still holds: every reader (isSafeMode, beginAttempt, markUiLaunchStarted) decides or waits on the same lock.
+        Thread({ com.nuvio.app.core.journal.StartupJournal.decideStartupMode() }, "startup-journal")
+            .apply { isDaemon = true }
+            .start()
         // Resolve the app-wide memory tier once, before anything sizes a cache from it. The OS's
         // own words (ActivityManager.isLowRamDevice / memoryClass) feed the neutral policy; a null
         // ActivityManager never happens in practice and falls to the bigger cache, as before.
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryTier = if (activityManager == null) MemoryTier.HIGH
-            else MemoryTierPolicy.androidTier(activityManager.isLowRamDevice, activityManager.memoryClass)
+            else MemoryTierPolicy.androidTier(
+                activityManager.isLowRamDevice,
+                activityManager.memoryClass,
+                runCatching { ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo).totalMem / (1024L * 1024L) }
+                    .getOrDefault(0L).coerceAtLeast(0L),
+            )
         MemoryPortAccess.current().setBaseTier(memoryTier)
+        // Whether a screen is showing, so the next launch's app_exit can tell a kill the user saw from one of a
+        // job-bound process with no screen (ExitUiState, 12-10).
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (started++ == 0) AppExitReporter.recordUiVisible(this@NuvioApplication, true)
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (--started <= 0) {
+                    started = 0
+                    AppExitReporter.recordUiVisible(this@NuvioApplication, false)
+                }
+            }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
         SentrySettingsStorage.initialize(this)
         SentrySettingsRepository.ensureLoaded()
         val crashReportsEnabled = SentrySettingsRepository.enabled.value
@@ -115,6 +143,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         ) {
             MemoryPortAccess.current().trimCaches()
         }
+        // Foreground pressure: RUNNING_* trims (delivered below API 34 only) shed caches while on screen.
+        MemoryPortAccess.current().reportTrimLevel(level, android.os.Build.VERSION.SDK_INT)
         TelemetryAccess.current().record(
             DiagEntry(System.currentTimeMillis(), DiagArea.MEMORY, "trim_memory", mapOf("trim_level" to level)),
         )

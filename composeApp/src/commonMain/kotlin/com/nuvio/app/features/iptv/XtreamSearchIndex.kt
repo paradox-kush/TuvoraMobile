@@ -16,57 +16,41 @@ import com.nuvio.app.features.iptv.overlay.IptvHiddenItemsPolicy
 import com.nuvio.app.features.iptv.overlay.IptvOverlayRepository
 import com.nuvio.app.features.iptv.overlay.OverlaySnapshot
 import com.nuvio.app.features.iptv.stalker.StalkerClient
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import com.nuvio.app.core.memory.AppMemory
-import com.nuvio.app.core.memory.BoundedLruCache
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /**
  * Xtream has no search API. Movies + series are served from the persistent SQLite match
  * index (the same one TMDB->stream matching builds: full catalog, 24h TTL, survives
- * restarts) — no re-downloading 50k+ item lists into RAM per session. Live channels
- * aren't in that index, so they keep the fetch-once-per-session RAM path.
+ * restarts) — no re-downloading 50k+ item lists into RAM per session. Live channels are read the
+ * same way, a few matching rows at a time: Xtream from the match index's LIVE rows, M3U and Stalker
+ * from IptvContentDb ([IptvLiveSearchSourcePolicy]). No playlist's whole lineup is held in RAM by
+ * search (the shared whole-lineup pool this object used to keep is gone: see [IptvStoredLineup]).
  */
 object XtreamSearchIndex {
 
-    // B319 follow-up: the FULL live lineup per account sat in an uncapped map for the process lifetime. Now a
-    // weighted LRU (weight = channels held, across accounts). An evicted lineup is re-fetched by the next
-    // search (see [ensureChannels]); the trim hook drops it under memory pressure. The newest lineup always
-    // survives its own insert. [channelJobs] holds only the in-flight/finished fetch handle, never the list.
-    private val channelCache = BoundedLruCache<String, List<XtreamChannel>>(LIVE_CACHE_MAX_CHANNELS) { it.size.coerceAtLeast(1) }
-    private val channelJobs = mutableMapOf<String, Deferred<Unit>>()
     /** "accountId|type" -> category names, read only when the overlay hides some category (F01). */
     private val categoryNameCache = mutableMapOf<String, List<IptvHiddenItemsPolicy.NamedCategory>>()
     /**
-     * Guards the three caches above. B213: a SynchronizedObject, not a coroutine Mutex — every critical
+     * Guards [categoryNameCache]. B213: a SynchronizedObject, not a coroutine Mutex — every critical
      * section is a few map operations that never suspend, and [resetForProfile] (called from plain,
-     * non-suspending code on whichever thread saved a playlist edit) must take the same lock as the
-     * lineup fetch landing on another worker. It used to clear the maps with no lock at all: two threads
-     * mutating one HashMap, which Kotlin/Native turns into an abort.
+     * non-suspending code on whichever thread saved a playlist edit) must take the same lock as a
+     * read landing on another worker. Two threads mutating one HashMap is a Kotlin/Native abort.
      */
     private val cacheLock = SynchronizedObject()
-    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // a cold index build (huge catalogs) shouldn't stall a keystroke forever; an already
     // built index responds instantly, a building one fills in on a later keystroke
     private const val INDEX_WAIT_MS = 12_000L
 
-    /** Total channels held across account lineups (~40k x ~300 B is ~12 MB worst case). */
-    internal const val LIVE_CACHE_MAX_CHANNELS = 40_000
-    private const val APPROX_CHANNEL_BYTES = 300L
+    /** Category names kept for hidden-group filtering: a few hundred short strings per playlist. */
+    private const val APPROX_CATEGORY_NAMES_BYTES = 64L * 1024
 
     init {
-        AppMemory.registry.register("xtream_live_lineups", LIVE_CACHE_MAX_CHANNELS * APPROX_CHANNEL_BYTES, priority = 1) {
-            synchronized(cacheLock) {
-                channelCache.clear()
-                categoryNameCache.clear()
-            }
+        AppMemory.registry.register("xtream_search_category_names", APPROX_CATEGORY_NAMES_BYTES, priority = 1) {
+            synchronized(cacheLock) { categoryNameCache.clear() }
         }
     }
 
@@ -209,8 +193,8 @@ object XtreamSearchIndex {
      * search and the IPTV hub. [strict] (hub only): an unreadable lineup throws instead of reading as "no channels".
      */
     private suspend fun channelsFor(account: XtreamAccount, q: String, overlay: OverlaySnapshot, cap: Int, strict: Boolean = false): List<MetaPreview> {
-        val all = if (strict) ensureChannelsStrict(account) else ensureChannels(account)
-        val matched = IptvChannelSearchPolicy.search(all, q) { it.name }
+        val candidates = liveCandidates(account, q, IptvLiveSearchSourcePolicy.scanLimit(IptvSourceCategoryPolicy.scanLimit(account, CONTENT_TYPE_LIVE, cap)), strict)
+        val matched = IptvChannelSearchPolicy.search(candidates, q) { it.name }
         val visible = IptvHiddenItemsPolicy.visibleHits(
             matched,
             hiddenCategoryIds(account, CONTENT_TYPE_LIVE, overlay.categories),
@@ -227,14 +211,19 @@ object XtreamSearchIndex {
     }
 
     /**
-     * The lineup for the hub's strict search. [ensureChannels] caches an EMPTY list when its fetch fails (so a dead
-     * playlist would read as "no channels"); this one trusts only a non-empty cache and otherwise asks again, throwing.
+     * The live channels of one playlist whose name contains the query's probe word, read from SQLite
+     * ([IptvLiveSearchSourcePolicy], [IptvStoredLineup.search]) — at most [scan] rows, never the whole lineup. The
+     * lineup is stored first the way a browse would (an Xtream index build bounded by the keystroke budget, an M3U
+     * ingest, a Stalker mirror). Still nothing stored: [strict] (the hub) throws so the screen shows Failed with
+     * Retry; global search contributes no live hits this time and asks again on the next search (nothing cached).
      */
-    private suspend fun ensureChannelsStrict(account: XtreamAccount): List<XtreamChannel> {
-        synchronized(cacheLock) { channelCache[account.id] }?.takeIf { it.isNotEmpty() }?.let { return it }
-        val channels = IptvClient.forAccount(account).liveChannels(account).getOrThrow()
-        if (channels.isNotEmpty()) synchronized(cacheLock) { channelCache[account.id] = channels }
-        return channels
+    private suspend fun liveCandidates(account: XtreamAccount, q: String, scan: Int, strict: Boolean): List<XtreamChannel> {
+        IptvStoredLineup.ensureStored(account)
+        val probe = IptvLiveSearchSourcePolicy.probe(q)
+        val rows = IptvStoredLineup.search(account, probe, scan)
+        if (rows == null && strict) throw IptvSearchNotReadyException("Channels of ${account.name} are not available yet")
+        // Legit fallback (global search only): an unreadable playlist adds no live hits; nothing is cached as empty.
+        return rows.orEmpty()
     }
 
     /** F01: hits whose group the viewer hid are left out of search. */
@@ -291,80 +280,19 @@ object XtreamSearchIndex {
         )
     }
 
-    /**
-     * Live channels once per account per session, in [bgScope] so a keystroke that cancels
-     * the search job can't abort the fetch.
-     */
-    private suspend fun ensureChannels(account: XtreamAccount): List<XtreamChannel> {
-        // Two passes: a finished job whose lineup the bounded cache has since evicted is stale, so drop it and
-        // fetch again once. (The job result is Unit; the lineup is read from the cache, never held by the job.)
-        repeat(2) {
-            val job = synchronized(cacheLock) {
-                channelJobs.getOrPut(account.id) {
-                    bgScope.async {
-                        val result = IptvClient.forAccount(account).liveChannels(account)
-                        // Legit fallback: this lineup feeds global search and the Sports matcher, where an unreadable
-                        // playlist just contributes no hits. Screens that draw the lineup use [liveChannelsOrThrow].
-                        val channels = result.getOrDefault(emptyList())
-                        synchronized(cacheLock) {
-                            channelCache[account.id] = channels
-                            // A FAILED fetch must not poison the whole session ("live search dead
-                            // until restart") — drop the job so a later search retries. A
-                            // successful-but-empty list stays cached.
-                            if (result.isFailure) channelJobs.remove(account.id)
-                        }
-                        Unit
-                    }
-                }
-            }
-            job.await()
-            synchronized(cacheLock) { channelCache[account.id] }?.let { return it }
-            synchronized(cacheLock) { if (channelJobs[account.id] === job) channelJobs.remove(account.id) }
-        }
-        return emptyList()
-    }
-
-    /** All live channels of one account from the session cache (fetching on first use) — the
-     *  Sports Centre channel matcher's candidate pool. */
-    suspend fun liveChannelsFor(account: XtreamAccount): List<XtreamChannel> = ensureChannels(account)
-
-    /**
-     * The lineup for a screen that DRAWS it (the docked guide's channel column, the hidden-items list): an
-     * unreadable lineup throws, so the screen shows Failed with Retry instead of "no channels". Shares the cache.
-     */
-    suspend fun liveChannelsOrThrow(account: XtreamAccount): List<XtreamChannel> = ensureChannelsStrict(account)
-
+    /** Drops the session caches (profile switch, playlist edit) — and the docked guide's held lineup with them. */
     fun resetForProfile() {
-        synchronized(cacheLock) {
-            channelCache.clear()
-            channelJobs.clear()
-            categoryNameCache.clear()
-        }
+        synchronized(cacheLock) { categoryNameCache.clear() }
+        IptvGuideLineup.reset()
     }
-
-    /** Test seam (B213): put [channels] in the session cache as a finished lineup fetch would. */
-    internal fun seedChannelsForTest(accountId: String, channels: List<XtreamChannel>) {
-        synchronized(cacheLock) { channelCache[accountId] = channels }
-    }
-
-    /** Test seam (B213): the cached lineup of [accountId], read under the cache lock. */
-    internal fun cachedChannelsForTest(accountId: String): List<XtreamChannel>? =
-        synchronized(cacheLock) { channelCache[accountId] }
-
-    /** Test seam (B213): runs [block] holding the cache lock, as an in-flight lineup fetch does when it lands. */
-    internal fun <T> underCacheLockForTest(block: () -> T): T = synchronized(cacheLock) { block() }
 
     /**
-     * Drops one account's cached channel list so the next search re-fetches it fresh. Used by the P3
-     * auto-refresh for Xtream playlists (which are API-on-demand — there's no catalog to re-ingest, so
-     * "refreshing" just means invalidating the session cache + re-warming it).
+     * Drops one account's session caches so the next read is fresh. Used by the P3 auto-refresh (live search itself
+     * reads SQLite, which the refresh rewrote; this drops the category names and the guide's held lineup).
      */
     suspend fun invalidate(accountId: String) {
-        synchronized(cacheLock) {
-            channelCache.remove(accountId)
-            channelJobs.remove(accountId)?.cancel()
-            categoryNameCache.keys.removeAll { it.startsWith("$accountId|") }
-        }
+        synchronized(cacheLock) { categoryNameCache.keys.removeAll { it.startsWith("$accountId|") } }
+        IptvGuideLineup.evict(accountId)
     }
 }
 

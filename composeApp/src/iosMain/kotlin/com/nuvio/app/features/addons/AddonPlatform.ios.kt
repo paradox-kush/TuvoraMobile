@@ -1,9 +1,13 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.build.AppVersionConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.http.encodedPath
+import com.nuvio.app.core.contracts.PlaybackTrustHosts
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -111,6 +115,26 @@ private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {
     return url to enabled
 }
 
+/**
+ * Upstream 594aaf5bd: Ktor otherwise sends its own `ktor-client` User-Agent, and add-ons read the app identity to decide
+ * which stream variants a client can play; Android names the app on every add-on request. Fork (owner decision): the
+ * identity is Tuvora, and never on an IPTV panel's request (host or panel API path), which keeps exactly the agent it
+ * sent before the sync ([AppUserAgentPolicy], the same rule as Android's interceptor).
+ */
+private val AppUserAgentPlugin = createClientPlugin("TuvoraAppUserAgent") {
+    onRequest { request, _ ->
+        val nameApp = AppUserAgentPolicy.shouldNameApp(
+            existingUserAgent = request.headers[HttpHeaders.UserAgent],
+            host = request.url.host,
+            encodedPath = request.url.encodedPath,
+            isPanelHost = PlaybackTrustHosts::isPanelHost,
+        )
+        if (nameApp) {
+            request.headers[HttpHeaders.UserAgent] = AppUserAgentPolicy.appUserAgent(AppVersionConfig.VERSION_NAME)
+        }
+    }
+}
+
 private val addonHttpClient = HttpClient(Darwin) {
     install(HttpTimeout) {
         requestTimeoutMillis = 60_000
@@ -118,7 +142,9 @@ private val addonHttpClient = HttpClient(Darwin) {
         socketTimeoutMillis = 60_000
     }
     expectSuccess = false
+    install(AppUserAgentPlugin)
 }
+
 
 /**
  * Streaming client for [httpStreamLines] (M3U ingest + the Stalker bulk get_epg_info). Those bodies

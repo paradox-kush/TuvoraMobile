@@ -775,6 +775,7 @@
     <string name="settings_meta_trailers_description">Pruh s trailery a zástupci pro přehrávání.</string>
     <string name="settings_notifications_disabled_in_app">Oznámení jsou momentálně v Tuvora zakázána.</string>
     <string name="settings_notifications_episode_release_alerts">Upozornění na vydání epizody</string>
+    <string name="settings_notifications_episode_release_alerts_description">Naplánovat lokální upozornění, když bude k dispozici nová epizoda u uloženého pořadu.</string>
     <string name="settings_notifications_permission_disabled">Systémová oznámení jsou pro Tuvora vypnutá. Povolte je, abyste mohli dostávat upozornění a zkušební oznámení.</string>
     <string name="settings_notifications_scheduled_count">Momentálně je na tomto zařízení naplánováno %1$d upozornění na vydání.</string>
     <string name="settings_notifications_section_alerts">UPOZORNĚNÍ</string>
@@ -1374,6 +1375,7 @@
     <string name="library_remove_message">Odstranit %1$s z vaší knihovny?</string>
     <string name="library_remove_title">Odstranit z knihovny?</string>
     <string name="media_movie">Film</string>
+    <string name="notifications_channel_episode_releases_description">Upozorňuje na vydání nové epizody uloženého pořadu.</string>
     <string name="notifications_test_preview_body">Náhled upozornění na vydání epizody.</string>
     <string name="notifications_test_send_failed">Odeslání zkušebního oznámení selhalo.</string>
     <string name="notifications_test_sent_for">Zkušební oznámení odesláno pro %1$s.</string>
@@ -1532,6 +1534,11 @@
     <string name="library_source_cloud">Cloud</string>
     <string name="library_source_saved">Uložené</string>
     <string name="library_title">Knihovna</string>
+    <string name="library_status_watching">Sleduji</string>
+    <string name="library_status_plan_to_watch">Plánuji zhlédnout</string>
+    <string name="library_status_on_hold">Pozastaveno</string>
+    <string name="library_status_completed">Dokončeno</string>
+    <string name="library_status_dropped">Zrušeno</string>
     <string name="library_trakt_empty_message">Připojte se k Trakt a uložte tituly do seznamu sledovaných nebo osobních seznamů.</string>
     <string name="library_trakt_empty_title">Vaše knihovna Trakt je prázdná</string>
     <string name="library_trakt_load_failed">Knihovnu Trakt se nepodařilo načíst</string>
@@ -1570,6 +1577,10 @@
     <string name="media_movies">Filmy</string>
     <string name="media_series">Seriály</string>
     <string name="media_tv">TV</string>
+    <string name="notifications_episode_release_body_code">%1$s je nyní venku</string>
+    <string name="notifications_episode_release_body_code_title">%1$s • %2$s je nyní venku</string>
+    <string name="notifications_episode_release_body_generic">Nová epizoda je nyní venku</string>
+    <string name="notifications_episode_release_body_title">%1$s je nyní venku</string>
     <string name="notifications_channel_episode_releases_name">Vydání epizod</string>
     <string name="parental_alcohol">Alkohol/Drogy</string>
     <string name="parental_frightening">Děsivé scény</string>
@@ -2285,12 +2296,8 @@
     <string name="stream_info_subtitle_source_addon">Doplněk</string>
     <string name="stream_info_subtitle_source_embedded">Vložené</string>
     <string name="stream_info_player_engine">Engine přehrávače</string>
-    <string name="settings_notifications_episode_release_alerts_description">Naplánovat lokální upozornění, když bude k dispozici nová epizoda u uloženého pořadu.</string>
-    <string name="notifications_channel_episode_releases_description">Upozorňuje na vydání nové epizody uloženého pořadu.</string>
-    <string name="notifications_episode_release_body_code">%1$s je nyní venku</string>
-    <string name="notifications_episode_release_body_code_title">%1$s • %2$s je nyní venku</string>
-    <string name="notifications_episode_release_body_generic">Nová epizoda je nyní venku</string>
-    <string name="notifications_episode_release_body_title">%1$s je nyní venku</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">Moderní renderer libmpv s kvalitnějším zpracováním.</string>
+    <string name="player_android_libmpv_output_gpu_desc">Kompatibilní renderer pro zařízení s problémy s GPU next.</string>
     <string name="notifications_alert_title_batch">Nové epizody venku: %1$d</string>
     <string name="notifications_alert_body_same_show">Nové epizody jsou nyní venku: %1$d</string>
     <string name="notifications_alert_body_list">Nyní venku: %1$s</string>

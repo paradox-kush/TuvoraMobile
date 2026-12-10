@@ -64,7 +64,13 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
         )
         val shouldPreloadByEnd = playbackSnapshot.durationMs > 0L &&
             (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
-        if (shouldPreloadByCard || shouldPreloadByEnd) {
+        val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
+            skipIntervals = skipIntervals,
+            durationMs = playbackSnapshot.durationMs,
+        )
+        val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
+            playbackSnapshot.positionMs + preloadLeadMs >= postCreditsSkipStartMs
+        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }
@@ -366,6 +372,24 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     val type = contentType ?: return
     // Offline: preloading streams is a network search; retry once connectivity returns.
     if (isNetworkOffline()) return
+    // Fork: an IPTV episode, a catch-up replay or a single-use link is never resolved ahead of time (no pre-minted
+    // single-use link). This player has no separate catch-up flag: a replay arrives as streamType "live", so live
+    // counts as catch-up here; the single-use test is the one the surface uses (Stalker source and live).
+    val isLive = isLivePlayback()
+    val singleUseLink = LiveLinkReconnectPolicy.modeFor(
+        isStalkerSource = activeVideoId?.let {
+            com.nuvio.app.core.contracts.StreamSourceAccess.current().isStalkerSource(it)
+        } == true,
+        isLive = isLive,
+    ) == LiveLinkReconnectPolicy.Mode.SINGLE_USE
+    if (!NextEpisodePreloadPolicy.mayPreload(
+            nextVideoId = nextEp.videoId,
+            currentVideoId = activeVideoId,
+            parentMetaId = parentMetaId,
+            isCatchUp = isLive,
+            singleUseLink = singleUseLink,
+        )
+    ) return
 
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()

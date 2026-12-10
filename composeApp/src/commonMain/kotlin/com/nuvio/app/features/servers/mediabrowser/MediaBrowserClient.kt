@@ -89,6 +89,8 @@ internal class MediaBrowserClient(
         return response
     }
 
+    fun authorizationHeaders(token: String): Map<String, String> = mapOf(authorizationHeader to authorizationValue(token))
+
     fun authorizationValue(token: String?): String = buildString {
         append("MediaBrowser Client=\"Tuvora\", Device=\"")
         append(getPlatform().name.headerValue())

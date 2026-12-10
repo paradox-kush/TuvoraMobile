@@ -5,7 +5,7 @@ import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpStreamLines
 import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.features.iptv.XtreamRepository
-import com.nuvio.app.features.iptv.XtreamSearchIndex
+import com.nuvio.app.features.iptv.IptvStoredLineup
 import com.nuvio.app.features.iptv.content.EpgProgrammeRow
 import com.nuvio.app.features.iptv.epg.XmltvStreamingParser
 import com.nuvio.app.features.iptv.epg.normalizeChannelId
@@ -296,26 +296,35 @@ internal object EpgMirrorRepository {
         for (acc in due) {
             val matchStartedMs = TraktPlatformClock.nowEpochMs()
             EpgMirrorDb.setMeta(attemptAtKey(acc.id), nowMs.toString())
-            // Legit fallback: background mapping, no screen draws this; an unreadable lineup skips the account.
-            val channels = runCatching { XtreamSearchIndex.liveChannelsFor(acc) }.getOrDefault(emptyList())
-            // Empty local index (account not ingested yet): attempt stamped, mappedAt not —
-            // the cooldown owns the retry.
-            if (channels.isEmpty()) continue
-            val mappings = channels.mapNotNull { ch ->
-                index.match(ch.name, ch.epgChannelId)?.let { hit ->
-                    EpgMappingRow(ch.streamId, normalizeChannelId(hit.epgId), hit.tier)
+            // The STORED lineup, streamed a page at a time (IptvStoredLineup): this used to read the whole lineup
+            // from the shared search pool — fetching it from the panel when absent, a Stalker handshake included —
+            // and keep it there for the process lifetime. Only the matched rows are kept; nothing is fetched.
+            val mappings = ArrayList<EpgMappingRow>()
+            val channelCount = try {
+                IptvStoredLineup.forEach(acc) { ch ->
+                    index.match(ch.name, ch.epgChannelId)?.let { hit ->
+                        mappings.add(EpgMappingRow(ch.streamId, normalizeChannelId(hit.epgId), hit.tier))
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.w(e) { "stored lineup unreadable for ${acc.name}; mapping retried after the cooldown" }
+                null
             }
+            // No stored lineup yet (never indexed / ingested / mirrored), an unreadable one, or an empty one: attempt
+            // stamped, mappedAt not — the cooldown owns the retry. Never read as an empty lineup.
+            if (channelCount == null || channelCount == 0) continue
             EpgMirrorDb.replaceMapping(acc.id, mappings)
             // Stamped even at zero hits: the run COMPLETED against this index.
             EpgMirrorDb.setMeta(mappedGenKey(acc.id), generation.ifEmpty { NO_GENERATION })
-            log.i { "mapped ${mappings.size}/${channels.size} channels for ${acc.name}" }
+            log.i { "mapped ${mappings.size}/$channelCount channels for ${acc.name}" }
             // The match rate is what "my EPG stopped working" almost always turns out to be —
             // it collapses when a provider renumbers its catalog, and we have never been able
             // to see it. No account name or host here: counts only.
             EpgTelemetry.mappingFinished(
                 matched = mappings.size,
-                channels = channels.size,
+                channels = channelCount,
                 durationMs = TraktPlatformClock.nowEpochMs() - matchStartedMs,
             )
         }

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.PlatformPlayerSurface
@@ -162,6 +163,10 @@ private fun TrailerPlaybackSurface(
     PlatformPlayerSurface(
         sourceUrl = source.videoUrl,
         sourceAudioUrl = source.audioUrl,
+        // Trailer requests name the app (Tuvora/<version>), never to an IPTV host or YouTube media: TrailerRequestHeaders.
+        sourceHeaders = remember(source.videoUrl, source.audioUrl) {
+            TrailerRequestHeaders.forSource(source.videoUrl, source.audioUrl, AppVersionConfig.VERSION_NAME)
+        },
         useYoutubeChunkedPlayback = true,
         modifier = Modifier.fillMaxSize(),
         playWhenReady = state.playWhenReady && !restoringPosition && !state.snapshot.isEnded &&

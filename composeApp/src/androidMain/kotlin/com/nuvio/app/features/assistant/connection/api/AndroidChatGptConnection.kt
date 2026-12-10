@@ -47,6 +47,7 @@ fun createAndroidChatGptConnection(context: Context, currentActivity: () -> Acti
     DefaultChatGptConnection(
         platform(context, currentActivity, AndroidChatGptCredentialStore(context)),
         signInWait = AssistantDeadlines.connectWaitMs(AssistantDeadlines.ConnectSurface.PHONE).milliseconds,
+        onConnected = AssistantConnectedTelemetry.reporter("android", com.nuvio.app.core.telemetry.api.TelemetryAccess::emit),
     )
 
 /**

@@ -19,6 +19,23 @@ class ResumeLoadPolicyTest {
     }
 
     @Test
+    fun a_percent_only_resume_at_position_zero_is_a_resume() {
+        // MDBList/Simkl progress with no runtime opens at 0 with only a fraction (PlayerScreenRuntimeState).
+        assertTrue(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = 0.42f))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = 0f))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = false, initialProgressFraction = null))
+        assertFalse(ResumeLoadPolicy.isResumeLoad(initialPositionMs = 0L, isLive = true, initialProgressFraction = 0.42f))
+    }
+
+    @Test
+    fun a_percent_only_resume_says_the_percentage() {
+        val time: (Long) -> String = { "t$it" }
+        assertEquals("42%", ResumeLoadPolicy.resumePointLabel(0L, 0.42f, time))
+        assertEquals("t822000", ResumeLoadPolicy.resumePointLabel(822_000L, 0.42f, time))
+        assertEquals("t822000", ResumeLoadPolicy.resumePointLabel(822_000L, null, time))
+    }
+
+    @Test
     fun start_over_is_offered_once_a_resume_has_waited_long_enough_without_a_frame() {
         assertFalse(
             ResumeLoadPolicy.offerStartOver(isResumeLoad = true, firstFrameShown = false, loadingForMs = 14_999L),

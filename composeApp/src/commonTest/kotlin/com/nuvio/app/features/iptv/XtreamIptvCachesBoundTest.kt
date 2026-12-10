@@ -38,11 +38,17 @@ class XtreamIptvCachesBoundTest {
     private fun lineup(size: Int) = List(size) { XtreamChannel(streamId = it, name = "c$it", logo = null, epgChannelId = null, categoryId = null, hasArchive = false, streamUrl = "http://h/$it") }
 
     @Test
-    fun `a second account's lineup evicts the first when over the channel cap`() {
-        val big = XtreamSearchIndex.LIVE_CACHE_MAX_CHANNELS * 3 / 4
-        XtreamSearchIndex.seedChannelsForTest("acc1", lineup(big))
-        XtreamSearchIndex.seedChannelsForTest("acc2", lineup(big))
-        assertNull(XtreamSearchIndex.cachedChannelsForTest("acc1"), "first lineup must not be kept forever")
-        assertNotNull(XtreamSearchIndex.cachedChannelsForTest("acc2"), "latest lineup survives")
+    fun `the guide holds one playlist's lineup - a second playlist replaces the first`() {
+        IptvGuideLineup.seedForTest("acc1", lineup(10))
+        IptvGuideLineup.seedForTest("acc2", lineup(10))
+        assertNull(IptvGuideLineup.heldForTest("acc1"), "a playlist no longer guided is not kept")
+        assertNotNull(IptvGuideLineup.heldForTest("acc2"), "the guided playlist's lineup is held")
+    }
+
+    @Test
+    fun `reset for profile drops the guide's held lineup`() {
+        IptvGuideLineup.seedForTest("acc1", lineup(10))
+        XtreamSearchIndex.resetForProfile()
+        assertNull(IptvGuideLineup.heldForTest("acc1"), "profile switch / playlist edit drops it")
     }
 }

@@ -639,6 +639,7 @@
 					"$(inherited)",
 					"-framework",
 					SystemConfiguration,
+					"-lresolv",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.tuvora.media;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -685,6 +686,7 @@
 					"$(inherited)",
 					"-framework",
 					SystemConfiguration,
+					"-lresolv",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.tuvora.app;
 				PROVISIONING_PROFILE_SPECIFIER = "";

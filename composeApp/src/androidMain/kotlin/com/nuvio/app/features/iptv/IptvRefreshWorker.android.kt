@@ -28,6 +28,7 @@ class IptvRefreshWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        com.nuvio.app.AppExitReporter.recordStartKind(applicationContext, com.nuvio.app.StartKind.IPTV_REFRESH_WORKER)
         // A headless start cannot treat unresolved account preferences as defaults-on.
         com.nuvio.app.core.sources.DeviceSources.activate()
         if (com.nuvio.app.core.auth.AuthRepository.state.value == com.nuvio.app.core.auth.AuthState.Loading) return Result.retry()

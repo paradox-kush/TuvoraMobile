@@ -478,6 +478,20 @@ internal object XtreamMatchIndex {
         }
     }
 
+    /**
+     * One keyset page of the LIVE lineup: rows with sid > [afterSid], sid-ascending, at most [limit] (a primary-key
+     * range scan). [com.nuvio.app.features.iptv.IptvStoredLineup] walks the lineup page by page, so a p90 lineup
+     * (~57k channels) never exists in heap as one list and the gate is released between pages.
+     */
+    suspend fun liveRowsAfter(provider: String, afterSid: Long, limit: Int): List<IndexedItem> = gate.withLock {
+        connection().prepare(
+            "SELECT sid, name, year, tmdb, ext, poster, category_id, epg_id, tv_archive FROM items WHERE provider = ? AND kind = ? AND sid > ? ORDER BY sid LIMIT ?"
+        ).use { st ->
+            st.bindText(1, provider); st.bindText(2, MatchKind.LIVE.slug); st.bindLong(3, afterSid); st.bindLong(4, limit.toLong())
+            readItems(st)
+        }
+    }
+
     /** One live channel's canon-v1 entity id (the key a manual guide pick is stored under, F14). */
     suspend fun liveEntityIdFor(provider: String, sid: Int): String? = gate.withLock {
         connection().prepare(

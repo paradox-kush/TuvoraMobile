@@ -33,6 +33,7 @@ class SignInForegroundService : Service() {
      */
     override fun onCreate() {
         super.onCreate()
+        com.nuvio.app.AppExitReporter.recordStartKind(this, com.nuvio.app.StartKind.SIGN_IN_SERVICE)
         goForeground()
         if (SignInServiceGate.onForeground()) stopSelf()
     }

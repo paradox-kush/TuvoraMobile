@@ -364,7 +364,7 @@ internal class TelemetryService(
         if (sample.isEmpty()) return
         val now = host.nowMs()
         lastMemory.value = sample
-        health.noteMemory(sample["java_mb"], sample["pss_mb"])
+        health.noteMemory(sample["java_mb"], sample["pss_mb"], sample["java_max_mb"])
         // The ring keeps one memory entry a minute even while the sampler runs every 10 s.
         val lastRecorded = lastMemoryRecordedAtMs.value
         if (now - lastRecorded >= MEMORY_RING_INTERVAL_MS && lastMemoryRecordedAtMs.compareAndSet(lastRecorded, now)) {

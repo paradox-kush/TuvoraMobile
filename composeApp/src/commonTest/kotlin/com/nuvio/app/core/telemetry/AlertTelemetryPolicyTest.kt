@@ -49,7 +49,7 @@ class AlertTelemetryPolicyTest {
     fun `the notifications feature and the send policy agree on the event names`() {
         assertEquals(
             com.nuvio.app.features.notifications.AlertTelemetry.sentEvents,
-            TelemetrySendPolicy.explicitSendEvents - "first_run_step",
+            TelemetrySendPolicy.explicitSendEvents - "first_run_step" - "assistant_connected", // assistant_connected: AssistantConnectedTelemetryTest
         )
         assertEquals(com.nuvio.app.features.notifications.AlertTelemetry.counterEvents, TelemetrySendPolicy.alertCounterEvents)
     }

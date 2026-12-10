@@ -44,7 +44,7 @@ import platform.Foundation.timeIntervalSince1970
  */
 internal object TvAskPlatform {
     /** The shared connection over the Keychain; its `signIn` is replaced by the pairing. */
-    fun connection(): ChatGptConnection = TvPairingSignIn(createIosChatGptConnection())
+    fun connection(): ChatGptConnection = TvPairingSignIn(createIosChatGptConnection(telemetryPlatform = "apple_tv"))
 
     fun pairingCrypto(): PairingCrypto = createIosPairingCrypto()
 

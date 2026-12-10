@@ -32,7 +32,10 @@ else
   FW="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
   case "$PLATFORM_NAME" in
     iphoneos) want=iPhoneOS ;;
-    iphonesimulator) want=iPhoneSimulator ;;
+    # Simulator builds never reach App Store Connect (ITMS-90208 is an upload check), and MPVKit's
+    # simulator Libplacebo.framework ships a plist that says iPhoneOS: enforcing the platform here
+    # failed every iPhone simulator build from 019051ae3 on. The minos fix below still runs.
+    iphonesimulator) want="" ;;
     *) want="" ;;
   esac
 fi

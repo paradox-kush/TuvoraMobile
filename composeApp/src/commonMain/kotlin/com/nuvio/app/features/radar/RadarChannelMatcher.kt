@@ -5,11 +5,10 @@ import com.nuvio.app.features.epg.EpgLang
 import com.nuvio.app.features.epg.EpgMirrorRepository
 import com.nuvio.app.features.epg.EpgNorm
 import com.nuvio.app.features.iptv.content.IptvContentDb
-import com.nuvio.app.features.iptv.isM3u
 import com.nuvio.app.features.iptv.XtreamItemRegistry
 import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.features.iptv.XtreamRepository
-import com.nuvio.app.features.iptv.XtreamSearchIndex
+import com.nuvio.app.features.iptv.IptvStoredLineup
 import com.nuvio.app.features.iptv.CONTENT_TYPE_LIVE
 import com.nuvio.app.features.iptv.typeEnabled
 import com.nuvio.app.features.iptv.overlay.IptvHiddenItemsPolicy
@@ -370,12 +369,6 @@ object RadarChannelMatcher {
                 // Ktor and the platform stores are suspend/non-blocking. This runs on Default,
                 // the platform-neutral background dispatcher, via match() above.
                 val revision = account.hashCode().toString() + ":" + IptvContentDb.ingestMeta(account.id)?.builtAtMs
-                val channels = if (account.sourceType.isM3u()) {
-                    val result = com.nuvio.app.features.iptv.IptvClient.forAccount(account).liveChannels(account)
-                    (result.exceptionOrNull() as? CancellationException)?.let { throw it }
-                    result.exceptionOrNull()?.let { failedSources++; lastFailure = it }
-                    result.getOrDefault(emptyList())
-                } else XtreamSearchIndex.liveChannelsFor(account)
                 val categoryNames = if (SportsChannelVisibilityPolicy.needsCategoryNames(account, overlay)) {
                     val key = account.id + ":" + revision + ":" + matcherGeneration.value
                     categoryNameMutex.withLock {
@@ -393,20 +386,32 @@ object RadarChannelMatcher {
                         }
                     }
                 } else emptyList()
-                for (ch in SportsChannelVisibilityPolicy.groupVisible(account, channels, categoryNames, overlay)) {
-                    add(
-                        CandidateChannel(
-                            playlistId = account.id,
-                            playlistName = account.name,
-                            contentId = XtreamItemRegistry.liveId(account.id, ch.streamId),
-                            name = ch.name,
-                            logo = ch.logo,
-                            streamId = ch.streamId,
-                            epgChannelId = ch.epgChannelId,
-                            hasArchive = ch.hasArchive,
-                            catalogRevision = revision,
+                val keep = SportsChannelVisibilityPolicy.groupFilter(account, categoryNames, overlay) ?: continue
+                // The STORED lineup, streamed a page at a time (IptvStoredLineup): only the visible channels become
+                // candidates. It used to be the whole lineup from the shared search pool (Xtream/Stalker, kept for
+                // the process lifetime) or a whole-list read (M3U). Stored first as a browse would; still unreadable
+                // counts as a failed source, so "none of your channels" is never claimed for a dead playlist.
+                try {
+                    IptvStoredLineup.forEachOrThrow(account) { ch ->
+                        if (keep(ch)) add(
+                            CandidateChannel(
+                                playlistId = account.id,
+                                playlistName = account.name,
+                                contentId = XtreamItemRegistry.liveId(account.id, ch.streamId),
+                                name = ch.name,
+                                logo = ch.logo,
+                                streamId = ch.streamId,
+                                epgChannelId = ch.epgChannelId,
+                                hasArchive = ch.hasArchive,
+                                catalogRevision = revision,
+                            )
                         )
-                    )
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failedSources++
+                    lastFailure = error
                 }
             }
         }
