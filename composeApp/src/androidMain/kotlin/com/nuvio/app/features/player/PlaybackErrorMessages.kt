@@ -10,25 +10,12 @@ import com.nuvio.app.core.auth.findCause
 import com.nuvio.app.features.usenet.UsenetPlayback
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_error_source_invalid_content
-import nuvio.composeapp.generated.resources.player_error_stream_unavailable
-import nuvio.composeapp.generated.resources.player_error_unsupported_format
 import org.jetbrains.compose.resources.getString
 
 // Ported from NuvioTV (PlayerRuntimeControllerErrorRecovery.kt and
 // PlayerRuntimeControllerMpvEvents.kt) so both apps word playback errors the same way.
 
-/** The reason shown above an mpv error that carries no HTTP status. */
-internal suspend fun mpvNonHttpExplanationText(fileError: String?, logLine: String?): String {
-    val raw = when (mpvNonHttpExplanationKind(fileError, logLine)) {
-        MpvNonHttpExplanationKind.InvalidContent ->
-            getString(Res.string.player_error_source_invalid_content, "")
-        MpvNonHttpExplanationKind.UnsupportedFormat ->
-            getString(Res.string.player_error_unsupported_format, "")
-        MpvNonHttpExplanationKind.OpenFailed ->
-            getString(Res.string.player_error_stream_unavailable)
-    }
-    return raw.trim().removeSuffix("[]").trim()
-}
+// mpvNonHttpExplanationText moved to commonMain (MpvPlaybackFailureText.kt): iOS words mpv failures the same way.
 
 internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSource.InvalidResponseCodeException? =
     findCause<HttpDataSource.InvalidResponseCodeException>()

@@ -574,6 +574,8 @@ private fun PlatformPlayerSurfaceInner(
         var endedHeld = false
         // Each failure lands in the flight recorder as closed codes (surface/engine/category/phase), never the text.
         val failureTrail = PlaybackFailureTrailRecorder(PlaybackFailureTrail.surfaceOf(streamType, isCatchUpPlayback), sourceUrl)
+        // Live keeps its own reason policies (LiveTvFailureReasonPolicy); a replay reads like VOD (as on Android).
+        val isLiveSurface = LivePlaybackRejoinPolicy.rejoinsLiveEdge(streamType, isCatchUpPlayback)
         while (isActive) {
             // -1 means the track carries no picture; see NuvioPlayerBridge.getVideoFrameTicks.
             val videoTicks = bridge.getVideoFrameTicks()
@@ -601,7 +603,8 @@ private fun PlatformPlayerSurfaceInner(
                 lastReportedError = errorMessage
                 failureTrail.onError(errorMessage, engine = "libmpv")
                 // libmpv's text names the status ("HTTP error 456") but not what it means: add the shared hint.
-                latestOnError.value(errorMessage?.let { withHttpStatusHint(it) })
+                // Without a status, a VOD failure leads with what libmpv's file_error means (the Android phone shape).
+                latestOnError.value(errorMessage?.let { readableMpvError(it, bridge.mpvEndFileFailure(), isLiveSurface) })
             }
             // libmpv flags the end just before its error text: give the text one poll to land first.
             if (EngineEndedReportPolicy.holdEnded(snapshot.isEnded, errorMessage != null, endedHeld)) {
@@ -750,4 +753,21 @@ private fun encodePlaybackHeadersForBridge(headers: Map<String, String>): String
     return runCatching {
         Json.encodeToString(sanitized)
     }.getOrNull()
+}
+
+/**
+ * The error text an mpv failure shows on iPhone and iPad: the HTTP status hint when the text names a status, else
+ * (VOD) the readable reason for libmpv's file_error ahead of the engine detail. Decisions in [MpvPlaybackFailurePolicy].
+ */
+private suspend fun readableMpvError(engineMessage: String, failure: MpvPlaybackFailure?, isLive: Boolean): String {
+    if (!MpvPlaybackFailurePolicy.explainsVod(failure, engineMessage, isLive)) return withHttpStatusHint(engineMessage)
+    val explained = failure ?: return engineMessage
+    // Closed vocabulary only: libmpv's phrase from its fixed table, never the engine text (it can name a host).
+    Logger.w(TAG) { MpvPlaybackFailurePolicy.logLine(explained, httpStatus = null) }
+    return MpvPlaybackFailurePolicy.vodMessage(
+        engineMessage = engineMessage,
+        failure = explained,
+        isLive = isLive,
+        explanation = mpvNonHttpExplanationText(MpvPlaybackFailurePolicy.kind(explained)),
+    )
 }

@@ -343,33 +343,8 @@ private fun mpvFileErrorHeadsCause(fileError: String): Boolean {
         fileError.equals("something happened", ignoreCase = true)
 }
 
-internal enum class MpvNonHttpExplanationKind {
-    InvalidContent,
-    UnsupportedFormat,
-    OpenFailed
-}
-
-internal fun mpvNonHttpExplanationKind(fileError: String?, logLine: String?): MpvNonHttpExplanationKind {
-    val file = fileError?.trim()?.lowercase().orEmpty()
-    val log = logLine?.lowercase().orEmpty()
-    if (file == "unrecognized file format" ||
-        file == "no audio or video data played" ||
-        log.contains("unrecognized file format")
-    ) {
-        return MpvNonHttpExplanationKind.InvalidContent
-    }
-    if (file == "audio output initialization failed" ||
-        file == "video output initialization failed" ||
-        file == "not supported" ||
-        log.contains("codec") ||
-        log.contains("decoder") ||
-        log.contains("hwdec")
-    ) {
-        return MpvNonHttpExplanationKind.UnsupportedFormat
-    }
-    return MpvNonHttpExplanationKind.OpenFailed
-}
-
+// MpvNonHttpExplanationKind and mpvNonHttpExplanationKind moved to commonMain (MpvPlaybackFailurePolicy.kt) so
+// iPhone/iPad and Apple TV read the same mapping.
 
 internal fun prependMpvStatusExplanation(statusExplanation: String, technical: String, fallback: String): String {
     val explanation = statusExplanation.trim()

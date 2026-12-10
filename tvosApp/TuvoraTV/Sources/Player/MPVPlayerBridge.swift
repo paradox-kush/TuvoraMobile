@@ -6,7 +6,7 @@ import TuvoraCore
 
 // MARK: - Player Bridge Implementation (Kotlin protocol conformance)
 
-final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayControl, TvVideoFormatSource, NuvioPlayerLinkReconnectBridge, NuvioPlayerLiveCacheBridge, NuvioPlayerDecodeHealthBridge {
+final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayControl, TvVideoFormatSource, NuvioPlayerLinkReconnectBridge, NuvioPlayerLiveCacheBridge, NuvioPlayerDecodeHealthBridge, NuvioPlayerEndFileBridge {
     func setAudioDelayMs(delayMs: Int32) { playerVC?.setAudioDelayMs(Int(delayMs)) }
     /// Live display frame-rate matching (LiveDisplayCriteriaPolicy): the cached format, no mpv read.
     func videoFormat() -> TvVideoFormat? { playerVC?.liveVideoFormat }
@@ -267,6 +267,10 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge, TvAudioDelayContro
         return (dropped << 32) | delayed
     }
     func getErrorMessage() -> String { playerVC?.currentErrorMessage ?? "" }
+    /// NuvioPlayerEndFileBridge (Kotlin, hand-mirrored): libmpv's own reason for the last error END_FILE
+    /// (mpv_error_string, the end-file "file_error"), passed through unchanged; "" when none. Kotlin's
+    /// MpvPlaybackFailurePolicy decides what the viewer reads.
+    func getEndFileError() -> String { playerVC?.currentEndFileError ?? "" }
     /// NuvioPlayerDecodeHealthBridge (Kotlin, hand-mirrored): one text line of decode-health facts, read from a
     /// lock-guarded copy (DecodeHealthShadow), never from mpv. See DecodeHealthBridgeWire in Kotlin for the format.
     func getDecodeHealthLine() -> String { playerVC?.decodeHealthLine() ?? "" }
@@ -507,6 +511,13 @@ final class MPVPlayerViewController: UIViewController {
         return _currentErrorMessage ?? ""
     }
     private var _currentErrorMessage: String?
+    /// libmpv's end-file reason phrase for the current error (guarded by errorStateLock, set with the message).
+    var currentEndFileError: String {
+        errorStateLock.lock()
+        defer { errorStateLock.unlock() }
+        return _currentEndFileError ?? ""
+    }
+    private var _currentEndFileError: String?
 
     override var canBecomeFirstResponder: Bool {
         true
@@ -1693,6 +1704,7 @@ final class MPVPlayerViewController: UIViewController {
         errorStateLock.lock()
         recentPlaybackLogs.removeAll(keepingCapacity: true)
         _currentErrorMessage = nil
+        _currentEndFileError = nil
         errorStateLock.unlock()
     }
 
@@ -1710,9 +1722,12 @@ final class MPVPlayerViewController: UIViewController {
         errorStateLock.unlock()
     }
 
-    private func setPlaybackError(_ fallback: String) {
+    /// [endFileError] is libmpv's own end-file reason (mpv_error_string), stored under the same lock as the
+    /// message so a poll that sees the new message also sees its reason.
+    private func setPlaybackError(_ fallback: String, endFileError: String? = nil) {
         let trimmedFallback = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
         errorStateLock.lock()
+        _currentEndFileError = endFileError
         var parts = recentPlaybackLogs.suffix(3)
         if !trimmedFallback.isEmpty && !parts.contains(trimmedFallback) {
             parts.append(trimmedFallback)
@@ -1778,7 +1793,7 @@ final class MPVPlayerViewController: UIViewController {
                         let endFile = UnsafePointer<mpv_event_end_file>(OpaquePointer(data)).pointee
                         if endFile.reason == MPV_END_FILE_REASON_ERROR {
                             let errorText = String(cString: mpv_error_string(endFile.error))
-                            self.setPlaybackError("[mpv] \(errorText)")
+                            self.setPlaybackError("[mpv] \(errorText)", endFileError: errorText)
                             print("[MPV] End file error: \(errorText)")
                         }
                     }
