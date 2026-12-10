@@ -2785,7 +2785,7 @@
     <string name="livetv_list_filter_remove">Remove filter: %1$s</string>
     <string name="livetv_list_filtered_empty">No channels match these filters</string>
     <string name="livetv_list_clear_filters">Clear filters</string>
-    <string name="livetv_list_custom_hint">Long-press a channel and pick Move up or Move down to build your own order.</string>
+    <string name="livetv_list_custom_hint">Long-press a channel and pick Move earlier or Move later to build your own order.</string>
     <string name="compose_livetv_search_channels_and_shows">Search channels and shows</string>
     <string name="compose_livetv_search_tab_channels">Channels (%1$d)</string>
     <string name="compose_livetv_search_tab_shows">Shows in the guide</string>
