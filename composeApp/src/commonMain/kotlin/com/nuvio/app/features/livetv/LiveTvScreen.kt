@@ -261,6 +261,9 @@ fun LiveTvScreen(
     // tune's (LivePlaybackStartupPolicy.isStale), and counting them armed the freeze watcher / latched "started" for it.
     var sourceContentId by remember { mutableStateOf<String?>(null) }
     var resolveError by remember { mutableStateOf(false) }
+    // F2: each live open attempt (a tune, a failover switch, a re-mint) gets a number, so the failover acts once per
+    // failed attempt and a backup that fails at once still moves on (SourceFailoverSession.onTerminalFailure).
+    var liveAttempt by remember { mutableStateOf(0) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     // The reconnect ladder ran out (several reconnects in a row never rendered a frame). Kept apart
     // from playbackError so the one-shot automatic re-resolve below does not re-open the ladder.
@@ -617,6 +620,7 @@ fun LiveTvScreen(
         playbackError = null
         playbackErrorSpent = false
         reconnectGaveUp = false
+        liveAttempt++
         // Bounded (BoundedLoad): a portal that never answers create_link ends as the error pill + Retry,
         // not a spinner over a black player.
         val resolved = BoundedLoad.run(
@@ -1450,18 +1454,20 @@ fun LiveTvScreen(
         // F2: a TERMINAL live failure (every open retry, re-resolve and reconnect on this copy spent) switches to the
         // next copy of the channel instead of leaving the error up (SourceFailoverPolicy). Nothing left: the error stays.
         val terminalLive = !isCatchUp && (resolveError || startupFailed || reconnectGaveUp || playbackErrorSpent)
-        LaunchedEffect(terminalLive) {
+        LaunchedEffect(terminalLive, liveAttempt) {
             if (!terminalLive) return@LaunchedEffect
             val backup = failover.onTerminalFailure(
                 failedContentId = currentContentId,
                 offline = networkStatus.condition == NetworkCondition.NoInternet,
                 replay = isCatchUp,
                 playlistWide = SourceFailoverPolicy.isPlaylistWide(failureReason),
+                attempt = liveAttempt,
             ) ?: return@LaunchedEffect
             currentContentId = backup.contentId
             retryTick = 0
         }
-        val backupPlaying = failover.backupShown(currentContentId)
+        // The "Backup · …" notice never sits over a failure: the error and Retry own the screen then.
+        val backupPlaying = SourceFailoverPolicy.backupNotice(failover.backupShown(currentContentId), failing = hasError)
 
         fun setFullscreen(enabled: Boolean) {
             if (manualFullscreen) toggledFullscreen = enabled

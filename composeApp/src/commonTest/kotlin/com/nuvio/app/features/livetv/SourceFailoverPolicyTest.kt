@@ -104,4 +104,35 @@ class SourceFailoverPolicyTest {
         assertEquals(listOf(a1, b1), session.sources, "no duplicate a1")
         assertEquals(b1, session.onTerminalFailure("a:1", offline = false, replay = false, playlistWide = false), "the late copy is used")
     }
+
+    // F2 port of TuvoraTV#70: the walk always ends, and its notice never sits over a failure.
+
+    @Test
+    fun `one attempt's failure is acted on once and never burns a second copy`() {
+        val session = SourceFailoverSession()
+        session.start("a:1", listOf(a1, b1, c1))
+        assertEquals(b1, session.onTerminalFailure("a:1", offline = false, replay = false, playlistWide = false, attempt = 1), "first backup")
+        assertNull(
+            session.onTerminalFailure("a:1", offline = false, replay = false, playlistWide = false, attempt = 1),
+            "the same failed attempt seen again (an effect relaunch) is not a new failure",
+        )
+        assertEquals(c1, session.onTerminalFailure("b:1", offline = false, replay = false, playlistWide = false, attempt = 2), "c1 was not skipped")
+    }
+
+    @Test
+    fun `a backup that fails at once still moves the walk on to the next copy`() {
+        val session = SourceFailoverSession()
+        session.start("a:1", listOf(a1, b1, c1))
+        session.onTerminalFailure("a:1", offline = false, replay = false, playlistWide = false, attempt = 1)
+        // b1 could not even be resolved: its failure arrives in the very next attempt, the flag never cleared between.
+        assertEquals(c1, session.onTerminalFailure("b:1", offline = false, replay = false, playlistWide = false, attempt = 2), "next copy")
+        assertNull(session.onTerminalFailure("c:1", offline = false, replay = false, playlistWide = false, attempt = 3), "walk ends")
+    }
+
+    @Test
+    fun `the backup notice never sits over a failure`() {
+        assertEquals(b1, SourceFailoverPolicy.backupNotice(b1, failing = false), "a playing backup is named")
+        assertNull(SourceFailoverPolicy.backupNotice(b1, failing = true), "a failed backup shows the error, not 'Backup · B'")
+        assertNull(SourceFailoverPolicy.backupNotice(null, failing = false), "no backup, no notice")
+    }
 }
