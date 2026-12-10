@@ -77,6 +77,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.iptv.BoundedLoad
 import com.nuvio.app.features.iptv.LoadStatus
+import com.nuvio.app.features.iptv.rememberEffectiveLoadStatus
 import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.livetv.pause.EnginePort
@@ -166,6 +167,8 @@ import nuvio.composeapp.generated.resources.compose_iptv_hub_epg_next
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_badge
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_ended
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_no_answer
+import nuvio.composeapp.generated.resources.compose_livetv_catchup_open_failed
+import nuvio.composeapp.generated.resources.compose_livetv_replay_opening
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_fault
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_limit
 import nuvio.composeapp.generated.resources.compose_livetv_catchup_stalker_nothing
@@ -450,6 +453,10 @@ fun LiveTvScreen(
      * now-and-next result replacing the history already on screen — see [GuideWindowSource].
      */
     val historyShownWindows = remember { mutableSetOf<String>() }
+    // UX275: per (channel, window) what the PAST read and the focused channel's history fetch answered, so a failure
+    // draws "Couldn't load this channel's schedule" + Retry and never "No EPG" (DR-18). Statuses come from BoundedLoad.
+    val historyReads = remember { mutableStateMapOf<String, LoadStatus>() }
+    val historyFetches = remember { mutableStateMapOf<String, LoadStatus>() }
 
     var nowMs by remember { mutableStateOf(TraktPlatformClock.nowEpochMs()) }
     // Where the guide's five-hour window sits. Starts live; travels back through the archive.
@@ -496,6 +503,13 @@ fun LiveTvScreen(
     var replayRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Why a Stalker replay did not play (the portal's own refusal, or no answer): picks the pill's words.
     var replayFailure by remember { mutableStateOf<StalkerReplayFailure?>(null) }
+    // UX277: the attempt to open a replay, published through BoundedLoad (R7) so the player area says "Opening replay…"
+    // instead of showing nothing while a fresh link is minted. The effective status ends the wait at its own deadline.
+    var replayOpen by remember { mutableStateOf<LoadStatus>(LoadStatus.Idle) }
+    val replayOpenEffective = rememberEffectiveLoadStatus(replayOpen)
+    // The open's retry, kept apart from [replayRetry] so an attempt that never returned still has a Retry at its deadline.
+    var replayOpenRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var replayOpenTitle by remember { mutableStateOf("") }
     // One Stalker create_link in flight at a time: a double press mints one single-use link, not two.
     val stalkerMintGate = remember { ReplayMintGate() }
     // The guide row after the one a continuing (M3U) replay is playing: what its title moves to.
@@ -533,6 +547,8 @@ fun LiveTvScreen(
         catchUp = null
         replayRetry = null
         replayFailure = null
+        replayOpen = LoadStatus.Idle
+        replayOpenRetry = null
         replayStartupFailed = false
         replayStalled = false
         source = null
@@ -553,6 +569,9 @@ fun LiveTvScreen(
         replayStalled = false
         startupBudget = CatchUpStartupBudget()
         val ticket = openFence.next()
+        replayOpenTitle = programmeTitle
+        replayOpenRetry = { scope.launch { openReplay(contentId, programmeTitle, startMs, endMs, applyChannel) } }
+        replayOpen = ReplayOpenPolicy.begin()
         replayRelease?.dispose()
         replayRelease = null
         val nowMs = TraktPlatformClock.nowEpochMs()
@@ -576,6 +595,7 @@ fun LiveTvScreen(
         )
         // A newer open, a Back or a zap overtook this one: a late result publishes nothing.
         if (!openFence.isCurrent(ticket)) return
+        replayOpen = ReplayOpenPolicy.endedBy(result)
         when (result) {
             is ReplayStart.Failed -> replayRetry = { scope.launch { openReplay(contentId, programmeTitle, startMs, endMs, applyChannel) } }
             // A Stalker portal's own words, with Retry = a FRESH create_link (never the spent URL).
@@ -781,7 +801,7 @@ fun LiveTvScreen(
         stalkerFallback.reset()
         // F2: the viewer's Retry starts the backup walk over from the copy on screen.
         failover.start(currentContentId, channelCopies.map { it.asFailoverSource() })
-        val reopen = replayRetry
+        val reopen = replayRetry ?: replayOpenRetry.takeIf { replayOpenEffective is LoadStatus.Failed }
         val session = catchUp
         when (ReplayRetryPolicy.stepFor(hasPendingReopen = reopen != null, session = session?.let { ReplayRetryPolicy.Session(it.singleUse) })) {
             // A replay that never opened: ask for it again.
@@ -954,7 +974,15 @@ fun LiveTvScreen(
         val fromMs = guideAnchorMs
         val toMs = GuideTimeTravel.windowEndMs(guideAnchorMs)
         val windowKey = "$contentId@$guideAnchorMs"
-        val history = LiveTvData.historyProgrammes(contentId, fromMs, toMs)
+        val travellingNow = GuideTimeTravel.isTravelling(guideAnchorMs, nowMs)
+        val history = if (travellingNow) {
+            // A past window tells a failed read from an empty one (UX275); the live window keeps its now-and-next fallback.
+            val read = readStoredGuide { LiveTvData.historyProgrammesOrThrow(contentId, fromMs, toMs) }
+            historyReads[windowKey] = GuideHistoryStripPolicy.readStatus(read)
+            (read as? StoredGuideRead.Ok)?.programmes ?: emptyList()
+        } else {
+            LiveTvData.historyProgrammes(contentId, fromMs, toMs)
+        }
         when (
             GuideWindowSource.forWindow(
                 hasStoredHistory = history.isNotEmpty(),
@@ -1040,9 +1068,31 @@ fun LiveTvScreen(
     // fetch, so at most one runs from here at a time.
     LaunchedEffect(currentContentId, guideAnchorMs) {
         onNeedProgrammes(listOf(currentContentId))
-        LiveTvData.ensureHistory(currentContentId)
-        requestedProgrammes.remove("$currentContentId@$guideAnchorMs")
+        val windowKey = "$currentContentId@$guideAnchorMs"
+        historyFetches[windowKey] = BoundedLoad.begin(com.nuvio.app.features.iptv.LoadSurface.GUIDE_HISTORY)
+        try {
+            historyFetches[windowKey] = LiveTvData.ensureHistory(currentContentId)
+        } finally {
+            // Focus moved mid-fetch: this attempt ended with no answer, so it must not read as a deadline failure later.
+            if (historyFetches[windowKey] is LoadStatus.Loading) historyFetches.remove(windowKey)
+        }
+        requestedProgrammes.remove(windowKey)
         loadWindow(currentContentId)
+    }
+
+    /** UX275: the Retry chip on a failed past row. Asks through the refusal cooldown once, then re-reads the window. */
+    val retryHistory: (LiveGuideChannel) -> Unit = { channel ->
+        val windowKey = "${channel.contentId}@$guideAnchorMs"
+        historyReads.remove(windowKey)
+        scope.launch {
+            historyFetches[windowKey] = BoundedLoad.begin(com.nuvio.app.features.iptv.LoadSurface.GUIDE_HISTORY)
+            try {
+                historyFetches[windowKey] = LiveTvData.ensureHistory(channel.contentId, userRetry = true)
+            } finally {
+                if (historyFetches[windowKey] is LoadStatus.Loading) historyFetches.remove(windowKey)
+            }
+            loadWindow(channel.contentId)
+        }
     }
 
     fun switchTo(channel: LiveGuideChannel) {
@@ -1423,14 +1473,14 @@ fun LiveTvScreen(
             }
         }
         val hasError = resolveError || playbackError != null || startupFailed || reconnectGaveUp || replayRetry != null ||
-            replayStartupFailed || replayStalled
+            replayStartupFailed || replayStalled || replayOpenEffective is LoadStatus.Failed
         // UX191: the failure's code, and why it failed in terms the viewer can act on. Only our own fixed
         // sentence or the reason code ever leaves the policy: never the engine's text (it can carry a host).
         val baseFailureCode = when {
             resolveError -> "resolve_failed"
             startupFailed -> "startup_failed"
             reconnectGaveUp -> "reconnect_gave_up"
-            replayStartupFailed || replayStalled || replayRetry != null -> "replay_failed"
+            replayStartupFailed || replayStalled || replayRetry != null || replayOpenEffective is LoadStatus.Failed -> "replay_failed"
             playbackError != null -> "playback_error"
             else -> null
         }
@@ -1762,22 +1812,42 @@ fun LiveTvScreen(
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 }
                 // Loading / error indicators (both orientations).
+                val replayReason: String? = when {
+                    replayFailure == StalkerReplayFailure.SESSION_LIMIT -> stringResource(Res.string.compose_livetv_catchup_stalker_limit)
+                    replayFailure == StalkerReplayFailure.NOTHING_TO_PLAY -> stringResource(Res.string.compose_livetv_catchup_stalker_nothing)
+                    replayFailure == StalkerReplayFailure.LINK_FAULT -> stringResource(Res.string.compose_livetv_catchup_stalker_fault)
+                    replayFailure == StalkerReplayFailure.PLAYBACK_ERROR -> stringResource(Res.string.compose_livetv_catchup_stalker_playback)
+                    replayStalled -> stringResource(Res.string.compose_livetv_catchup_stalled)
+                    replayStartupFailed || replayFailure == StalkerReplayFailure.NO_ANSWER ||
+                        replayFailure == StalkerReplayFailure.STARTUP_HANG ||
+                        (replayOpenEffective as? LoadStatus.Failed)?.timedOut == true -> stringResource(Res.string.compose_livetv_catchup_no_answer)
+                    else -> null
+                }
+                // UX281 / DR-65: one sentence shape, "Couldn't open 'title'. reason." (what failed, then why).
+                val replayFailureMessage = ReplayOpenPolicy.failureLine(replayReason, replayOpenTitle) { title, reason ->
+                    stringResource(Res.string.compose_livetv_catchup_open_failed, title, reason)
+                }
                 when {
+                    // UX277: the fresh link is being minted - say so (the pill is hidden until the attempt ends).
+                    replayOpenEffective is LoadStatus.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
+                        ) {
+                            NuvioLoadingIndicator(color = colors.accent)
+                            Text(
+                                text = stringResource(Res.string.compose_livetv_replay_opening),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
                     hasError -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         ErrorPill(
                             colors.danger, onRetry,
                             reason = liveFailureReasonText(failureReason),
                             failureCode = LiveTvFailureReasonPolicy.telemetryCode(baseFailureCode, failureReason),
-                            message = when {
-                                replayFailure == StalkerReplayFailure.SESSION_LIMIT -> stringResource(Res.string.compose_livetv_catchup_stalker_limit)
-                                replayFailure == StalkerReplayFailure.NOTHING_TO_PLAY -> stringResource(Res.string.compose_livetv_catchup_stalker_nothing)
-                                replayFailure == StalkerReplayFailure.LINK_FAULT -> stringResource(Res.string.compose_livetv_catchup_stalker_fault)
-                                replayFailure == StalkerReplayFailure.PLAYBACK_ERROR -> stringResource(Res.string.compose_livetv_catchup_stalker_playback)
-                                replayStalled -> stringResource(Res.string.compose_livetv_catchup_stalled)
-                                replayStartupFailed || replayFailure == StalkerReplayFailure.NO_ANSWER ||
-                                    replayFailure == StalkerReplayFailure.STARTUP_HANG -> stringResource(Res.string.compose_livetv_catchup_no_answer)
-                                else -> null
-                            },
+                            message = replayFailureMessage,
                         )
                     }
                     pauseState is LivePauseState.Preparing || pauseState is LivePauseState.Failed ->
@@ -2001,6 +2071,17 @@ fun LiveTvScreen(
                     // stays permissive: `tv_archive` is the real flag.
                     catchUpDays = channels.maxOfOrNull { it.catchUpDays } ?: 0,
                     programmesOf = { programmes[it] },
+                    historyStripOf = { id ->
+                        val key = "$id@$guideAnchorMs"
+                        GuideHistoryStripPolicy.strip(
+                            travelling = GuideTimeTravel.isTravelling(guideAnchorMs, nowMs),
+                            hasProgrammes = !programmes[id].isNullOrEmpty(),
+                            fetch = historyFetches[key],
+                            read = historyReads[key],
+                            nowMs = nowMs,
+                        )
+                    },
+                    onRetryHistory = retryHistory,
                     onNeedProgrammes = { window ->
                         lastGuideWindow = window
                         onNeedProgrammes(window)
