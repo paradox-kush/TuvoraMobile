@@ -138,8 +138,9 @@ internal fun AppGate(
         NetworkStatusRepository.uiState
     }.collectAsStateWithLifecycle()
 
-    // Fork (own backend): register_current_device does not exist on the self-hosted backend; devices
-    // are reported by SyncDeviceReporter instead, so upstream's DeviceSessionRegistration call is omitted.
+    // Fork: upstream's DeviceSessionRegistration (register_current_device) is omitted on purpose. The
+    // fork's SyncDeviceReporter (report_device) is the single device writer; our backend's
+    // register_current_device only forwards to report_device, so calling both would write the row twice.
 
     LaunchedEffect(
         profileState.activeProfile?.profileIndex,

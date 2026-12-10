@@ -809,8 +809,9 @@ internal fun MainAppContent(
                     AppVisibility.Foreground -> {
                         UsenetRepository.onAppForegrounded()
                         NetworkStatusRepository.requestForegroundRefresh()
-                        // DeviceSessionRegistration (register_current_device RPC) does not exist on
-                        // the self-hosted backend — the fork reports devices via SyncDeviceReporter.
+                        // Upstream's DeviceSessionRegistration (register_current_device) is omitted on
+                        // purpose: the fork's SyncDeviceReporter (report_device) is the single device
+                        // writer, and our backend's register_current_device only forwards to it.
                         MemberAccessRepository.refreshIfStale()
                         if (syncProfileId != null) {
                             SyncManager.startPeriodicNuvioSyncPull(syncProfileId)
