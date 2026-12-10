@@ -52,6 +52,13 @@ val tvosExcludedCommon = listOf(
     // Upstream's episode-calendar page: its @Composable date-label helper (the page's other files import Compose UI and
     // drop out through uiFiles). Apple TV would draw these views in SwiftUI over CalendarRepository.uiState.
     "com/nuvio/app/features/calendar/CalendarDateText.kt",
+    // Signed-in devices: the api factory names the Compose settings section (dropped by uiFiles). Apple TV draws the
+    // list in SwiftUI over TvSignedInDevices, which uses the shared controller and policy directly.
+    "com/nuvio/app/features/devices/api/SignedInDevicesFeature.kt",
+    // Tracker sign-in sync: the Compose settings row and its factory (runtime-only imports, so uiFiles keeps them).
+    // Apple TV keeps sign-ins through the shared coordinator and has its own SwiftUI phone sign-in.
+    "com/nuvio/app/features/trackersync/api/TrackerSignInSettingsUi.kt",
+    "com/nuvio/app/features/trackersync/internal/TrackerSignInSettingsRow.kt",
     // Game screen: the Compose locals (Apple TV draws its own game screen in SwiftUI over the shared core).
     "com/nuvio/app/features/sportsdetail/api/SportsDetailLocals.kt",
     // Ask on phone and tablet: the factory names the Compose sheet host. Apple TV draws Ask in SwiftUI; the shared
