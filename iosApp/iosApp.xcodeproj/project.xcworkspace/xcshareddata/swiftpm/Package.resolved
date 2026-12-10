@@ -1,5 +1,5 @@
 {
-  "originHash" : "9f8c1734bf02ba4e558379eefbf2e6ed8fd66eed98820a99633b6af4a81dd91f",
+  "originHash" : "342269be93715b5078b684d53d4b0d3261f3ed67cdad3a90948a68e0164a7031",
   "pins" : [
     {
       "identity" : "onnxruntime-libs",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "3f108c786c8ce1de8aa405287eb517e38f81d599",
         "version" : "3.63.1"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa.git",
+      "state" : {
+        "revision" : "4053467f0f37ed29ca8ba8c8e7e00775d10a2966",
+        "version" : "9.37.0"
       }
     },
     {
