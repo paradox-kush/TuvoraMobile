@@ -540,7 +540,15 @@ object WatchProgressRepository {
                 publish()
             }
             val state = provider.snapshot()
-            state.hasLoadedRemoteProgress && state.errorMessage == null
+            val completeRefresh = state.hasLoadedRemoteProgress && state.errorMessage == null
+            if (
+                completeRefresh &&
+                isActiveOperation(profileId, operationGeneration) &&
+                activeSource.providerId == provider.providerId
+            ) {
+                settleProviderRemovals(provider, state.entries)
+            }
+            completeRefresh
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -555,6 +563,42 @@ object WatchProgressRepository {
     private fun isProgressProviderAvailable(providerId: TrackingProviderId): Boolean =
         TrackingProviderRegistry.progressProvider(providerId) != null &&
             TrackingProviderRegistry.isAuthenticated(providerId)
+
+    /**
+     * B325: a removal of a tracker row is a tombstone on disk, written before the tracker is asked, so a
+     * failed or interrupted removal can neither lose the removal nor let the next import bring the row back.
+     */
+    private fun recordProviderRemovals(provider: TrackingProgressProvider, removed: Collection<WatchProgressEntry>) {
+        if (removed.isEmpty()) return
+        synchronized(entriesLock) {
+            pendingDeletes = ProviderRemovalTombstonePolicy.record(
+                pending = pendingDeletes,
+                removed = removed,
+                providerId = provider.providerId.storageId,
+                nowEpochMs = WatchProgressClock.nowEpochMs(),
+            )
+        }
+    }
+
+    /**
+     * After a complete tracker refresh: tombstones the tracker no longer returns are done; ones it still
+     * returns get another removal attempt (bounded), and keep hiding the row meanwhile.
+     */
+    private fun settleProviderRemovals(provider: TrackingProgressProvider, remoteEntries: List<WatchProgressEntry>) {
+        val providerId = provider.providerId.storageId
+        val (changed, toRetry) = synchronized(entriesLock) {
+            val reconciled = ProviderRemovalTombstonePolicy.reconcile(pendingDeletes, providerId, remoteEntries)
+            val (next, toRetry) = ProviderRemovalTombstonePolicy.planRetry(reconciled, providerId, remoteEntries)
+            val changed = next != pendingDeletes
+            pendingDeletes = next
+            changed to toRetry
+        }
+        if (changed) persist()
+        publish()
+        if (toRetry.isNotEmpty()) {
+            syncScope.launch { removeProviderProgress(provider, toRetry, "retry removing playback progress") }
+        }
+    }
 
     private suspend fun removeProviderProgress(
         provider: TrackingProgressProvider,
@@ -1255,9 +1299,10 @@ object WatchProgressRepository {
                 entry.videoId in videoIds &&
                     (parentMetaId == null || entry.parentMetaId == parentMetaId)
             }
-            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove)
+            removeStoredLocalEntries(entriesToRemove)
+            recordProviderRemovals(provider, entriesToRemove)
             provider.applyOptimisticRemoval(entriesToRemove)
-            if (locallyRemovedEntries.isNotEmpty()) persist()
+            persist()
             publish()
             if (entriesToRemove.isNotEmpty()) {
                 syncScope.launch {
@@ -1299,9 +1344,10 @@ object WatchProgressRepository {
         if (entriesToRemove.isEmpty()) return
 
         activeProgressProvider()?.let { provider ->
-            val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove)
+            removeStoredLocalEntries(entriesToRemove)
+            recordProviderRemovals(provider, entriesToRemove)
             provider.applyOptimisticRemoval(entriesToRemove)
-            if (locallyRemovedEntries.isNotEmpty()) persist()
+            persist()
             publish()
             syncScope.launch {
                 removeProviderProgress(provider, entriesToRemove, "remove playback progress")
@@ -1632,7 +1678,7 @@ object WatchProgressRepository {
         if (!SyncSession.canPush()) return
 
         val operationGeneration = profileGeneration
-        sendPendingDeletes(profileId, operationGeneration, pendingDeletesSnapshot().values.toList())
+        sendPendingDeletes(profileId, operationGeneration, PendingProgressDeletePolicy.nuvioOnly(pendingDeletesSnapshot()))
         val dirtyKeys = dirtyProgressKeysSnapshot()
         if (dirtyKeys.isEmpty()) return
         val entries = synchronized(entriesLock) {
@@ -1846,10 +1892,18 @@ object WatchProgressRepository {
         }
 
     private fun currentEntries(): List<WatchProgressEntry> {
-        val providerEntries = activeProgressProvider()
+        val provider = activeProgressProvider()
+        val providerEntries = provider
             ?.snapshot()
             ?.entries
             .orEmpty()
+            .let { entries ->
+                if (provider == null) entries else ProviderRemovalTombstonePolicy.suppress(
+                    entries = entries,
+                    providerId = provider.providerId.storageId,
+                    pending = pendingDeletesSnapshot(),
+                )
+            }
         val projectedEntries = projectWatchProgressSourceEntries(
             source = activeSource,
             nuvioEntries = localEntriesSnapshot(),
@@ -1890,7 +1944,7 @@ object WatchProgressRepository {
 
     private fun replacePendingDeletes(deletes: Collection<PendingProgressDelete>) {
         synchronized(entriesLock) {
-            pendingDeletes = deletes.associateBy { it.entry.resolvedProgressKey() }
+            pendingDeletes = deletes.associateBy { it.pendingKey() }
         }
     }
 
