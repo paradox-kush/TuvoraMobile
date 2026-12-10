@@ -1,8 +1,12 @@
 import Sentry
 import XCTest
+#if os(tvOS)
 @testable import TuvoraTV
+#else
+@testable import Nuvio
+#endif
 
-/// Pins what Apple TV's Sentry setup collects. The published privacy policy describes this list: a flag
+/// Pins what the Apple apps' Sentry setup collects (shared by the iPhone and Apple TV targets). The published privacy policy describes this list: a flag
 /// flipped here (screenshots, tracing, network breadcrumbs, PII) would make the policy untrue.
 final class TuvoraCrashReportingTests: XCTestCase {
     private func configured() -> Options {
@@ -33,6 +37,9 @@ final class TuvoraCrashReportingTests: XCTestCase {
         XCTAssertFalse(options.attachViewHierarchy)
         XCTAssertEqual(options.dsn, TuvoraCrashReporting.dsn)
         XCTAssertEqual(options.releaseName, "com.tuvora.media@1.0.0+1")
+        #if os(iOS)
+        XCTAssertFalse(options.enableMetricKit, "PostHog owns MetricKit on iPhone")
+        #endif
     }
 
     func testScrubRemovesUserRequestAndCredentials() {

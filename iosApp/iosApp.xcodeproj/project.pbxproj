@@ -13,6 +13,8 @@
 		5950F0BCA7E4790326ACD8ED /* captions.srt in Resources */ = {isa = PBXBuildFile; fileRef = E27F0F006756F30DE4E82AEC /* captions.srt */; };
 		7397CF462F80FE3A00AC0F84 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6A7B8C9D0E1F2 /* MPVKit */; };
 		7397CF472F80FE3A00AC0F85 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = C0C1C2C3C4C5C6C7C8C9CACB /* PostHog */; };
+		5E47C0A0C0DE4D5E6F700003 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 5E47C0A0C0DE4D5E6F700002 /* Sentry */; };
+		5E47C0A0C0DE4D5E6F700005 /* TuvoraCrashReportingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E47C0A0C0DE4D5E6F700004 /* TuvoraCrashReportingTests.swift */; };
 		00D03D91225651D5731ABC43 /* sherpa-onnx in Frameworks */ = {isa = PBXBuildFile; productRef = E603BFE30915ECF4124745D6 /* sherpa-onnx */; };
 		C775C0E7A7F486CE63FEB866 /* SubtitlePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */; };
 		D55A0E02C0DE4D5E6F708202 /* TabActivationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D55A0E01C0DE4D5E6F708201 /* TabActivationPolicyTests.swift */; };
@@ -58,6 +60,7 @@
 		D55A0E01C0DE4D5E6F708201 /* TabActivationPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TabActivationPolicyTests.swift; sourceTree = "<group>"; };
 		F7A0E001C0DE4D5E6F708201 /* AssistantSignInSheetTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssistantSignInSheetTests.swift; sourceTree = "<group>"; };
 		1C2673A436033CC351728D43 /* SubtitlePlaybackTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SubtitlePlaybackTests.swift; sourceTree = "<group>"; };
+		5E47C0A0C0DE4D5E6F700004 /* TuvoraCrashReportingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TuvoraCrashReportingTests.swift; sourceTree = "<group>"; };
 		B302A0F1C0DE4D5E6F708192 /* MetricKitStackFlattenerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MetricKitStackFlattenerTests.swift; sourceTree = "<group>"; };
 		392AF87E6B301A2EF4CDCAC6 /* styled.ass */ = {isa = PBXFileReference; includeInIndex = 1; path = styled.ass; sourceTree = "<group>"; };
 		75DECEA6A716ACCF256DD05C /* SubtitleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SubtitleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -121,6 +124,7 @@
 			files = (
 				7397CF462F80FE3A00AC0F84 /* MPVKit in Frameworks */,
 				7397CF472F80FE3A00AC0F85 /* PostHog in Frameworks */,
+				5E47C0A0C0DE4D5E6F700003 /* Sentry in Frameworks */,
 				00D03D91225651D5731ABC43 /* sherpa-onnx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -193,6 +197,7 @@
 				B302A0F1C0DE4D5E6F708192 /* MetricKitStackFlattenerTests.swift */,
 				D55A0E01C0DE4D5E6F708201 /* TabActivationPolicyTests.swift */,
 				F7A0E001C0DE4D5E6F708201 /* AssistantSignInSheetTests.swift */,
+				5E47C0A0C0DE4D5E6F700004 /* TuvoraCrashReportingTests.swift */,
 			);
 			name = iosAppTests;
 			path = iosAppTests;
@@ -253,6 +258,7 @@
 				2DAFDB313E32F227766A2072 /* Resources */,
 				E7A1C0DE5F1A2B3C4D5E6F70 /* Fix embedded framework MinimumOSVersion */,
 				C1D2E3F40516273849A5B6C7 /* Upload PostHog dSYMs */,
+				5E47C0A0C0DE4D5E6F700006 /* Upload Sentry dSYMs */,
 			);
 			buildRules = (
 			);
@@ -267,6 +273,7 @@
 				A1B2C3D4E5F6A7B8C9D0E1F2 /* MPVKit */,
 				C0C1C2C3C4C5C6C7C8C9CACB /* PostHog */,
 				E603BFE30915ECF4124745D6 /* sherpa-onnx */,
+				5E47C0A0C0DE4D5E6F700002 /* Sentry */,
 			);
 			productName = iosApp;
 			productReference = 07921B4E8F8546BEE682C2FE /* Tuvora.app */;
@@ -303,6 +310,7 @@
 				F1E2D3C4B5A6F7E8D9C0B1A2 /* XCLocalSwiftPackageReference "../MPVKit" */,
 				B0B1B2B3B4B5B6B7B8B9BABB /* XCRemoteSwiftPackageReference "posthog-ios" */,
 				75DBC0B8F3AD53303D6E38D2 /* XCRemoteSwiftPackageReference "sherpa-onnx" */,
+				5E47C0A0C0DE4D5E6F700001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AD93033A33973C81BB77B73A /* Products */;
@@ -382,6 +390,25 @@
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/Scripts/verify-mpv-engine.sh\"\n";
 		};
+		5E47C0A0C0DE4D5E6F700006 /* Upload Sentry dSYMs */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(EXECUTABLE_NAME)",
+			);
+			name = "Upload Sentry dSYMs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/Scripts/upload-sentry-symbols.sh\"\n";
+		};
 		C1D2E3F40516273849A5B6C7 /* Upload PostHog dSYMs */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -437,6 +464,7 @@
 				B302A0F2C0DE4D5E6F708193 /* MetricKitStackFlattenerTests.swift in Sources */,
 				D55A0E02C0DE4D5E6F708202 /* TabActivationPolicyTests.swift in Sources */,
 				F7A0E002C0DE4D5E6F708202 /* AssistantSignInSheetTests.swift in Sources */,
+				5E47C0A0C0DE4D5E6F700005 /* TuvoraCrashReportingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -852,6 +880,14 @@
 				version = 1.13.8;
 			};
 		};
+		5E47C0A0C0DE4D5E6F700001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = exactVersion;
+				version = 9.37.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -869,6 +905,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 75DBC0B8F3AD53303D6E38D2 /* XCRemoteSwiftPackageReference "sherpa-onnx" */;
 			productName = "sherpa-onnx";
+		};
+		5E47C0A0C0DE4D5E6F700002 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5E47C0A0C0DE4D5E6F700001 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
