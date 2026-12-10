@@ -119,6 +119,8 @@ fun registerFeatureContributions(askPlatform: com.nuvio.app.features.assistant.a
     SportsAlerts.installWatch(gameWatch)
     SportsAlertsHostAccess.register(SportsAlertBannerHostImpl)
     SportsAlertsSettingsSectionAccess.register(SportsAlertsSettingsSectionImpl)
+    // Settings › Account › Signed-in devices (list_my_sessions / revoke_my_session). Apple TV draws its own in SwiftUI.
+    com.nuvio.app.core.contracts.SignedInDevicesSectionAccess.register(com.nuvio.app.features.devices.api.SignedInDevicesFeature.settingsSection)
     // Ask (the assistant) on phone and tablet: one surface, rendered by the shell (MainAppContent) and opened from the
     // nav's "Ask" item and Settings › Integrations › Assistant. The platform entry passes its mechanisms; the app facts
     // are adapted below. No platform pieces = nothing registered (no nav item, no row), never a fake.

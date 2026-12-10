@@ -563,6 +563,10 @@ private struct AccountSettingsDetail: View {
                     }
                 }
             }
+            // Signed-in devices (features/devices, shared): each with Sign out; this device's row is Sign out above.
+            if signInStatus == .signedIn {
+                SignedInDevicesGroup()
+            }
         }
     }
 

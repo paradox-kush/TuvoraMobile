@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.SessionRevocationSignal
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.SyncBackendRepository
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
@@ -78,6 +79,12 @@ object AuthRepository {
         if (initialized) return
         initialized = true
         com.nuvio.app.core.sources.DeviceSources.activate()
+
+        // Signed-in devices: this session was signed out from another device. The server already ended it,
+        // so it is a LOST session (data kept, "sign in again"), never a deliberate sign-out here.
+        scope.launch {
+            SessionRevocationSignal.events.collect { onSessionRevokedByServer() }
+        }
 
         scope.launch {
             // Load the persisted sync-backend selection up front so SyncBackendState.isLoaded flips
@@ -355,6 +362,14 @@ object AuthRepository {
         log.w(error) { "$source failed because the Supabase account/session is no longer valid; clearing local auth" }
         clearLocalSessionAfterRemoteInvalidation()
         return true
+    }
+
+    /** The backend refused this device's session because it was signed out from another device. */
+    private suspend fun onSessionRevokedByServer() {
+        val current = _state.value
+        if (current !is AuthState.Authenticated || current.isAnonymous) return
+        log.w { "This session was signed out from another device; clearing local auth" }
+        clearLocalSessionAfterRemoteInvalidation()
     }
 
     /**
