@@ -103,6 +103,7 @@ open class MainActivity : AppCompatActivity() {
         SentrySettingsStorage.initialize(applicationContext)
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
+        AppExitReporter.recordStartKind(this, StartKind.UI)
         // A REAL UI launch (not a headless worker run) — open the recovery gate's "reached
         // interactive" attempt now. Idempotent per process; markInteractiveReached() fires from the
         // first screen breadcrumb.

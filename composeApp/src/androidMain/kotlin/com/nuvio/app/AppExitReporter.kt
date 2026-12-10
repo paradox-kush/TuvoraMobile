@@ -74,22 +74,27 @@ object AppExitReporter {
             }
         }
     }
+    /**
+     * One writer thread for every run-context write (12-10 ANR study). `apply()` parks each write in QueuedWork,
+     * which Android drains ON MAIN when a service or job stops or an Activity pauses — 16 TV ANRs sat in
+     * QueuedWork.processPendingWork. A `commit()` here is synchronous on this thread and leaves nothing queued;
+     * one thread keeps the writes in order.
+     */
+    private val prefsWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "app-exit-prefs").apply { isDaemon = true }
+    }
+
+    private fun android.content.SharedPreferences.Editor.commitOff() {
+        val editor = this
+        runCatching { prefsWriter.execute { runCatching { editor.commit() } } }
+    }
+
     private val diagnosticsSampler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "AppDiagnosticsSampler").apply { isDaemon = true }
     }
     private val processSamplerStarted = AtomicBoolean(false)
     private var previousProcessSample: ProcessInventorySample? = null
 
-    /** Abnormal exit reasons worth reporting; everything else is normal lifecycle noise. */
-    private val REPORTED_REASONS = mapOf(
-        ApplicationExitInfo.REASON_CRASH to "crash",
-        ApplicationExitInfo.REASON_CRASH_NATIVE to "native_crash",
-        ApplicationExitInfo.REASON_ANR to "anr",
-        ApplicationExitInfo.REASON_LOW_MEMORY to "low_memory_kill",
-        ApplicationExitInfo.REASON_SIGNALED to "signaled",
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "excessive_resource_usage",
-        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "initialization_failure",
-    )
 
     /** Call once from Application.onCreate, after PostHog setup. */
     fun reportPendingExits(context: Context) {
@@ -119,7 +124,7 @@ object AppExitReporter {
                 .putString(runKey(runStart, "route"), safeRoute)
                 .putString(runKey(runStart, "action"), "navigation")
                 .putLong(runKey(runStart, "context_at"), System.currentTimeMillis())
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "route_$safeRoute")
     }
@@ -143,9 +148,52 @@ object AppExitReporter {
                 .putLong(runKey(runStart, "pb_at"), now)
                 .putString(runKey(runStart, "action"), "playback")
                 .putLong(runKey(runStart, "context_at"), now)
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "playback_started")
+    }
+
+    /**
+     * Whether a screen of this process is showing (first Activity started / last stopped), so the next launch can
+     * tell a kill the user saw from one of a job-bound process with no screen ([ExitUiState]). `apply()`: a lost
+     * write only makes that one exit HIDDEN or HEADLESS instead of VISIBLE, never the other way round for long.
+     */
+    fun recordUiVisible(context: Context, visible: Boolean) {
+        synchronized(lock) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val runStart = prefs.getLong(KEY_CURRENT_RUN_START, 0L)
+            if (runStart <= 0L) return
+            val edit = prefs.edit().putBoolean(runKey(runStart, "ui_visible"), visible)
+            if (visible) edit.putBoolean(runKey(runStart, "ui_shown"), true)
+            edit.commitOff()
+        }
+    }
+
+    /**
+     * Persist which entry point started this process (`start_kind` on the next `app_exit`). First claimant
+     * within [StartKindPolicy.WINDOW_MS] of process start wins, so a job
+     * running inside a process the user opened is never named as its cause. Never throws.
+     */
+    fun recordStartKind(context: Context, kind: StartKind) {
+        runCatching {
+            val processAgeMs = android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+            val appContext = context.applicationContext
+            // Check and write on the writer thread: it runs every earlier write first, so "first claimant wins"
+            // sees a claim made a moment ago (a deferred commit is not visible to an immediate read).
+            prefsWriter.execute {
+                runCatching {
+                    synchronized(lock) {
+                        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        val runStart = prefs.getLong(KEY_CURRENT_RUN_START, 0L)
+                        if (runStart <= 0L) return@synchronized
+                        val key = runKey(runStart, "start_kind")
+                        if (StartKindPolicy.shouldRecord(prefs.getString(key, null), processAgeMs)) {
+                            prefs.edit().putString(key, kind.wire).commit()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun recordPlaybackStopped(context: Context) {
@@ -156,7 +204,7 @@ object AppExitReporter {
             prefs.edit()
                 .putBoolean(runKey(runStart, "playing"), false)
                 .putLong(runKey(runStart, "context_at"), System.currentTimeMillis())
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "playback_stopped")
     }
@@ -175,11 +223,12 @@ object AppExitReporter {
                 .putString(KEY_RUN_STARTS, retainedStarts.joinToString(","))
                 .putLong(KEY_CURRENT_RUN_START, runStart)
                 .putString(runKey(runStart, "version"), AppVersionConfig.VERSION_NAME)
+                .putBoolean(runKey(runStart, "ui_tracked"), true)
                 .putLong(runKey(runStart, "build"), AppVersionConfig.VERSION_CODE.toLong())
             removedStarts.forEach { removed ->
                 RUN_FIELDS.forEach { field -> edit.remove(runKey(removed, field)) }
             }
-            edit.apply()
+            edit.commitOff()
         }
     }
 
@@ -220,7 +269,8 @@ object AppExitReporter {
             .filter { it.timestamp > lastSeen }
             .sortedBy { it.timestamp }
             .forEach { exit ->
-                val reason = REPORTED_REASONS[exit.reason] ?: return@forEach
+                // Abnormal exit reasons worth reporting (incl. Android 17's memory limiter); the rest is lifecycle noise.
+                val reason = AppExitReportPolicy.reasonName(exit.reason, exit.description) ?: return@forEach
                 val exitId = exitFingerprint(
                     timestamp = exit.timestamp,
                     reason = exit.reason,
@@ -233,7 +283,9 @@ object AppExitReporter {
                 // reclaim is dropped, everything else reports. The end-of-loop timestamp advance below still moves
                 // past the skipped records.
                 val selfTag = SelfExitMarker.tagFor(selfExitMarker, exit.pid, exit.timestamp)
-                val outcome = AppExitReportPolicy.classify(reason, exit.importance, selfTag)
+                val failedRun = findRunContext(exit.timestamp, runContexts)
+                val ui = ExitUiState.of(failedRun?.uiTracked, failedRun?.uiShown == true, failedRun?.uiVisible == true)
+                val outcome = AppExitReportPolicy.classify(reason, exit.importance, selfTag, ui)
                 if (outcome is AppExitReportPolicy.Outcome.CountOnly) {
                     TelemetryAccess.current().emit("app_exit", mapOf("reason" to "self_exit", "kind" to outcome.tag))
                     return@forEach
@@ -245,8 +297,7 @@ object AppExitReporter {
                 }
                 val promote = (outcome as AppExitReportPolicy.Outcome.Report).promote
 
-                val failedRun = findRunContext(exit.timestamp, runContexts)
-                val properties = buildProperties(context, exit, reason, failedRun)
+                val properties = buildProperties(context, exit, reason, failedRun) + ("ui_state" to ui.wire)
                 // The newest abnormal exit gets the previous run's flight-recorder trail: a native crash or a
                 // low-memory kill runs no handler, so the ring snapshot on disk is all that is left of its last minutes.
                 val withTrail = if (exit.timestamp == newestExitTimestamp) {
@@ -311,6 +362,7 @@ object AppExitReporter {
             put("failed_app_build", run.versionCode)
             put("failed_run_started_at_ms", run.startedAtMs)
             run.lastRoute?.let { put("last_route", it) }
+            run.startKind?.let { put("start_kind", it) }
             run.lastAction?.let { put("last_action", it) }
             put("was_playing", run.wasPlaying)
             if (run.wasPlaying) {
@@ -466,6 +518,10 @@ object AppExitReporter {
                         .takeIf { it > 0L },
                     processSampleTrigger = prefs.getString(runKey(startedAt, "proc_trigger"), null),
                     processImportance = prefs.getString(runKey(startedAt, "proc_importance"), null),
+                    uiTracked = prefs.getBoolean(runKey(startedAt, "ui_tracked"), false),
+                    uiShown = prefs.getBoolean(runKey(startedAt, "ui_shown"), false),
+                    uiVisible = prefs.getBoolean(runKey(startedAt, "ui_visible"), false),
+                    startKind = prefs.getString(runKey(startedAt, "start_kind"), null),
                     processInventory = prefs.getString(runKey(startedAt, "proc_inventory"), null),
                     processCount = prefs.getInt(runKey(startedAt, "proc_count"), -1)
                         .takeIf { it >= 0 },
@@ -564,7 +620,7 @@ object AppExitReporter {
                             runKey(runStart, "mem_total_pss_max"),
                             maxOf(totalPssKb ?: 0L, prefs.getLong(runKey(runStart, "mem_total_pss_max"), 0L)),
                         )
-                        .apply()
+                        .commitOff()
                 }
             }
         }
@@ -627,7 +683,7 @@ object AppExitReporter {
                             sampledAtMs = now,
                         )
                     }
-                    edit.apply()
+                    edit.commitOff()
                 }
                 LogMpvLifecycle.write(
                     instanceId = instanceId,
@@ -673,10 +729,28 @@ object AppExitReporter {
         )
     }
 
+    /**
+     * The foreground pressure source on API 34+, where RUNNING_* trims no longer arrive: this 30 s
+     * sampler's MemoryInfo reading goes to the memory port (policy decides; below 34 it only relaxes).
+     */
+    private fun feedSystemMemory(activityManager: ActivityManager) {
+        runCatching {
+            val info = ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo)
+            com.nuvio.app.core.contracts.MemoryPortAccess.current().reportSystemMemory(
+                lowMemory = info.lowMemory,
+                availBytes = info.availMem,
+                thresholdBytes = info.threshold,
+                totalBytes = info.totalMem,
+                apiLevel = Build.VERSION.SDK_INT,
+            )
+        }
+    }
+
     private fun recordProcessSnapshot(context: Context, trigger: String) {
         val now = System.currentTimeMillis()
         val fdSnapshot = readFileDescriptorSnapshot()
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        feedSystemMemory(activityManager)
         val processes = activityManager.runningAppProcesses.orEmpty()
             .asSequence()
             .filter { it.uid == android.os.Process.myUid() }
@@ -724,7 +798,7 @@ object AppExitReporter {
                     sampledAtMs = now,
                 )
             }
-            edit.apply()
+            edit.commitOff()
         }
     }
 
@@ -756,6 +830,8 @@ object AppExitReporter {
         "fd_at", "fd_trigger", "fd_total", "fd_max", "fd_limit", "fd_pct", "fd_inventory",
         "mpv_id", "mpv_stage", "mpv_stage_at", "mpv_active", "mpv_waiting",
         "mpv_active_max", "mpv_destroy_wait", "mpv_history",
+        "ui_tracked", "ui_shown", "ui_visible",
+        "start_kind",
     )
 
     private val MPV_WARNING_STAGES = setOf(
@@ -795,6 +871,11 @@ internal data class AppRunContext(
     val processSampledAtMs: Long? = null,
     val processSampleTrigger: String? = null,
     val processImportance: String? = null,
+    val uiTracked: Boolean = false,
+    val uiShown: Boolean = false,
+    val uiVisible: Boolean = false,
+    /** Entry point that started the process (`StartKind.wire`); null for runs before this field existed. */
+    val startKind: String? = null,
     val processInventory: String? = null,
     val processCount: Int? = null,
     val topCpuProcess: String? = null,

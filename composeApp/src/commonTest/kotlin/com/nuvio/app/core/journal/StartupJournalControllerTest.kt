@@ -141,19 +141,18 @@ class StartupJournalControllerTest {
         assertTrue(c.isSafeMode, "still safe mode this run — withheld work is not restarted")
     }
 
-    // A: the headless-init gap. A worker reads isSafeMode but never calls decideStartupMode; the
-    // getter alone does NOT decide, so on a crash-looped journal it reads fail-open false. This is
-    // the exact behaviour the Mobile headless worker hit (nothing app-scoped decided the mode).
+    // A: the headless-init gap. A worker reads isSafeMode but never calls decideStartupMode. Before 12-10 the getter
+    // alone did NOT decide, so on a crash-looped journal it read fail-open false (the bug the Mobile headless worker
+    // hit). Since 12-10 the getter decides on first ask, so it can never read the undecided default.
     @Test
-    fun `isSafeMode without a startup decision is fail-open even on a crash-looped journal`() {
+    fun `isSafeMode alone decides and reports a crash-looped journal`() {
         val store = FakeStore()
         val clock = FakeClock()
         repeat(2) { clock.now += 1_000L; restart(store, clock).markUiLaunchStarted() } // two pre-interactive UI crashes
         clock.now += 1_000L
         val worker = restart(store, clock) // a fresh (worker) process on the persisted journal
-        assertFalse(worker.isSafeMode, "reading isSafeMode alone does not decide — fail-open, the bug")
-        assertTrue(worker.decideStartupMode(), "an application-scoped decision (the fix) reports the crash loop")
-        assertTrue(worker.isSafeMode, "after the decision the worker sees safe mode")
+        assertTrue(worker.isSafeMode, "reading isSafeMode alone decides: safe mode, never fail-open")
+        assertTrue(worker.decideStartupMode(), "the explicit decision agrees")
     }
 
     // A: a worker-only cold start (decideStartupMode, never markUiLaunchStarted — as the app-scoped
@@ -215,5 +214,21 @@ class StartupJournalControllerTest {
         val r = restart(store, clock)
         assertTrue(r.shouldDefer(idx, "a"), "op a survived")
         assertTrue(r.shouldDefer(idx, "b"), "op b survived")
+    }
+
+    @Test
+    fun `a reader that asks before the startup decision still sees safe mode`() {
+        // 12-10: Android decides on a background thread now, so a reader can arrive first. It must get the decided
+        // answer, never the not-yet-decided default (false), or risky work runs during a crash loop.
+        val store = FakeStore()
+        val clock = FakeClock()
+        repeat(2) {
+            clock.now += 1_000L
+            restart(store, clock).markUiLaunchStarted()
+        }
+        clock.now += 1_000L
+        val c = restart(store, clock)
+        assertTrue(c.isSafeMode, "isSafeMode before decideStartupMode")
+        assertTrue(c.decideStartupMode(), "decision agrees")
     }
 }

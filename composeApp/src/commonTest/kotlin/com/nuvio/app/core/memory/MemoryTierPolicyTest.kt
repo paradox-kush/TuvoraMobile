@@ -132,4 +132,13 @@ class MemoryTierPolicyTest {
         assertEquals(MemoryTier.MID, governor.effectiveTier(nowMs = 1_000L + hold + 1))
         assertEquals(MemoryTier.HIGH, governor.effectiveTier(nowMs = 3_000L + hold + 1))
     }
+
+    @Test
+    fun `a 2 GB box with heap class 256 is LOW not MID`() {
+        assertEquals(MemoryTier.LOW, MemoryTierPolicy.androidTier(isLowRamDevice = false, memoryClassMb = 256, totalRamMb = 1_740), "1.7 GB")
+        assertEquals(MemoryTier.LOW, MemoryTierPolicy.androidTier(false, 256, MemoryTierPolicy.LOW_TOTAL_RAM_MB - 1), "under the line")
+        assertEquals(MemoryTier.MID, MemoryTierPolicy.androidTier(false, 256, MemoryTierPolicy.LOW_TOTAL_RAM_MB), "at the line")
+        assertEquals(MemoryTier.MID, MemoryTierPolicy.androidTier(false, 256, 0), "unknown RAM never degrades")
+        assertEquals(MemoryTier.HIGH, MemoryTierPolicy.androidTier(false, 512, 8_000), "8 GB")
+    }
 }
