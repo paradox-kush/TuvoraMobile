@@ -229,6 +229,24 @@ interface NuvioPlayerDecodeHealthBridge {
     fun getDecodeHealthShapeLine(): String
 }
 
+/**
+ * Optional capability of an mpv-backed [NuvioPlayerBridge]: libmpv's own reason for the last END_FILE whose reason
+ * was `MPV_END_FILE_REASON_ERROR` — `mpv_error_string(endFile.error)`, the same phrase the end-file node carries as
+ * `file_error` — or `""` when the current file has not ended in error (cleared with the error message). Swift
+ * passes the phrase through unchanged; [MpvPlaybackFailurePolicy] decides what the viewer reads and drops anything
+ * outside libmpv's closed vocabulary. Hand-mirrored in Swift (iPhone and Apple TV `MPVPlayerBridgeImpl`), which
+ * Gradle cannot check. A separate interface (checked with `as?`) so the Apple TV AVPlayer lane keeps compiling.
+ */
+interface NuvioPlayerEndFileBridge {
+    fun getEndFileError(): String
+}
+
+/** The bridge's last libmpv end-file failure, or null when it has none (or no such capability). */
+internal fun NuvioPlayerBridge.mpvEndFileFailure(): MpvPlaybackFailure? =
+    (this as? NuvioPlayerEndFileBridge)
+        ?.let { runCatching { it.getEndFileError() }.getOrNull() }
+        .let(MpvPlaybackFailurePolicy::fromBridge)
+
 /** The stream shape for decode-health events, from observed copies only; null when the bridge has none yet. */
 internal fun NuvioPlayerBridge.decodeHealthStreamInfo(): PlayerStreamInfo? =
     (this as? NuvioPlayerDecodeHealthBridge)

@@ -13,6 +13,8 @@ import com.nuvio.app.features.player.MpvExternalAudio
 import com.nuvio.app.features.player.MpvStartPosition
 import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.NuvioPlayerBridge
+import com.nuvio.app.features.player.MpvPlaybackFailurePolicy
+import com.nuvio.app.features.player.mpvEndFileFailure
 import com.nuvio.app.features.player.decodeHealthSignals
 import com.nuvio.app.features.player.decodeHealthStreamInfo
 import com.nuvio.app.features.livetv.StreamQualityBadges
@@ -1391,9 +1393,15 @@ class TvPlayerSession(
                 return true
             }
             log.w { "$lane failed with no engine left: ${LogRedaction.text(error)}" }
+            // Why the video failed, from libmpv's own end-file reason (closed vocabulary, never the engine text).
+            val mpvFailure = bridge?.mpvEndFileFailure()
+            mpvFailure?.let { failure ->
+                log.w { MpvPlaybackFailurePolicy.logLine(failure, com.nuvio.app.core.analytics.LiveReconnectReasonPolicy.httpStatusIn(error)) }
+            }
             _state.value = _state.value.copy(
                 errorMessage = TvPlaybackFailureText.viewerMessage(error, isLive),
-                failureHint = TvLiveStatusText.hintFor(error), isLoading = false, isPlaying = false,
+                failureHint = if (isLive) TvLiveStatusText.hintFor(error) else TvPlaybackFailureText.vodHint(error, mpvFailure),
+                isLoading = false, isPlaying = false,
             )
             return true
         }
