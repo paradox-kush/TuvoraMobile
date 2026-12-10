@@ -36,6 +36,9 @@ struct TuvoraTVApp: App {
         let qaLab = IosTelemetry.shared.isQaLab
         // PostHog with crash autocapture, the iPhone app's scrubbing and its consent switch.
         if !qaLab { TuvoraTelemetry.start() }
+        // Sentry crash + freeze reports, same switch. After PostHog: Sentry's crash handler chains to the one
+        // installed before it, so both still see a crash.
+        TuvoraCrashReporting.start(qaLab: qaLab)
         // Playback telemetry (Apple lane): QA mirror sink (only with -TUVORA_QA 1) and memory probe, registered BEFORE
         // the Kotlin service starts (its host reads the mirror switch once, at creation).
         TuvoraQaLog.installIfRequested()
