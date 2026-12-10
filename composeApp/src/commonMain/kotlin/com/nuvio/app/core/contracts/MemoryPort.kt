@@ -25,6 +25,18 @@ interface MemoryPort {
 
     /** Drops every registered cache (Android UI_HIDDEN/BACKGROUND trim). */
     fun trimCaches()
+
+    /**
+     * Android foreground pressure, raw: an Application.onTrimMemory [level] and the running
+     * [apiLevel]. The fork's policy decides whether it counts (RUNNING_* below API 34 only).
+     */
+    fun reportTrimLevel(level: Int, apiLevel: Int)
+
+    /**
+     * Android foreground pressure, raw: one ActivityManager.MemoryInfo reading (bytes) from the
+     * 30 s diagnostics sampler. The fork's policy decides pressure (API 34+) or all-clear.
+     */
+    fun reportSystemMemory(lowMemory: Boolean, availBytes: Long, thresholdBytes: Long, totalBytes: Long, apiLevel: Int)
 }
 
 /**
@@ -43,4 +55,6 @@ private object NoopMemoryPort : MemoryPort {
     override fun setBaseTier(tier: MemoryTier) {}
     override fun registerBudget(name: String, capBytes: Long, priority: Int, trim: () -> Unit) {}
     override fun trimCaches() {}
+    override fun reportTrimLevel(level: Int, apiLevel: Int) {}
+    override fun reportSystemMemory(lowMemory: Boolean, availBytes: Long, thresholdBytes: Long, totalBytes: Long, apiLevel: Int) {}
 }
