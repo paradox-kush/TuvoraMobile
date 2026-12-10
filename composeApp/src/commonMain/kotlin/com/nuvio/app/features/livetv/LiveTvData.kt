@@ -28,7 +28,8 @@ import com.nuvio.app.features.iptv.XtreamChannel
 import com.nuvio.app.features.iptv.XtreamProgram
 import com.nuvio.app.features.iptv.allowsCategory
 import com.nuvio.app.features.iptv.overlay.IptvHiddenItemsPolicy
-import com.nuvio.app.features.iptv.XtreamSearchIndex
+import com.nuvio.app.features.iptv.IptvGuideLineup
+import com.nuvio.app.features.iptv.IptvStoredLineup
 import com.nuvio.app.features.iptv.resolveLivePlaybackUrl
 import com.nuvio.app.features.player.LiveLinkReconnectPolicy
 import com.nuvio.app.features.trakt.TraktPlatformClock
@@ -328,9 +329,10 @@ object LiveTvData {
 
     /**
      * F1/F2: every copy of [channel] the viewer can play — the row itself, its same-playlist [LiveGuideChannel.alternates],
-     * then matching channels on the viewer's OTHER enabled playlists (their live lineups are the session-cached ones
-     * live search reads; nothing is fetched on a timer). The row comes first. A playlist whose lineup cannot be read
-     * just contributes nothing: the copies are a bonus over the channel itself, never a precondition for playing it.
+     * then matching channels on the viewer's OTHER enabled playlists (their STORED lineups, streamed from SQLite a page
+     * at a time keeping only the matches — [IptvStoredLineup]; nothing is fetched). The row comes first. A playlist
+     * whose lineup is not stored or cannot be read just contributes nothing: the copies are a bonus over the channel
+     * itself, never a precondition for playing it.
      */
     suspend fun channelCopies(channel: LiveGuideChannel): List<LiveChannelCopy> = withContext(Dispatchers.Default) {
         val accounts = XtreamRepository.uiState.value.accounts
@@ -343,8 +345,7 @@ object LiveTvData {
         val target = com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(channel.contentId, channel.name, channel.guideId)
         val others = accounts.filter { it.enabled && it.id != ownPlaylist && CONTENT_TYPE_LIVE in it.contentTypes }
         val foreign = others.flatMap { account ->
-            val lineup = runCatching { XtreamSearchIndex.liveChannelsFor(account) }.getOrNull().orEmpty()
-            matchingCopies(target, lineup).map { ch ->
+            storedMatches(account, target).map { ch ->
                 LiveChannelCopy(
                     contentId = XtreamItemRegistry.liveId(account.id, ch.streamId),
                     channelName = account.displayChannelName(ch.name),
@@ -362,11 +363,12 @@ object LiveTvData {
     suspend fun channelCopiesFor(contentId: String, name: String): List<LiveChannelCopy> = withContext(Dispatchers.Default) {
         val parsed = XtreamItemRegistry.parseId(contentId)
         val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == parsed?.accountId }
-        val lineup = account?.let { runCatching { XtreamSearchIndex.liveChannelsFor(it) }.getOrNull() }.orEmpty()
-        val own = lineup.firstOrNull { it.streamId.toString() == parsed?.id }
+        // The tuned channel's own row: one streamed pass over the stored lineup keeps just it (never the whole list).
+        var own: XtreamChannel? = null
+        if (account != null) storedLineupSoftly(account) { if (own == null && it.streamId.toString() == parsed?.id) own = it }
         val guideId = own?.epgChannelId
         val target = com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate(contentId, own?.name ?: name, guideId)
-        val alternates = if (account == null) emptyList() else matchingCopies(target, lineup).mapNotNull { ch ->
+        val alternates = if (account == null) emptyList() else storedMatches(account, target).mapNotNull { ch ->
             val id = XtreamItemRegistry.liveId(account.id, ch.streamId)
             if (id == contentId) null else LiveGuideChannel(
                 contentId = id, name = account.displayChannelName(ch.name), logo = ch.logo, streamId = ch.streamId,
@@ -386,14 +388,49 @@ object LiveTvData {
         target: com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate,
         lineup: List<XtreamChannel>,
     ): List<XtreamChannel> {
+        val isCopy = copyMatcher(target) ?: return emptyList()
+        return lineup.filter(isCopy)
+    }
+
+    /**
+     * [matchingCopies] as a per-channel test, for a lineup streamed from storage a page at a time. Null = [target] has
+     * no name to match on, so nothing is a copy.
+     */
+    internal fun copyMatcher(
+        target: com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate,
+    ): ((XtreamChannel) -> Boolean)? {
         val grouping = com.nuvio.app.features.iptv.DuplicateChannelGrouping
         val targetGuide = grouping.guideKey(target.guideId)
         // Every match ends with the target's last folded word (equal names, or the target behind a prefix).
-        val lastWord = grouping.nameKey(target.name).substringAfterLast(' ').takeIf { it.isNotEmpty() } ?: return emptyList()
-        return lineup.filter { ch ->
+        val lastWord = grouping.nameKey(target.name).substringAfterLast(' ').takeIf { it.isNotEmpty() } ?: return null
+        return { ch ->
             val guide = grouping.guideKey(ch.epgChannelId)
             val maybe = if (targetGuide != null && guide != null) guide == targetGuide else ch.name.contains(lastWord, ignoreCase = true)
             maybe && grouping.sameChannel(target, com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate("", ch.name, ch.epgChannelId))
+        }
+    }
+
+    /** [account]'s stored channels that are [target], streamed (only the matches are kept). Nothing stored: none. */
+    private suspend fun storedMatches(
+        account: XtreamAccount,
+        target: com.nuvio.app.features.iptv.DuplicateChannelGrouping.Candidate,
+    ): List<XtreamChannel> {
+        val isCopy = copyMatcher(target) ?: return emptyList()
+        val out = ArrayList<XtreamChannel>()
+        storedLineupSoftly(account) { if (isCopy(it)) out.add(it) }
+        return out
+    }
+
+    /**
+     * Streams [account]'s stored lineup to [sink]; never fetches. Legit fallback: channel copies are a bonus over the
+     * channel itself, so a lineup that is not stored yet or cannot be read contributes nothing.
+     */
+    private suspend fun storedLineupSoftly(account: XtreamAccount, sink: (XtreamChannel) -> Unit) {
+        try {
+            IptvStoredLineup.forEach(account, sink)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
@@ -432,7 +469,9 @@ object LiveTvData {
         XtreamRepository.ensureLoaded()
         val account = XtreamRepository.uiState.value.accounts
             .firstOrNull { it.id == parsed.accountId } ?: return emptyList()
-        val allChannels = XtreamSearchIndex.liveChannelsOrThrow(account)
+        // The guide column draws ONE playlist's whole lineup; it is held for that playlist only (IptvGuideLineup), no
+        // longer in the shared pool search, the EPG mapping and Sports used to fill.
+        val allChannels = IptvGuideLineup.channelsOrThrow(account)
         if (allChannels.isEmpty()) return emptyList()
         val channels = visibleGuideChannels(account, allChannels, currentStreamId = parsed.id)
 

@@ -446,9 +446,11 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvCatalogChanges.
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvCatalogFreshness.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvChannelSearchPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvClient.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvGuideLineup.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvHiddenItemsDialog.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvHubEmptyPolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvLiveChannelMenu.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvLiveSearchSourcePolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvLoadFailurePolicy.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvLocalStateCleaners.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvManualRefreshController.kt
@@ -465,6 +467,7 @@ composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvSearchRowFilter
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvSearchSourceSignature.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvSettingsSectionImpl.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvSourceRegistrations.kt
+composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvStoredLineup.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/IptvTransport.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/LiveFavouritesOrder.kt
 composeApp/src/commonMain/kotlin/com/nuvio/app/features/iptv/M3UClient.kt

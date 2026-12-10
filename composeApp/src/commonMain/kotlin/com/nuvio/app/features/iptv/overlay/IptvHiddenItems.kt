@@ -6,7 +6,7 @@ import com.nuvio.app.features.iptv.CONTENT_TYPE_SERIES
 import com.nuvio.app.features.iptv.IptvClient
 import com.nuvio.app.features.iptv.SOURCE_TYPE_XTREAM
 import com.nuvio.app.features.iptv.XtreamAccount
-import com.nuvio.app.features.iptv.XtreamSearchIndex
+import com.nuvio.app.features.iptv.IptvStoredLineup
 import com.nuvio.app.features.iptv.identity.IptvIdentity
 import com.nuvio.app.features.iptv.match.MatchKind
 import com.nuvio.app.features.iptv.match.XtreamMatchIndex
@@ -40,12 +40,20 @@ internal object IptvHiddenItems : IptvHiddenItemsSource {
      * channels are read only when some channel is hidden, the categories only when some category is.
      * A catalog read that FAILS throws (see [IptvHiddenItemsRebuild]): the dialog shows Failed with Retry.
      */
-    override suspend fun loadOrThrow(account: XtreamAccount): List<HiddenItem> =
-        IptvHiddenItemsRebuild.rebuild(
-            overlay = IptvOverlayStore.snapshot(ProfileRepository.activeProfileId),
+    override suspend fun loadOrThrow(account: XtreamAccount): List<HiddenItem> {
+        val overlay = IptvOverlayStore.snapshot(ProfileRepository.activeProfileId)
+        return IptvHiddenItemsRebuild.rebuild(
+            overlay = overlay,
             readChannels = {
-                XtreamSearchIndex.liveChannelsOrThrow(account)
-                    .map { CatalogChannel(IptvIdentity.entityId(account.id, it.name, it.epgChannelId), it.name) }
+                // Only the hidden channels are kept: the STORED lineup is streamed a page at a time (IptvStoredLineup)
+                // instead of reading the whole lineup from the shared search pool. Unreadable: throws (Failed + Retry).
+                val hidden = overlay.channels.filterValues { it.hidden }.keys
+                val out = ArrayList<CatalogChannel>()
+                IptvStoredLineup.forEachOrThrow(account) { ch ->
+                    val entity = IptvIdentity.entityId(account.id, ch.name, ch.epgChannelId)
+                    if (entity in hidden) out.add(CatalogChannel(entity, ch.name))
+                }
+                out
             },
             readCategories = {
                 TYPES.flatMap { type ->
@@ -53,6 +61,7 @@ internal object IptvHiddenItems : IptvHiddenItemsSource {
                 }
             },
         )
+    }
 
     /**
      * [loadOrThrow] that never throws, for Apple TV only: tvosCore's TvIptvPersonalize.hiddenItems calls this from Swift

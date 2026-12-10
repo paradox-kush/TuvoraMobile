@@ -1006,6 +1006,55 @@ internal object IptvContentDb {
         }
     }
 
+    /**
+     * One keyset page of the playlist's live lineup: rows with sid > [afterSid], sid-ascending, at most [limit],
+     * every column the channel needs. [com.nuvio.app.features.iptv.IptvStoredLineup] walks the lineup page by page,
+     * so it never exists in heap as one list and the gate is released between pages.
+     */
+    suspend fun channelRowsAfter(playlistId: String, afterSid: Long, limit: Int): List<IptvStreamRow> = gate.withLock {
+        fullChannelRows(playlistId, "AND sid > ? ORDER BY sid LIMIT ?") { st, i ->
+            st.bindLong(i, afterSid); st.bindLong(i + 1, limit.toLong())
+        }
+    }
+
+    /**
+     * Live channels whose name contains [probe] (SQLite LIKE: ASCII case-insensitive), at most [limit], every column
+     * the channel needs — live search's read: it never builds the whole lineup (IptvLiveSearchSourcePolicy).
+     */
+    suspend fun searchChannelRows(playlistId: String, probe: String, limit: Int): List<IptvStreamRow> = gate.withLock {
+        fullChannelRows(playlistId, "AND name LIKE '%' || ? || '%' LIMIT ?") { st, i ->
+            st.bindText(i, probe); st.bindLong(i + 1, limit.toLong())
+        }
+    }
+
+    private fun fullChannelRows(playlistId: String, tail: String, bind: (SQLiteStatement, Int) -> Unit): List<IptvStreamRow> =
+        connection().prepare(
+            "SELECT sid, name, logo, tvg_id, category_id, url, NULL, cmd, tv_archive, use_http_tmp_link, use_load_balancing, catchup_type, catchup_source, catchup_days, stream_headers FROM channels WHERE playlist_id = ? AND $GEN $tail"
+        ).use { st ->
+            st.bindText(1, playlistId); st.bindText(2, playlistId)
+            bind(st, 3)
+            val out = ArrayList<IptvStreamRow>()
+            while (st.step()) out.add(
+                IptvStreamRow(
+                    sid = st.getLong(0).toInt(),
+                    name = st.getText(1),
+                    logo = if (st.isNull(2)) null else st.getText(2),
+                    tvgId = if (st.isNull(3)) null else st.getText(3),
+                    categoryId = if (st.isNull(4)) null else st.getText(4),
+                    url = st.getText(5),
+                    ext = null,
+                    cmd = if (st.isNull(7)) null else st.getText(7),
+                    hasArchive = !st.isNull(8) && st.getLong(8) > 0,
+                    useHttpTmpLink = !st.isNull(9) && st.getLong(9) > 0,
+                    useLoadBalancing = !st.isNull(10) && st.getLong(10) > 0,
+                    catchUp = readCatchUp(st, 11),
+                    archiveDays = readArchiveDays(st, 11),
+                    streamHeaders = readStreamHeaders(st, 14),
+                )
+            )
+            out
+        }
+
     suspend fun channelsFor(playlistId: String, categoryId: String?): List<IptvStreamRow> = gate.withLock {
         streamRows("channels", playlistId, categoryId, hasExt = false)
     }

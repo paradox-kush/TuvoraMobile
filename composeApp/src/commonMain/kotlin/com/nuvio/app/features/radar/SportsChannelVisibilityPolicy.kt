@@ -37,15 +37,28 @@ internal object SportsChannelVisibilityPolicy {
         categories: List<IptvHiddenItemsPolicy.NamedCategory>,
         overlay: OverlaySnapshot,
     ): List<XtreamChannel> {
-        if (!account.availableOnDevice || !account.typeEnabled(CONTENT_TYPE_LIVE)) return emptyList()
+        val keep = groupFilter(account, categories, overlay) ?: return emptyList()
+        return channels.filter(keep)
+    }
+
+    /**
+     * [groupVisible] as a per-channel test, for a lineup streamed from storage a page at a time (it is never one list).
+     * Null = the playlist offers no live channels at all (off this device, live switched off, or nothing selected).
+     */
+    fun groupFilter(
+        account: XtreamAccount,
+        categories: List<IptvHiddenItemsPolicy.NamedCategory>,
+        overlay: OverlaySnapshot,
+    ): ((XtreamChannel) -> Boolean)? {
+        if (!account.availableOnDevice || !account.typeEnabled(CONTENT_TYPE_LIVE)) return null
         val selection = account.categorySelections.live
-        if (selection != null && selection.isEmpty()) return emptyList()
-        val selected = if (selection == null) channels else {
-            val names = categories.associate { it.id to it.name }
-            channels.filter { account.allowsCategory(CONTENT_TYPE_LIVE, it.categoryId, names[it.categoryId]) }
-        }
+        if (selection != null && selection.isEmpty()) return null
+        val names = if (selection == null) emptyMap() else categories.associate { it.id to it.name }
         val hiddenGroups = IptvHiddenItemsPolicy.hiddenCategoryIds(account.id, CONTENT_TYPE_LIVE, categories, overlay.categories)
-        return if (hiddenGroups.isEmpty()) selected else selected.filter { it.categoryId == null || it.categoryId !in hiddenGroups }
+        return { ch ->
+            (selection == null || account.allowsCategory(CONTENT_TYPE_LIVE, ch.categoryId, names[ch.categoryId])) &&
+                (hiddenGroups.isEmpty() || ch.categoryId == null || ch.categoryId !in hiddenGroups)
+        }
     }
 
     /**

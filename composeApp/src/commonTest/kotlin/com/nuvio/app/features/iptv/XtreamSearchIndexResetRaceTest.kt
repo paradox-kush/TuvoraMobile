@@ -17,10 +17,10 @@ import kotlinx.coroutines.runBlocking
  * B213 — iOS crash on Save after editing playlist 1's DNS while playlist 2 was still loading.
  *
  * Saving an edit runs `XtreamSearchIndex.resetForProfile()` on a Dispatchers.Default worker. A lineup
- * fetch for the playlist still loading (hub custom groups, the Live TV guide, the EPG mirror remap all
- * go through `liveChannelsFor`) writes the same plain HashMaps from another worker when it lands, and
- * every one of those writes holds the cache lock — but the reset did not take it. Two threads mutating
- * one HashMap is a data race; Kotlin/Native turns it into an abort (house precedent: B92).
+ * fetch for the playlist still loading (now only the Live TV guide's, [IptvGuideLineup]: search, custom
+ * groups and the EPG mirror remap stream the stored lineup) writes the held lineup from another worker
+ * when it lands, and that write holds the lock — but the reset did not take it. Two threads mutating
+ * one structure is a data race; Kotlin/Native turns it into an abort (house precedent: B92).
  *
  * Deterministic shape: while another thread holds the cache lock, the reset must wait for it instead
  * of clearing the maps underneath.
@@ -38,11 +38,11 @@ class XtreamSearchIndexResetRaceTest {
     @Test
     fun resetForProfileWaitsForTheCacheLockHeldByALandingLineupFetch() = runBlocking {
         val accountId = "b213-loading-playlist"
-        XtreamSearchIndex.seedChannelsForTest(accountId, listOf(channel()))
+        IptvGuideLineup.seedForTest(accountId, listOf(channel()))
 
-        // Stands in for ensureChannels' landing write on another worker: holds the cache lock.
+        // Stands in for the guide fetch's landing write on another worker: holds the lock.
         val holder = launch(Dispatchers.Default) {
-            XtreamSearchIndex.underCacheLockForTest {
+            IptvGuideLineup.underLockForTest {
                 entered = true
                 val mark = TimeSource.Monotonic.markNow()
                 while (!release && mark.elapsedNow() < 10.seconds) { /* hold the lock */ }
@@ -65,7 +65,7 @@ class XtreamSearchIndexResetRaceTest {
             resetRanWhileLockHeld,
             "resetForProfile cleared the search caches while another thread held their lock (B213 data race)",
         )
-        assertNull(XtreamSearchIndex.cachedChannelsForTest(accountId), "the reset still clears the cache once the lock is free")
+        assertNull(IptvGuideLineup.heldForTest(accountId), "the reset still clears the held lineup once the lock is free")
     }
 
     private fun channel() = XtreamChannel(
