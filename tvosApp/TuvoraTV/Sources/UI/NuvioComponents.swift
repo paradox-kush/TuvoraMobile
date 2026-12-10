@@ -191,21 +191,39 @@ struct SeeAllButton: View {
 struct PlaybackToast: View {
     @EnvironmentObject private var playback: PlaybackCoordinator
     @Environment(\.nuvio) private var colors
+    @FocusState private var okFocused: Bool
 
     var body: some View {
-        if let message = playback.message {
-            HStack(spacing: dp(16)) {
-                Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.textPrimary)
-                SettingsDialogButton(title: "OK", primary: true, initialFocus: true) { playback.dismissMessage() }
+        Group {
+            if let message = playback.message {
+                HStack(spacing: dp(16)) {
+                    Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(colors.textPrimary)
+                    Button { playback.dismissMessage() } label: {
+                        Text(ui: "OK").font(NuvioType.labelLarge).lineLimit(1)
+                            .foregroundStyle(okFocused ? Color.black : colors.textPrimary)
+                            .padding(.horizontal, dp(18)).padding(.vertical, dp(10))
+                            .background(Capsule().fill(okFocused ? Color.white : colors.focusBackground))
+                            .animation(NuvioTokens.Motion.fast, value: okFocused)
+                    }
+                    .buttonStyle(PlainNoChromeButtonStyle())
+                    .focused($okFocused)
+                    .reportsFocus(okFocused)
+                }
+                .padding(.leading, dp(20)).padding(.trailing, dp(10)).padding(.vertical, dp(10))
+                .background(colors.backgroundElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
+                .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
+                .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
+                .focusSection()
+                .transition(.opacity)
+                .accessibilityIdentifier("playback.toast")
             }
-            .padding(.leading, dp(20)).padding(.trailing, dp(10)).padding(.vertical, dp(10))
-            .background(colors.backgroundElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog))
-            .overlay(RoundedRectangle(cornerRadius: NuvioTokens.Radius.dialog).stroke(colors.border, lineWidth: NuvioTokens.Stroke.hairline))
-            .padding(.bottom, NuvioSafeArea.bottom(dp(32)))
-            .focusSection()
-            .transition(.opacity)
-            .id(message) // a newer notice re-takes focus
-            .accessibilityIdentifier("playback.toast")
+        }
+        // Every new notice takes focus, including one that replaces another or lands as the last one closes
+        // (an onAppear-only request lost that race on the simulator, 12-10). One request per message change.
+        .task(id: playback.message) {
+            guard playback.message != nil else { return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            okFocused = true
         }
     }
 }
