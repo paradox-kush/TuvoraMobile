@@ -7,7 +7,9 @@ actual object AppFeaturePolicy {
     actual val addonsEnabled: Boolean = false
     // Debrid is a torrent-cache service: same store posture as addons and P2P.
     actual val debridEnabled: Boolean = false
-    // Add-ons stay for discovery (catalogs, metadata, subtitles), never as stream sources.
+    // Add-ons stay for discovery (catalogs, metadata, subtitles), never as stream sources. The one deliberate exception
+    // is add-on trailers, which play in the app (owner decision 2026-12-10, see trailerPlaybackMode); add-on stream
+    // sources, P2P, Usenet and debrid stay off.
     actual val addonStreamSourcesEnabled: Boolean = false
     actual val supportersContributorsPageEnabled: Boolean = false
     // Google Play requires in-app account deletion when the app offers account creation.
