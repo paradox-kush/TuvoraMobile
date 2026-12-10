@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 
 class DownloadsTransferWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        com.nuvio.app.AppExitReporter.recordStartKind(applicationContext, com.nuvio.app.StartKind.DOWNLOADS_WORKER)
         val scheduler = DownloadsPlatformDownloader.scheduler(applicationContext)
         val fileName = inputData.getString(AndroidDownloadScheduler.FILE_NAME) ?: return Result.failure()
         val generation = inputData.getString(AndroidDownloadScheduler.GENERATION) ?: return Result.failure()

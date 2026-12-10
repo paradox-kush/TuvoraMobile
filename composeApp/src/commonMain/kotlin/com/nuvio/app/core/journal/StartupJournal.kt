@@ -63,7 +63,8 @@ internal class StartupJournalController(
     /** Stable for the whole run: decided once by [decideStartupMode]/[markUiLaunchStarted] and never
      *  recomputed, so recording the interactive milestone does NOT flip it off mid-run and restart
      *  the withheld work. */
-    val isSafeMode: Boolean get() { ensureInitialized(); return safeMode }
+    /** Decides on first ask (idempotent), so a reader racing the off-Main startup decision never sees the default. */
+    val isSafeMode: Boolean get() = decideStartupMode()
 
     fun ensureInitialized() {
         if (initialized) return
