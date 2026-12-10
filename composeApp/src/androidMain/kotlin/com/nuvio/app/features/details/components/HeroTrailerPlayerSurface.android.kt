@@ -32,10 +32,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.player.PlatformPlaybackDataSourceFactory
 import com.nuvio.app.features.trailer.LetterboxDetector
 import com.nuvio.app.features.trailer.LetterboxSampler
 import com.nuvio.app.features.trailer.LetterboxTracker
+import com.nuvio.app.features.trailer.TrailerRequestHeaders
 import kotlinx.coroutines.delay
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -58,11 +60,12 @@ actual fun HeroTrailerPlayerSurface(
     val latestOnError = rememberUpdatedState(onError)
     var playerContainer by remember { mutableStateOf<HeroTrailerTextureContainer?>(null) }
 
-    val dataSourceFactory = remember(context) {
+    val dataSourceFactory = remember(context, sourceUrl, sourceAudioUrl) {
         PlatformPlaybackDataSourceFactory.create(
             context = context,
             streamUrl = sourceUrl,
-            defaultRequestHeaders = emptyMap(),
+            // Trailer requests name the app (Tuvora/<version>), never to an IPTV host: TrailerRequestHeaders.
+            defaultRequestHeaders = TrailerRequestHeaders.forSource(sourceUrl, sourceAudioUrl, AppVersionConfig.VERSION_NAME),
             defaultResponseHeaders = emptyMap(),
             useYoutubeChunkedPlayback = true,
         )
