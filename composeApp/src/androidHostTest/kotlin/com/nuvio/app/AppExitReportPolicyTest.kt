@@ -112,4 +112,13 @@ class AppExitReportPolicyTest {
         assertEquals("low_memory_kill", AppExitReportPolicy.reasonName(3, null))
         assertEquals(null, AppExitReportPolicy.reasonName(10, null))
     }
+
+    @Test
+    fun `a background anr is reported but only an anr on screen is filed as an issue`() {
+        assertEquals(AppExitReportPolicy.Outcome.Report(promote = false), AppExitReportPolicy.classify("anr", 230, null, ExitUiState.HEADLESS))
+        assertEquals(AppExitReportPolicy.Outcome.Report(promote = false), AppExitReportPolicy.classify("anr", 400, null, ExitUiState.HIDDEN))
+        assertEquals(AppExitReportPolicy.Outcome.Report(promote = true), AppExitReportPolicy.classify("anr", 100, null, ExitUiState.VISIBLE))
+        assertEquals(AppExitReportPolicy.Outcome.Report(promote = true), AppExitReportPolicy.classify("anr", 400, null, ExitUiState.UNKNOWN))
+        assertEquals(AppExitReportPolicy.Outcome.Report(promote = true), AppExitReportPolicy.classify("crash", 400, null, ExitUiState.HEADLESS))
+    }
 }

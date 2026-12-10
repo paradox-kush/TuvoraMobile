@@ -12,6 +12,7 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -92,17 +93,18 @@ object AvatarRepository {
         }
     }
 
-    suspend fun fetchAvatars() {
+    // 12-10 ANR study: callers run this from UI coroutines; the cached-payload and network decodes belong off Main.
+    suspend fun fetchAvatars() = withContext(Dispatchers.Default) {
         hydrateFromCacheIfNeeded()
         ensureMemberAccessObserver()
         if (standardLoaded && standardCatalog.isNotEmpty()) {
             publishCatalog()
-            return
+            return@withContext
         }
         fetchStandardCatalog()
     }
 
-    suspend fun refreshAvatars(force: Boolean = false) {
+    suspend fun refreshAvatars(force: Boolean = false) = withContext(Dispatchers.Default) {
         hydrateFromCacheIfNeeded()
         ensureMemberAccessObserver()
         if (force || isRefreshDue(lastStandardRefresh)) {

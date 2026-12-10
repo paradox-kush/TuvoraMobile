@@ -74,6 +74,21 @@ object AppExitReporter {
             }
         }
     }
+    /**
+     * One writer thread for every run-context write (12-10 ANR study). `apply()` parks each write in QueuedWork,
+     * which Android drains ON MAIN when a service or job stops or an Activity pauses — 16 TV ANRs sat in
+     * QueuedWork.processPendingWork. A `commit()` here is synchronous on this thread and leaves nothing queued;
+     * one thread keeps the writes in order.
+     */
+    private val prefsWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "app-exit-prefs").apply { isDaemon = true }
+    }
+
+    private fun android.content.SharedPreferences.Editor.commitOff() {
+        val editor = this
+        runCatching { prefsWriter.execute { runCatching { editor.commit() } } }
+    }
+
     private val diagnosticsSampler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "AppDiagnosticsSampler").apply { isDaemon = true }
     }
@@ -109,7 +124,7 @@ object AppExitReporter {
                 .putString(runKey(runStart, "route"), safeRoute)
                 .putString(runKey(runStart, "action"), "navigation")
                 .putLong(runKey(runStart, "context_at"), System.currentTimeMillis())
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "route_$safeRoute")
     }
@@ -133,7 +148,7 @@ object AppExitReporter {
                 .putLong(runKey(runStart, "pb_at"), now)
                 .putString(runKey(runStart, "action"), "playback")
                 .putLong(runKey(runStart, "context_at"), now)
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "playback_started")
     }
@@ -150,7 +165,7 @@ object AppExitReporter {
             if (runStart <= 0L) return
             val edit = prefs.edit().putBoolean(runKey(runStart, "ui_visible"), visible)
             if (visible) edit.putBoolean(runKey(runStart, "ui_shown"), true)
-            edit.apply()
+            edit.commitOff()
         }
     }
 
@@ -162,13 +177,21 @@ object AppExitReporter {
     fun recordStartKind(context: Context, kind: StartKind) {
         runCatching {
             val processAgeMs = android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
-            synchronized(lock) {
-                val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val runStart = prefs.getLong(KEY_CURRENT_RUN_START, 0L)
-                if (runStart <= 0L) return
-                val key = runKey(runStart, "start_kind")
-                if (!StartKindPolicy.shouldRecord(prefs.getString(key, null), processAgeMs)) return
-                prefs.edit().putString(key, kind.wire).apply()
+            val appContext = context.applicationContext
+            // Check and write on the writer thread: it runs every earlier write first, so "first claimant wins"
+            // sees a claim made a moment ago (a deferred commit is not visible to an immediate read).
+            prefsWriter.execute {
+                runCatching {
+                    synchronized(lock) {
+                        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        val runStart = prefs.getLong(KEY_CURRENT_RUN_START, 0L)
+                        if (runStart <= 0L) return@synchronized
+                        val key = runKey(runStart, "start_kind")
+                        if (StartKindPolicy.shouldRecord(prefs.getString(key, null), processAgeMs)) {
+                            prefs.edit().putString(key, kind.wire).commit()
+                        }
+                    }
+                }
             }
         }
     }
@@ -181,7 +204,7 @@ object AppExitReporter {
             prefs.edit()
                 .putBoolean(runKey(runStart, "playing"), false)
                 .putLong(runKey(runStart, "context_at"), System.currentTimeMillis())
-                .apply()
+                .commitOff()
         }
         recordMemorySnapshot(context, "playback_stopped")
     }
@@ -205,7 +228,7 @@ object AppExitReporter {
             removedStarts.forEach { removed ->
                 RUN_FIELDS.forEach { field -> edit.remove(runKey(removed, field)) }
             }
-            edit.apply()
+            edit.commitOff()
         }
     }
 
@@ -597,7 +620,7 @@ object AppExitReporter {
                             runKey(runStart, "mem_total_pss_max"),
                             maxOf(totalPssKb ?: 0L, prefs.getLong(runKey(runStart, "mem_total_pss_max"), 0L)),
                         )
-                        .apply()
+                        .commitOff()
                 }
             }
         }
@@ -660,7 +683,7 @@ object AppExitReporter {
                             sampledAtMs = now,
                         )
                     }
-                    edit.apply()
+                    edit.commitOff()
                 }
                 LogMpvLifecycle.write(
                     instanceId = instanceId,
@@ -775,7 +798,7 @@ object AppExitReporter {
                     sampledAtMs = now,
                 )
             }
-            edit.apply()
+            edit.commitOff()
         }
     }
 

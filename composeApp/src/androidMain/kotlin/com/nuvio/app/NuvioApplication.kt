@@ -62,7 +62,11 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // headless IptvRefreshWorker read isSafeMode with the store uninitialised and the mode
         // undecided → fail-open false, bypassing the safe-mode skip.
         com.nuvio.app.core.journal.StartupJournalStore.initialize(this)
-        com.nuvio.app.core.journal.StartupJournal.decideStartupMode()
+        // Off Main (12-10 ANR study: the journal's fsync + rename timed out headless starts on slow flash). Ordering
+        // still holds: every reader (isSafeMode, beginAttempt, markUiLaunchStarted) decides or waits on the same lock.
+        Thread({ com.nuvio.app.core.journal.StartupJournal.decideStartupMode() }, "startup-journal")
+            .apply { isDaemon = true }
+            .start()
         // Resolve the app-wide memory tier once, before anything sizes a cache from it. The OS's
         // own words (ActivityManager.isLowRamDevice / memoryClass) feed the neutral policy; a null
         // ActivityManager never happens in practice and falls to the bigger cache, as before.
