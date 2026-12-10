@@ -11,8 +11,11 @@ import io.ktor.http.Url
  * applies it the way it applies a stream's headers (Media3 data-spec default, libmpv `http-header-fields`).
  *
  * Never to an IPTV / own-source host or panel path (sync 18 owner rule): a trailer from there keeps the agent it sent
- * before, so the result is empty and the engine's own default stays. A trailer with a separate audio URL names the app
- * only when both URLs qualify, since one header set opens both. Pure; the panel predicate is injectable for tests.
+ * before, so the result is empty and the engine's own default stays. Never to YouTube media either ([isYouTubeHost]):
+ * `InAppYouTubeExtractor` impersonates YouTube's own clients, googlevideo is known to reject some agents with a 403,
+ * and its URLs are only proven to play with the engine's stock agent, so they get exactly what they got before this
+ * header existed. A trailer with a separate audio URL names the app only when both URLs qualify, since one header set
+ * opens both. Pure; the panel predicate is injectable for tests.
  */
 internal object TrailerRequestHeaders {
     fun forSource(
@@ -32,6 +35,15 @@ internal object TrailerRequestHeaders {
         if (!isHttp) return false
         val parsed = runCatching { Url(trimmed) }.getOrNull() ?: return false
         val host = PlaybackTlsPolicy.normalize(parsed.host) ?: return false
+        if (isYouTubeHost(host)) return false
         return AppUserAgentPolicy.shouldNameApp(null, host, parsed.encodedPath, isPanelHost)
+    }
+
+    /** YouTube's media and page hosts, and their subdomains: what the extractor hands the engine. */
+    private val youTubeHosts = listOf("googlevideo.com", "youtube.com", "ytimg.com", "youtube-nocookie.com")
+
+    internal fun isYouTubeHost(host: String): Boolean {
+        val h = host.trim().trimEnd('.').lowercase()
+        return youTubeHosts.any { h == it || h.endsWith(".$it") }
     }
 }
