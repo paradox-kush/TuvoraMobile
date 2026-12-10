@@ -62,6 +62,8 @@ object SupabaseProvider {
         ) {
             httpConfig {
                 install(BackendRateLimitPlugin) { coordinator = rateLimitCoordinator }
+                // Signed-in devices: a session revoked from another device is refused with a marked 401.
+                install(SessionRevocationPlugin)
                 install(HttpRequestRetry) {
                     // Two unrelated reasons to retry share one plugin instance, because installing
                     // HttpRequestRetry twice would just overwrite the first configuration:

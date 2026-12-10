@@ -137,6 +137,15 @@ private fun AccountSettingsBody(
             )
         }
 
+        // Fork slot (registered by FeatureWiring): this account's signed-in devices, each with Sign out. The current
+        // device's row opens this page's own sign-out confirm.
+        if ((authState as? AuthState.Authenticated)?.isAnonymous == false) {
+            com.nuvio.app.core.contracts.SignedInDevicesSectionAccess.current()?.SignedInDevices(
+                isTablet = isTablet,
+                onSignOutThisDevice = { showSignOutConfirm = true },
+            )
+        }
+
         if (canDeleteAccount) {
             DeleteAccountCard(
                 errorMessage = deleteErrorMessage,

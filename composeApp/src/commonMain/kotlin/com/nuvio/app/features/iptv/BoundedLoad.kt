@@ -89,6 +89,11 @@ enum class LoadSurface(val key: String, val stallMs: Long, val reportsEveryOutco
      * (DR-53, 3 minutes on phone). Not IPTV content; failures only.
      */
     ASSISTANT_SIGNER("assistant_signer", 20_000L, reportsEveryOutcome = false),
+    /**
+     * Settings › Account › Signed-in devices (features/devices): one list_my_sessions call. Not IPTV content;
+     * failures only.
+     */
+    SIGNED_IN_DEVICES("signed_in_devices", 20_000L, reportsEveryOutcome = false),
 }
 
 sealed interface LoadStatus {
@@ -241,7 +246,7 @@ object BoundedLoad {
         // Calendar loads are not IPTV content (a setup-code preview must not use up the one-time step).
         if (outcome is LoadOutcome.Loaded && surface != LoadSurface.SETTINGS && surface != LoadSurface.CALENDAR &&
             surface != LoadSurface.ASSISTANT_TURN && surface != LoadSurface.ASSISTANT_DEVICE_TOOL &&
-            surface != LoadSurface.ASSISTANT_SIGNER
+            surface != LoadSurface.ASSISTANT_SIGNER && surface != LoadSurface.SIGNED_IN_DEVICES
         ) {
             runCatching { TelemetryAccess.current().firstContentLoaded(surface.key) }
         }

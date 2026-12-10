@@ -35,6 +35,9 @@ class ArchitectureTest {
         "/features/announcements/", "/features/calendar/api/", "/features/calendar/internal/", "/features/sportsdetail/",
         // Tuvora Assistant (2026-12-04): absent upstream, so fork side; it reuses iptv's BoundedLoad.
         "/features/assistant/",
+        // Signed-in devices (2026-12-10): absent upstream, so fork side; reached from upstream's Account page only
+        // through core/contracts/SignedInDevices.kt.
+        "/features/devices/",
         "/core/analytics/", "/core/db/", "/core/diag/", "/core/memory/", "/core/rec/", "/core/telemetry/",
     )
     private val forkFiles = listOf("ImmersivePlaybackGate.kt")
@@ -50,7 +53,7 @@ class ArchitectureTest {
 
     // fork FEATURE refs (R2b) + fork-only core SUBSYSTEM refs (R2d — rec+memory get ports;
     // analytics+diag are DELIBERATELY EXEMPT: cross-cutting telemetry, accepted as thin diff).
-    private val forkRef = Regex("""\bcom\.nuvio\.app\.features\.(radar|iptv|epg|livetv|dev|announcements|calendar\.(?:api|internal)|recordings|sportsdetail|assistant)\.""")
+    private val forkRef = Regex("""\bcom\.nuvio\.app\.features\.(radar|iptv|epg|livetv|dev|announcements|calendar\.(?:api|internal)|recordings|sportsdetail|assistant|devices)\.""")
     private val forkCoreRef = Regex("""\bcom\.nuvio\.app\.core\.(rec|memory)\.""")
 
     // Strip block + WHOLE-LINE // comments only. A naive //.* eats the // in "https://…" literals and
