@@ -258,6 +258,22 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             liveStalled = false
         }
         val liveReconnectFailedMessage = stringResource(Res.string.player_live_reconnect_failed)
+        // B309/B315 backstop (bounded-load rule 3, same as LiveTvScreen): while the picture is stalled, a reconnect that
+        // tears the engine down emits no snapshot, so the incident clock is also ticked here and still ends in the
+        // terminal error with Retry. Runs only while stalled and composed; it makes no request.
+        LaunchedEffect(activeVideoId, liveStalled, isLiveStream) {
+            if (!isLiveStream || !liveStalled) return@LaunchedEffect
+            while (true) { // ends when the effect leaves composition (delay is cancellable); makes no request
+                kotlinx.coroutines.delay(1_000L)
+                if (freezeReconnector.onStallTick(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())) {
+                    liveStalled = false
+                    liveReconnectStatus = null
+                    liveReconnectFailed = true
+                    errorMessage = liveReconnectFailedMessage
+                    return@LaunchedEffect
+                }
+            }
+        }
         // Reset per source so a reconnect or source switch records a fresh start; the persisted
         // side of the breadcrumb is what says "died while streaming" on the next launch.
         val playbackStartRecorded = remember(playerSurfaceSourceUrl) { mutableStateOf(false) }
