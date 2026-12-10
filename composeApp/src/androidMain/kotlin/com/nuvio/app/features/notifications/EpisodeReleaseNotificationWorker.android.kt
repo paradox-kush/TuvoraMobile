@@ -18,6 +18,7 @@ class EpisodeReleaseNotificationWorker(
 ) : CoroutineWorker(appContext, workerParameters) {
 
     override suspend fun doWork(): Result {
+        com.nuvio.app.AppExitReporter.recordStartKind(applicationContext, com.nuvio.app.StartKind.EPISODE_NOTIFICATION_WORKER)
         // WorkManager can start this in a process with no Activity, where nothing has initialised the platform yet;
         // without a context the permission check below reads "not authorized" and the alert is silently dropped.
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)

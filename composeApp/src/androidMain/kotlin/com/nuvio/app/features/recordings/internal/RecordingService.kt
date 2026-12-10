@@ -36,6 +36,7 @@ open class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        com.nuvio.app.AppExitReporter.recordStartKind(this, com.nuvio.app.StartKind.RECORDING_SERVICE)
         lastStartId = startId
         val id = intent?.getStringExtra(AndroidRecordingAlarms.EXTRA_SCHEDULE_ID)?.takeIf { it.isNotBlank() }
         val port = RecordingsAccess.current()

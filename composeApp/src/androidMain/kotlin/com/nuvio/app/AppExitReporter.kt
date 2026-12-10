@@ -154,6 +154,25 @@ object AppExitReporter {
         }
     }
 
+    /**
+     * Persist which entry point started this process (`start_kind` on the next `app_exit`). First claimant
+     * within [StartKindPolicy.WINDOW_MS] of process start wins, so a job
+     * running inside a process the user opened is never named as its cause. Never throws.
+     */
+    fun recordStartKind(context: Context, kind: StartKind) {
+        runCatching {
+            val processAgeMs = android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+            synchronized(lock) {
+                val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val runStart = prefs.getLong(KEY_CURRENT_RUN_START, 0L)
+                if (runStart <= 0L) return
+                val key = runKey(runStart, "start_kind")
+                if (!StartKindPolicy.shouldRecord(prefs.getString(key, null), processAgeMs)) return
+                prefs.edit().putString(key, kind.wire).apply()
+            }
+        }
+    }
+
     fun recordPlaybackStopped(context: Context) {
         synchronized(lock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -320,6 +339,7 @@ object AppExitReporter {
             put("failed_app_build", run.versionCode)
             put("failed_run_started_at_ms", run.startedAtMs)
             run.lastRoute?.let { put("last_route", it) }
+            run.startKind?.let { put("start_kind", it) }
             run.lastAction?.let { put("last_action", it) }
             put("was_playing", run.wasPlaying)
             if (run.wasPlaying) {
@@ -478,6 +498,7 @@ object AppExitReporter {
                     uiTracked = prefs.getBoolean(runKey(startedAt, "ui_tracked"), false),
                     uiShown = prefs.getBoolean(runKey(startedAt, "ui_shown"), false),
                     uiVisible = prefs.getBoolean(runKey(startedAt, "ui_visible"), false),
+                    startKind = prefs.getString(runKey(startedAt, "start_kind"), null),
                     processInventory = prefs.getString(runKey(startedAt, "proc_inventory"), null),
                     processCount = prefs.getInt(runKey(startedAt, "proc_count"), -1)
                         .takeIf { it >= 0 },
@@ -787,6 +808,7 @@ object AppExitReporter {
         "mpv_id", "mpv_stage", "mpv_stage_at", "mpv_active", "mpv_waiting",
         "mpv_active_max", "mpv_destroy_wait", "mpv_history",
         "ui_tracked", "ui_shown", "ui_visible",
+        "start_kind",
     )
 
     private val MPV_WARNING_STAGES = setOf(
@@ -829,6 +851,8 @@ internal data class AppRunContext(
     val uiTracked: Boolean = false,
     val uiShown: Boolean = false,
     val uiVisible: Boolean = false,
+    /** Entry point that started the process (`StartKind.wire`); null for runs before this field existed. */
+    val startKind: String? = null,
     val processInventory: String? = null,
     val processCount: Int? = null,
     val topCpuProcess: String? = null,

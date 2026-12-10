@@ -17,7 +17,10 @@ class DownloadsTransferJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val runs = mutableMapOf<String, Job>()
 
-    override fun onStartJob(params: JobParameters): Boolean = startTransfer(params)
+    override fun onStartJob(params: JobParameters): Boolean {
+        com.nuvio.app.AppExitReporter.recordStartKind(this, com.nuvio.app.StartKind.DOWNLOADS_JOB)
+        return startTransfer(params)
+    }
 
     override fun onNetworkChanged(params: JobParameters) {
         val generation = params.extras.getString(AndroidDownloadScheduler.GENERATION) ?: return

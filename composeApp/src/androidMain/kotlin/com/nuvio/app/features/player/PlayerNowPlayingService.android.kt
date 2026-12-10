@@ -38,6 +38,7 @@ class PlayerNowPlayingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        com.nuvio.app.AppExitReporter.recordStartKind(this, com.nuvio.app.StartKind.NOW_PLAYING_SERVICE)
         val requestId = intent
             ?.takeIf { it.action == ACTION_START_FOREGROUND }
             ?.getLongExtra(EXTRA_REQUEST_ID, NO_REQUEST_ID)
