@@ -54,7 +54,7 @@ object StalkerArchiveLink {
 /** What one `create_link` came back with: the playable [url], or why there is none. */
 data class StalkerArchiveAnswer(val url: String?, val error: StalkerArchiveLink.LinkError)
 
-/** Why a Stalker replay did not play. Every one is shown with Retry; Retry is always a FRESH create_link. */
+/** Why a Stalker replay did not play. Each is shown with Retry (a FRESH create_link) except [NOTHING_TO_PLAY] (DR-65). */
 enum class StalkerReplayFailure {
     /** The portal's session cap: another device is streaming. */
     SESSION_LIMIT,

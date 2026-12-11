@@ -1844,7 +1844,7 @@ fun LiveTvScreen(
                     }
                     hasError -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         ErrorPill(
-                            colors.danger, onRetry,
+                            colors.danger, onRetry.takeIf { ReplayOpenPolicy.offersRetry(replayFailure) },
                             reason = liveFailureReasonText(failureReason),
                             failureCode = LiveTvFailureReasonPolicy.telemetryCode(baseFailureCode, failureReason),
                             message = replayFailureMessage,
@@ -2489,7 +2489,7 @@ private fun liveFailureReasonText(reason: LiveTvFailureReasonPolicy.Reason): Str
 }
 
 @Composable
-private fun ErrorPill(danger: Color, onRetry: () -> Unit, message: String? = null, failureCode: String? = null, reason: String? = null) {
+private fun ErrorPill(danger: Color, onRetry: (() -> Unit)?, message: String? = null, failureCode: String? = null, reason: String? = null) {
     val sender = rememberReportSender()
     Row(
         horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
@@ -2502,12 +2502,13 @@ private fun ErrorPill(danger: Color, onRetry: () -> Unit, message: String? = nul
                 .weight(1f, fill = false)
                 .clip(RoundedCornerShape(NuvioTokens.Radius.md))
                 .background(Color.Black.copy(alpha = 0.6f))
-                .clickable(onClick = onRetry)
+                // No Retry (null) = the message stands alone: nothing to press (DR-65, "no recording").
+                .then(if (onRetry != null) Modifier.clickable(onClick = onRetry) else Modifier)
                 .padding(horizontal = NuvioTokens.Space.s16, vertical = NuvioTokens.Space.s10),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
         ) {
-            Icon(Icons.Filled.Refresh, contentDescription = null, tint = danger)
+            if (onRetry != null) Icon(Icons.Filled.Refresh, contentDescription = null, tint = danger)
             Column {
                 Text(
                     // A replay that never started explains itself; every other failure keeps the short tap-to-retry line.

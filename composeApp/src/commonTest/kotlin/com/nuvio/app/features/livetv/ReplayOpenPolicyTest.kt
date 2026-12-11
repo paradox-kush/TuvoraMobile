@@ -114,4 +114,14 @@ class ReplayOpenPolicyTest {
         assertNull(ReplayOpenPolicy.failureLine(null, "News") { t, r -> "$t $r" }, "no reason keeps the generic pill")
         assertEquals("Why", ReplayOpenPolicy.failureLine("Why", "") { t, r -> "$t $r" }, "no title falls back to the reason alone")
     }
+
+    @Test
+    fun `a no-recording refusal offers no Retry and every other failure keeps it`() {
+        // DR-65 (proposed) / UX281: asking again cannot make a recording appear; TV already shows none.
+        assertFalse(ReplayOpenPolicy.offersRetry(StalkerReplayFailure.NOTHING_TO_PLAY))
+        StalkerReplayFailure.entries.filter { it != StalkerReplayFailure.NOTHING_TO_PLAY }.forEach {
+            assertTrue(ReplayOpenPolicy.offersRetry(it), "$it keeps Retry")
+        }
+        assertTrue(ReplayOpenPolicy.offersRetry(null), "a live or unexplained failure keeps Retry")
+    }
 }
