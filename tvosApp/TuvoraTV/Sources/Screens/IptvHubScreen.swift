@@ -63,7 +63,7 @@ struct IptvHubScreen: View {
                                         : "This playlist has no categories in this section. Try again, pick another section, or add a different playlist.",
                                       retry: { TvIptvBrowse.shared.retryEmpty() }, retryTakesFocus: true,
                                       takesFocus: TvIptvEntryFocus.shared.messageClaimsFocus(viewerMoved: viewerMoved),
-                                      actionTitle: "Add Playlist", actionId: "iptv.empty.addPlaylist",
+                                      actionTitle: "Add playlist", actionId: "iptv.empty.addPlaylist",
                                       action: { openAddPlaylist(setupCode: false) })
                 } else if hub.section == .live {
                     LiveGuideView(accountId: hub.selectedAccountId ?? hub.accounts[0].id,
@@ -1952,7 +1952,7 @@ private struct ReplayFailedDialog: View {
                 }
                 .focusSection()
             } else {
-                NuvioDialog(title: title.map { "Couldn\u{2019}t open \u{2018}\($0)\u{2019}" } ?? "Couldn\u{2019}t open this replay",
+                NuvioDialog(title: title.map { String(format: L("Couldn\u{2019}t open \u{2018}%@\u{2019}"), $0) } ?? "Couldn\u{2019}t open this replay",
                             subtitle: reason ?? "The provider didn\u{2019}t answer in time.",
                             width: dp(460)) {
                     SettingsDialogButton(title: "Retry", primary: true, fullWidth: true, initialFocus: true, action: onRetry)

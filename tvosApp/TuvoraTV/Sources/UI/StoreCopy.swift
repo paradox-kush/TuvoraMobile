@@ -18,7 +18,7 @@ enum StoreCopy {
     static func emptyHomeMessage(_ hint: TvEmptyHomeHint) -> String {
         switch hint {
         case .addPlaylist: return "Add your IPTV playlist in Settings to see your channels, movies, and series here."
-        case .playlistInIptvTab: return "Your playlist's channels, movies, and series are in IPTV, and Search finds them too."
+        case .playlistInIptvTab: return "Your playlist\u{2019}s channels, movies, and series are in IPTV, and Search finds them too."
         default: return "Install add-ons or add a playlist to fill your home screen."
         }
     }

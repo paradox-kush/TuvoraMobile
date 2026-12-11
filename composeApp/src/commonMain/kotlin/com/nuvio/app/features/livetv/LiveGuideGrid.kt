@@ -1,5 +1,7 @@
 package com.nuvio.app.features.livetv
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -447,10 +449,12 @@ private fun GuideRow(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = accent,
                                 fontWeight = FontWeight.SemiBold,
+                                // F5 has no inline phone/desktop component yet: keep a 48 dp target and a button role.
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(NuvioTokens.Radius.md))
                                     .border(NuvioTokens.Border.thin, accent.copy(alpha = 0.55f), RoundedCornerShape(NuvioTokens.Radius.md))
-                                    .clickable(onClick = onRetryHistory)
+                                    .clickable(role = Role.Button, onClick = onRetryHistory)
                                     .padding(horizontal = NuvioTokens.Space.s10, vertical = NuvioTokens.Space.s4),
                             )
                         }

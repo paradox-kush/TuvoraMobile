@@ -1321,7 +1321,7 @@ private struct PlaylistFormDialog: View {
 
     var body: some View {
         let validating = xtream?.isValidating ?? false
-        NuvioDialog(title: form.editing != nil ? "Edit Playlist" : "Add Playlist",
+        NuvioDialog(title: form.editing != nil ? "Edit playlist" : "Add playlist",
                     subtitle: form.editing != nil ? PlaylistCopy.formSubtitleEdit : PlaylistCopy.formSubtitleAdd,
                     width: dp(760)) {
             VStack(alignment: .leading, spacing: dp(16)) {
@@ -1353,7 +1353,7 @@ private struct PlaylistFormDialog: View {
                 SettingsHelperText(text: "Periodically check this playlist for new movies and series.")
                 SettingsHelperText(text: "Tuvora does not provide any channels, movies, or series. All content comes from the playlist you add here, and you must have a valid subscription with that provider.")
 
-                AddPlaylistButton(label: validating ? "Verifying…" : (form.editing != nil ? "Save changes" : "Add Playlist"),
+                AddPlaylistButton(label: validating ? "Verifying…" : (form.editing != nil ? "Save changes" : "Add playlist"),
                                   enabled: TvPlaylistFormPolicy.shared.canSubmit(form: form.kotlin)) { submit() }
                     .accessibilityIdentifier("playlist.submit")
 

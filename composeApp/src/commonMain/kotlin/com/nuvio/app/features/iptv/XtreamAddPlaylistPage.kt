@@ -496,9 +496,10 @@ private fun DuplicatePlaylistDialog(
         message = lead + " " + stringResource(Res.string.iptv_duplicate_body_keep),
     ) {
         DialogButtons {
+            // Catalog E2 / style guide 12.2: Cancel first, the primary action last (as on TV and Apple TV).
+            DialogButton(text = stringResource(Res.string.iptv_duplicate_cancel), onClick = onDismiss, style = DialogButtonStyle.Secondary)
             DialogButton(text = stringResource(Res.string.iptv_duplicate_open), onClick = onOpen, style = DialogButtonStyle.Secondary)
             DialogButton(text = stringResource(Res.string.iptv_duplicate_update), onClick = onUpdate, style = DialogButtonStyle.Primary)
-            DialogButton(text = stringResource(Res.string.iptv_duplicate_cancel), onClick = onDismiss, style = DialogButtonStyle.Secondary)
         }
     }
 }
