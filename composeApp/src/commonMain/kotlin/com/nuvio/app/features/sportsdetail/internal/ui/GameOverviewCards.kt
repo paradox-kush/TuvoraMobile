@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.sportsdetail.internal.ChartMarker
 import com.nuvio.app.features.sportsdetail.internal.ChartMarkers
+import com.nuvio.app.features.sportsdetail.internal.WinChanceRange
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
@@ -165,13 +166,14 @@ private fun WinChart(
         seen = markers.size
     }
     val hasDividers = dividers.isNotEmpty()
+    val range = remember(points) { WinChanceRange.forPlot(points) }
     // The line is built once per series and size (drawWithCache); a frame only draws it plus the newest segment. A new series makes a new modifier.
-    val drawer = remember(points, reference, markers, dividers, palette, color, mid, faint, labelStyle, hasDividers) {
+    val drawer = remember(points, range, reference, markers, dividers, palette, color, mid, faint, labelStyle, hasDividers) {
         Modifier.drawWithCache {
             val w = size.width
             val h = size.height - if (hasDividers) 16.dp.toPx() else 0f
             fun px(i: Int) = if (points.size == 1) 0f else w * i / (points.size - 1)
-            fun py(v: Float) = h * (1f - v)
+            fun py(v: Float) = h * (1f - range.fractionOf(v))
             val base = Path()
             base.moveTo(px(0), py(points[0]))
             for (i in 1 until points.lastIndex) base.lineTo(px(i), py(points[i]))
@@ -182,7 +184,16 @@ private fun WinChart(
                     val t = measurer.measure(label, labelStyle)
                     drawText(t, topLeft = Offset((x - t.size.width / 2f).coerceIn(0f, w - t.size.width), h + 2.dp.toPx()))
                 }
-                drawLine(mid, Offset(0f, py(reference)), Offset(w, py(reference)), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+                // Top and bottom gridlines state the zoom (DR-67); the even-chance line is drawn only when it lies inside the window.
+                drawLine(faint, Offset(0f, 0f), Offset(w, 0f), strokeWidth = 1f)
+                drawLine(faint, Offset(0f, h), Offset(w, h), strokeWidth = 1f)
+                if (range.contains(reference)) {
+                    drawLine(mid, Offset(0f, py(reference)), Offset(w, py(reference)), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+                }
+                val topLabel = measurer.measure("${range.high}%", labelStyle)
+                val bottomLabel = measurer.measure("${range.low}%", labelStyle)
+                drawText(topLabel, topLeft = Offset(0f, 1.dp.toPx()))
+                drawText(bottomLabel, topLeft = Offset(0f, h - bottomLabel.size.height - 1.dp.toPx()))
                 var endX = px(0); var endY = py(points[0])
                 drawPath(base, color, style = Stroke(width = 3f))
                 if (points.size > 1) {
