@@ -72,7 +72,7 @@ import nuvio.composeapp.generated.resources.provider_setup_continue
 import nuvio.composeapp.generated.resources.provider_setup_enter_other_code
 import nuvio.composeapp.generated.resources.provider_setup_paste
 import nuvio.composeapp.generated.resources.provider_setup_preview_account
-import nuvio.composeapp.generated.resources.provider_setup_preview_addons
+import nuvio.composeapp.generated.resources.provider_setup_preview_addons_count
 import nuvio.composeapp.generated.resources.provider_setup_preview_label
 import nuvio.composeapp.generated.resources.provider_setup_preview_loading
 import nuvio.composeapp.generated.resources.provider_setup_preview_playlists
@@ -81,6 +81,7 @@ import nuvio.composeapp.generated.resources.provider_setup_section_title
 import nuvio.composeapp.generated.resources.provider_setup_nothing_added_toast
 import nuvio.composeapp.generated.resources.provider_setup_skipped_login_toast
 import nuvio.composeapp.generated.resources.provider_setup_skipped_url_toast
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -343,9 +344,10 @@ private fun PreviewReady(
             // Store builds never show add-ons (AddonSourcePolicy); the redeem still adds them server-side.
             if (AppFeaturePolicy.addonsEnabled && preview.addons.isNotEmpty()) {
                 if (preview.playlists.isNotEmpty()) SettingsGroupDivider(isTablet = isTablet)
+                // The server names the first few and sends the total: "12 add-ons" / "a, b, c…".
                 PreviewRow(
-                    title = stringResource(Res.string.provider_setup_preview_addons),
-                    description = preview.addons.joinToString(", "),
+                    title = pluralStringResource(Res.plurals.provider_setup_preview_addons_count, preview.addonsTotal, preview.addonsTotal),
+                    description = preview.addonNamesLine(),
                     isTablet = isTablet,
                 )
             }
