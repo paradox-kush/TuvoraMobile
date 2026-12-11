@@ -156,6 +156,11 @@ final class DeepLinkCenter: ObservableObject {
     @Published var pendingLive: LiveDeepLink?
     /// The IPTV hub's empty state asked for the setup-code screen: the shell switches to Settings, which opens it.
     @Published var openSetupCode = false
+    /// B290 / UX-3: the IPTV hub's "Add playlist" asked for the playlist FORM (the setup-code screen has its own button).
+    @Published var openPlaylistForm = false
+    /// B290: the add flow was opened from the IPTV tab, so leaving it returns there. Set by the hub next to the open
+    /// request and consumed by Settings when it opens the flow; the other openers (Home) leave it false.
+    var addPlaylistFromHub = false
     /// The empty Home's "Open IPTV" action (a playlist exists, it just lives in the IPTV tab): the shell switches tabs.
     @Published var openIptvTab = false
     /// A watch-party link (tuvora://party/<code>): the shell opens Settings › Watch party with the code typed in.

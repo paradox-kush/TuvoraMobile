@@ -318,9 +318,14 @@ struct NuvioStateMessage: View {
     var actionTitle: String? = nil
     var actionId: String = ""
     var action: (() -> Void)? = nil
+    /// B290: a third button under the second action (the empty IPTV hub: "Add playlist", then "I have a setup code").
+    var extraActionTitle: String? = nil
+    var extraActionId: String = ""
+    var extraAction: (() -> Void)? = nil
     @Environment(\.nuvio) private var colors
     @FocusState private var focused: Bool
     @FocusState private var actionFocused: Bool
+    @FocusState private var extraActionFocused: Bool
 
     var body: some View {
         VStack(spacing: dp(12)) {
@@ -354,6 +359,20 @@ struct NuvioStateMessage: View {
                 .accessibilityIdentifier(actionId)
                 .padding(.top, dp(8))
                 .onAppear { if takesFocus && !(retryTakesFocus && retry != nil) { DispatchQueue.main.async { actionFocused = true } } }
+            }
+            if let extraActionTitle, let extraAction {
+                Button(action: extraAction) {
+                    Text(ui: extraActionTitle).font(NuvioType.labelLargeSemi)
+                        .foregroundStyle(extraActionFocused ? colors.onSecondary : colors.textPrimary)
+                        .padding(.horizontal, dp(24)).padding(.vertical, dp(10))
+                        .background(Capsule().fill(extraActionFocused ? colors.secondary : Color.clear))
+                        .overlay(Capsule().stroke(extraActionFocused ? colors.secondary : colors.border, lineWidth: NuvioTokens.Stroke.focus))
+                }
+                .buttonStyle(PlainNoChromeButtonStyle())
+                .focused($extraActionFocused)
+                .reportsFocus(extraActionFocused)
+                .accessibilityIdentifier(extraActionId)
+                .padding(.top, dp(8))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

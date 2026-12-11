@@ -3,6 +3,7 @@ package com.tuvora.tvos.screens
 import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.features.iptv.ManagedInfoRepository
 import com.nuvio.app.features.iptv.PlaylistActionsPolicy
+import com.nuvio.app.features.iptv.PlaylistDuplicatePolicy
 import com.nuvio.app.features.iptv.PlaylistAction
 import com.nuvio.app.features.iptv.XtreamAccount
 import com.nuvio.app.features.iptv.XtreamRepository
@@ -11,6 +12,8 @@ import com.nuvio.app.features.iptv.match.XtreamMatchIndex
 import com.nuvio.app.features.player.AvailableLanguageOptions
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.navigation.AddPlaylistExitPolicy
+import com.nuvio.app.navigation.AddPlaylistOrigin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +48,36 @@ object TvPlaylists {
         }
     }
 
+    /**
+     * UX360 / DR-64: the saved playlist an ADD of [form] would silently replace (same login), or null. The Apple TV form
+     * asks (Open it / Update it / Cancel) before it calls [add]; a provider-managed playlist keeps its own guard in [add].
+     */
+    fun duplicateOf(form: TvPlaylistForm): TvDuplicatePlaylist? {
+        val input = TvPlaylistFormPolicy.toInput(form) ?: return null
+        val existing = XtreamRepository.duplicateOf(input) ?: return null
+        val accounts = XtreamRepository.uiState.value.accounts
+        return TvDuplicatePlaylist(
+            accountId = existing.id,
+            displayName = PlaylistDuplicatePolicy.displayName(existing, accounts),
+            kind = when (PlaylistDuplicatePolicy.kindOf(existing)) {
+                PlaylistDuplicatePolicy.Kind.STALKER -> "stalker"
+                PlaylistDuplicatePolicy.Kind.M3U -> "m3u"
+                PlaylistDuplicatePolicy.Kind.XTREAM -> "xtream"
+            },
+        )
+    }
+
+    /** "Update it": the EDIT path on the saved playlist (keeps its name unless the form's Name was filled in). */
+    fun updateDuplicate(accountId: String, form: TvPlaylistForm, onResult: (Boolean) -> Unit) {
+        val existing = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == accountId }
+        val input = TvPlaylistFormPolicy.toInput(form)
+        if (existing == null || input == null) {
+            onResult(false)
+            return
+        }
+        XtreamRepository.updateDuplicate(existing, input, onResult)
+    }
+
     fun edit(accountId: String, form: TvPlaylistForm, onResult: (Boolean) -> Unit) {
         // A managed playlist (one a provider installed) is edited from the PULLED account so no provider-owned
         // field can change a byte and silently detach it (ManagedEditPolicy; contract section 6).
@@ -72,6 +105,21 @@ object TvPlaylists {
     fun rematch(accountId: String) {
         scope.launch { XtreamMatchIndex.distrustNegativeMappings(accountId) }
     }
+}
+
+/** UX360: the saved playlist an add collided with, as the Apple TV dialog needs it (`kind` is `stalker`, `xtream` or `m3u`). */
+data class TvDuplicatePlaylist(val accountId: String, val displayName: String, val kind: String)
+
+/**
+ * B290: the shared exit policy for the Add playlist flow, as one Boolean for the Settings screen: whether leaving the flow
+ * returns to the IPTV tab (it was opened from there and this is its first screen) rather than to Settings.
+ */
+object TvAddPlaylistExit {
+    fun returnsToHub(fromHub: Boolean, atFlowRoot: Boolean): Boolean =
+        AddPlaylistExitPolicy.onExit(
+            if (fromHub) AddPlaylistOrigin.HUB else AddPlaylistOrigin.SETTINGS,
+            atFlowRoot,
+        ) == AddPlaylistExitPolicy.Exit.RETURN_TO_HUB
 }
 
 /** Small Settings actions whose shared entry points are internal or need a profile id. */

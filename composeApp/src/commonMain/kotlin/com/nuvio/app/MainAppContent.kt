@@ -4,6 +4,7 @@ import com.nuvio.app.navigation.LiveTvRoute
 import com.nuvio.app.navigation.CalendarRoute
 import com.nuvio.app.navigation.EpisodeScheduleRoute
 import com.nuvio.app.navigation.IptvHubRequest
+import com.nuvio.app.navigation.AddPlaylistOrigin
 import com.nuvio.app.navigation.SettingsPageRequest
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.player.ImmersivePlaybackGate
@@ -1839,14 +1840,17 @@ internal fun MainAppContent(
                                 onIptvAddProvider = {
                                     // activateTab, not selectedTab: iOS has no Settings tab to
                                     // select, so only activateTab reaches its cover.
-                                    SettingsPageRequest.request("Iptv")
+                                    // UX-3 / B290: "Add playlist" opens the form itself, and Back from it
+                                    // returns to the IPTV tab (origin HUB), not to Settings.
+                                    SettingsPageRequest.request("IptvAddPlaylist", AddPlaylistOrigin.HUB)
                                     activateTab(AppScreenTab.Settings)
                                 },
                                 onIptvEnterSetupCode = {
                                     SetupCodeEntryAccess.current()?.prepareCodeEntryPage()
-                                    SettingsPageRequest.request("IptvAddPlaylist")
+                                    SettingsPageRequest.request("IptvAddPlaylist", AddPlaylistOrigin.HUB)
                                     activateTab(AppScreenTab.Settings)
                                 },
+                                onSettingsReturnToHub = { activateTab(AppScreenTab.Iptv) },
                                 onOpenSportsTab = { activateTab(AppScreenTab.Sports) },
                                 onPlayLiveChannel = { contentId ->
                                     val item = com.nuvio.app.core.contracts.LivePlaybackAccess.current().channelInfoFor(contentId)
@@ -2198,6 +2202,7 @@ internal fun MainAppContent(
                         onTestUpdateBanner = if (
                             AppFeaturePolicy.inAppUpdaterEnabled && AppUpdaterPlatform.isDebugBuild
                         ) appUpdaterController::showDebugTestUpdate else null,
+                        onReturnToHub = { activateTab(AppScreenTab.Iptv) },
                     )
                 }
                 entry<DownloadsRoute> { route ->

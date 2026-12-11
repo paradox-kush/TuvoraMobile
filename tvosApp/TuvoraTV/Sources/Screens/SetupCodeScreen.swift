@@ -62,6 +62,23 @@ struct SetupCodeScreen: View {
             if phase == .done { openIfReady() }
         }
         .onChange(of: state.typed) { _, text in if !text.isEmpty { typedHere = true } }
+        // B290: ONE exit path for the whole screen (it used to be a handler on the preview pane that only cancelled,
+        // next to the dialog host's own pop). Preview: back one step to typing a code. Anywhere else: leave the flow;
+        // the dialog host then returns to the IPTV tab when the hub opened it.
+        .onExitCommand { exitSetup() }
+    }
+
+    private func exitSetup() {
+        switch state.phase {
+        case .preview:
+            TvProviderSetup.shared.cancel()
+        case .done:
+            TvProviderSetup.shared.finish()
+            dialogs.pop()
+        default:
+            TvProviderSetup.shared.cancel()
+            dialogs.pop()
+        }
     }
 
     // MARK: Left - not focusable
@@ -268,7 +285,6 @@ struct SetupCodeScreen: View {
             .padding(.top, dp(6))
             .focusSection()
         }
-        .onExitCommand { TvProviderSetup.shared.cancel() }
     }
 
     private var selectedProfileName: String {

@@ -264,6 +264,12 @@ struct MainShell: View {
             contentFocus.expectContentFocus()
             destination = .settings
         }
+        // B290: the IPTV hub's "Add playlist" opens the playlist form in Settings (Settings consumes the flag).
+        .onReceive(DeepLinkCenter.shared.$openPlaylistForm) { open in
+            guard open else { return }
+            contentFocus.expectContentFocus()
+            destination = .settings
+        }
         .onReceive(DeepLinkCenter.shared.$openIptvTab) { open in
             guard open else { return }
             DeepLinkCenter.shared.openIptvTab = false
