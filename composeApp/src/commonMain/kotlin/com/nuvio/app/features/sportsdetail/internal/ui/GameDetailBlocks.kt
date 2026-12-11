@@ -71,6 +71,9 @@ import com.nuvio.app.features.sportsdetail.api.VersusHeader
 import com.nuvio.app.features.sportsdetail.api.WatchOffer
 import com.nuvio.app.features.sportsdetail.api.WatchUi
 import com.nuvio.app.features.sportsdetail.api.WinProbabilityBlock
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_settings_page_iptv_add_playlist
+import org.jetbrains.compose.resources.stringResource
 
 /** Back control that shows on every platform (the shared NuvioBackButton hides itself under iOS native navigation, which this overlay does not have). */
 @Composable
@@ -189,7 +192,7 @@ internal fun WatchCard(
                 WatchUi.NoPlaylist -> Column {
                     Text("Add an IPTV playlist to find and watch this game on your channels.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)
                     Spacer(Modifier.height(NuvioTokens.Space.s8))
-                    NuvioPrimaryButton("Add IPTV playlist", onClick = onAddPlaylist)
+                    NuvioPrimaryButton(stringResource(Res.string.compose_settings_page_iptv_add_playlist), onClick = onAddPlaylist)
                 }
                 WatchUi.NoMatch -> Column {
                     Text("None of your channels list this game yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.nuvio.colors.textSecondary)

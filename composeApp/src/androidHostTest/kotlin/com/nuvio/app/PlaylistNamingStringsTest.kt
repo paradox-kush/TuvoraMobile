@@ -42,4 +42,19 @@ class PlaylistNamingStringsTest {
         assertEquals("Copies of %1\$s", s["compose_livetv_sources_title"])
         assertTrue("source" !in s.getValue("compose_livetv_sources_hint"), "hint")
     }
+
+    @Test
+    fun `no fork string uses the wrong noun for a level`() {
+        // UX390 / DR-41: IPTV is the section (never "the IPTV tab"); a playlist is not an account or a source.
+        val rel = "src/commonMain/composeResources/values"
+        val cwd = File(System.getProperty("user.dir"))
+        val dir = listOf(File(cwd, rel), File(cwd, "composeApp/$rel")).firstOrNull { it.isDirectory } ?: error("values not found")
+        val entry = Regex("""<string\s+name="([^"]+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
+        val bad = Regex("""IPTV tab|IPTV account|IPTV provider|Xtream account""", RegexOption.IGNORE_CASE)
+        listOf("strings.xml", "strings_provider_setup.xml").map { File(dir, it) }.filter { it.isFile }.forEach { f ->
+            entry.findAll(f.readText()).forEach { m ->
+                assertTrue(!bad.containsMatchIn(m.groupValues[2]), "${m.groupValues[1]} says '${m.groupValues[2]}'")
+            }
+        }
+    }
 }

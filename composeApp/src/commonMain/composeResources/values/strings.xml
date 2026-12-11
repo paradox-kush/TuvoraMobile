@@ -2899,7 +2899,7 @@
     <string name="compose_settings_page_discord">Join the Discord</string>
     <string name="compose_settings_root_discord_description">Setup help, feature ideas and release news</string>
     <string name="compose_settings_page_iptv">IPTV playlists</string>
-    <string name="compose_settings_page_iptv_add_playlist">Add Playlist</string>
+    <string name="compose_settings_page_iptv_add_playlist">Add playlist</string>
     <string name="compose_settings_page_iptv_edit_playlist">Edit Playlist</string>
     <string name="compose_settings_page_iptv_content">Content &amp; Categories</string>
     <string name="compose_settings_page_iptv_category_checklist">Categories</string>
@@ -2913,9 +2913,9 @@
     <string name="settings_playback_picture_in_picture_blocked_description">Android is blocking Picture-in-Picture for Tuvora, so playback continues as audio only. Tap to allow it.</string>
     <string name="theme_marigold">Marigold</string>
     <string name="home_empty_iptv_hint_title">No content yet</string>
-    <string name="home_empty_iptv_hint_message">Open the IPTV tab and choose Add playlist.</string>
+    <string name="home_empty_iptv_hint_message">Open IPTV and choose Add playlist.</string>
     <string name="discover_empty_playlist_only_title">Nothing to discover yet</string>
-    <string name="discover_empty_playlist_only_message">Your playlist's movies and series are in the IPTV tab, and Search finds them too.</string>
+    <string name="discover_empty_playlist_only_message">Your playlist's movies and series are in IPTV, and Search finds them too.</string>
     <string name="streams_empty_no_playlist_match_message">None of your playlists have this title.</string>
     <string name="profile_save_failed">Couldn't save your changes. Check your connection and try again.</string>
     <string name="profile_upload_photo">Upload a photo</string>
@@ -2982,7 +2982,10 @@
     <string name="media_server_row_recently_added">Recently Added · %1$s</string>
     <string name="media_server_search_movies">Movies · %1$s</string>
     <string name="media_server_search_series">TV Shows · %1$s</string>
-    <string name="provider_source_resolve_failed">Could not open this source. Try again or choose another source.</string>
+    <string name="compose_iptv_hub_disabled_title">No IPTV playlists enabled</string>
+    <string name="compose_iptv_hub_disabled_message">Your playlists are still saved. Turn them on in Sources on this device, or open playlist settings.</string>
+    <string name="compose_iptv_hub_disabled_action">Manage playlists</string>
+    <string name="provider_source_resolve_failed">Couldn’t open this copy. Retry, or choose another copy.</string>
     <string name="provider_source_session_limit">Your provider says too many screens are in use</string>
     <string name="provider_source_nothing_to_play">The portal has nothing to play for this title</string>
     <string name="provider_source_unreachable">Can’t reach this playlist’s server. Check your connection, then retry.</string>
@@ -2994,7 +2997,7 @@
     <string name="recordings_section_done">Done</string>
     <string name="recordings_section_failed">Failed</string>
     <string name="recordings_empty_title">Nothing recorded yet</string>
-    <string name="recordings_empty_body">Recordings are programmes saved to this device from your IPTV provider’s catch-up archive, so you can watch them later without a connection. To make one, open Live TV, press and hold a programme in the guide and tap Record. No tapes to rewind.</string>
+    <string name="recordings_empty_body">Recordings are programmes saved to this device from your provider’s catch-up archive, so you can watch them later without a connection. To make one, open Live TV, press and hold a programme in the guide and tap Record. No tapes to rewind.</string>
     <string name="recordings_loading">Opening your recordings…</string>
     <string name="recordings_load_failed">Couldn’t read your recordings. Nothing was deleted.</string>
     <string name="recordings_load_timed_out">Reading your recordings is taking too long.</string>

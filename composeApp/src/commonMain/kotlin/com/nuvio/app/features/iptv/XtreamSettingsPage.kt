@@ -28,6 +28,7 @@ import nuvio.composeapp.generated.resources.provider_managed_row_day
 import nuvio.composeapp.generated.resources.provider_managed_row_days
 import nuvio.composeapp.generated.resources.provider_managed_row_expired
 import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.compose_settings_page_iptv_add_playlist
 
 /**
  * Xtream IPTV accounts page. "Add Playlist" opens the full form sub-page (SettingsPage.IptvAddPlaylist);
@@ -79,7 +80,7 @@ internal fun LazyListScope.xtreamSettingsContent(
         SettingsSection(title = "IPTV playlists", isTablet = isTablet) {
             SettingsGroup(isTablet = isTablet) {
                 SettingsNavigationRow(
-                    title = "Add Playlist",
+                    title = stringResource(Res.string.compose_settings_page_iptv_add_playlist),
                     description = "Xtream, M3U, Stalker or a setup code — with EPG, DNS & auto-refresh",
                     isTablet = isTablet,
                     onClick = onAddPlaylist,

@@ -86,6 +86,7 @@ import com.nuvio.app.features.settings.SettingsSwitchRow
 import com.nuvio.app.features.settings.SettingsSection
 import com.nuvio.app.features.settings.SettingsSecretTextField
 import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.provider_setup_source_xtream
 
 /**
  * Which playlist the "Add Playlist" form is editing — set right before navigating to
@@ -576,7 +577,7 @@ private fun XtreamFieldsSection(
     onNameChange: (String) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    SettingsSection(title = "Xtream Account", isTablet = isTablet) {
+    SettingsSection(title = stringResource(Res.string.provider_setup_source_xtream), isTablet = isTablet) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -127,6 +127,9 @@ import nuvio.composeapp.generated.resources.media_movies
 import nuvio.composeapp.generated.resources.media_series
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.compose_iptv_hub_disabled_title
+import nuvio.composeapp.generated.resources.compose_iptv_hub_disabled_message
+import nuvio.composeapp.generated.resources.compose_iptv_hub_disabled_action
 
 /**
  * Top-level IPTV browse surface: an account selector, Movies/Series section chips, and lazily
@@ -1151,11 +1154,11 @@ private fun XtreamHubNoPlaylistState(hasConfiguredAccounts: Boolean, onAddProvid
                 .padding(horizontal = sectionPadding, vertical = NuvioTokens.Space.s16),
         ) {
             HomeEmptyStateCard(
-                title = if (hasConfiguredAccounts) "No IPTV playlists enabled" else stringResource(Res.string.compose_iptv_hub_no_provider_title),
-                message = if (hasConfiguredAccounts) "Your playlists are still saved. Check Sources on this device or manage their account settings." else stringResource(Res.string.compose_iptv_hub_no_provider_message),
+                title = if (hasConfiguredAccounts) stringResource(Res.string.compose_iptv_hub_disabled_title) else stringResource(Res.string.compose_iptv_hub_no_provider_title),
+                message = if (hasConfiguredAccounts) stringResource(Res.string.compose_iptv_hub_disabled_message) else stringResource(Res.string.compose_iptv_hub_no_provider_message),
                 actionLabel = if (hasConfiguredAccounts) "Sources on this device" else stringResource(Res.string.compose_iptv_hub_add_provider),
                 onActionClick = if (hasConfiguredAccounts) ({ com.nuvio.app.core.sources.DeviceSources.showSettings.value = true }) else onAddProvider,
-                secondaryActionLabel = if (hasConfiguredAccounts) "Manage playlists" else stringResource(Res.string.provider_setup_have_code),
+                secondaryActionLabel = if (hasConfiguredAccounts) stringResource(Res.string.compose_iptv_hub_disabled_action) else stringResource(Res.string.provider_setup_have_code),
                 onSecondaryActionClick = if (hasConfiguredAccounts) onAddProvider else onEnterSetupCode,
             )
         }

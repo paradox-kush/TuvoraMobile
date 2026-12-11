@@ -1117,7 +1117,7 @@ private struct LiveGuideView: View {
                 VStack(spacing: dp(4)) { ForEach(0..<6, id: \.self) { _ in NuvioShimmer(cornerRadius: dp(8)).frame(height: Self.rowHeight) } }
             } else if channelsFailed && channels.isEmpty {
                 NuvioStateMessage(title: "Couldn't load channels",
-                                  message: "Your provider didn't answer in time.") {
+                                  message: "The provider didn\u{2019}t answer in time.") {
                     Task { loading = true; await reloadChannels(); loading = false }
                 }
             } else if category == "shows" {
@@ -1238,7 +1238,7 @@ private struct LiveGuideView: View {
                                     // F1: copies of this channel folded into its row (HD/FHD, …) stay pickable here; other
                                     // playlists' copies are the automatic backups (TvSourceFailover).
                                     ForEach(channel.alternates, id: \.contentId) { copy in
-                                        Button(L("Play source") + " · " + copy.name) { select(copy) }
+                                        Button(L("Play copy") + " · " + copy.name) { select(copy) }
                                     }
                                     // NuvioTV MENU on a channel: hide it (personalization overlay, synced).
                                     Button("Hide channel") {

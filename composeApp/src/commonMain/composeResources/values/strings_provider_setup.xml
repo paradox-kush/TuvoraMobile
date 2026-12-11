@@ -40,7 +40,7 @@
     <string name="provider_setup_preview_addons">Add-ons</string>
     <string name="provider_setup_preview_profile">Add to profile</string>
     <string name="provider_setup_preview_account">Will be added to your account</string>
-    <string name="provider_setup_source_xtream">Xtream account</string>
+    <string name="provider_setup_source_xtream">Xtream</string>
     <string name="provider_setup_source_m3u_url">M3U playlist</string>
     <string name="provider_setup_source_stalker">Stalker portal</string>
     <string name="provider_setup_source_other">Playlist</string>
@@ -89,7 +89,7 @@
     <string name="provider_details_status">Status</string>
     <string name="provider_details_status_loading">Checking the account…</string>
     <string name="provider_details_status_unreachable">Couldn&apos;t reach the provider for account details.</string>
-    <string name="provider_details_status_none">This playlist is a plain list, so there is no account to check.</string>
+    <string name="provider_details_status_none">This playlist is a plain list, so there are no login details to check.</string>
     <string name="provider_details_server">Server</string>
     <string name="provider_details_tile_categories">Content &amp; categories</string>
     <string name="provider_details_tile_categories_hint">Choose what to load</string>
@@ -126,7 +126,7 @@
     <string name="provider_edit_banner_message">Your provider keeps the server and login up to date, so only the name can change here.</string>
     <string name="provider_edit_locked_field">Server and login</string>
     <string name="provider_edit_locked_note">Managed by your provider</string>
-    <string name="provider_edit_type_locked_note">The source type is fixed once a playlist is added. Remove it and add it again to use another type.</string>
+    <string name="provider_edit_type_locked_note">The playlist type is fixed once a playlist is added. Remove it and add it again to use another type.</string>
     <string name="provider_edit_name_label">Name</string>
     <string name="provider_edit_save">Save</string>
 
@@ -142,7 +142,7 @@
     <string name="provider_details_refresh_failed">Couldn’t refresh. Tap to try again.</string>
     <string name="provider_details_refresh_partial">Only part of this playlist updated. Tap to try again.</string>
     <string name="provider_details_refresh_cooldown">Please wait a minute before refreshing again.</string>
-    <string name="provider_details_refresh_reload_on_open">This playlist reloads each time you open it in the IPTV tab.</string>
+    <string name="provider_details_refresh_reload_on_open">This playlist reloads each time you open it in IPTV.</string>
     <string name="provider_details_refresh_needs_file">This device has no copy of the file. Re-import it to update.</string>
     <string name="provider_details_refresh_slow">Still working in the background. Check back in a few minutes.</string>
     <!-- UX360 / DR-64: adding a playlist whose login is already saved never replaces it silently. -->
