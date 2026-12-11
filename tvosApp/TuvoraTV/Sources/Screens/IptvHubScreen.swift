@@ -1039,9 +1039,31 @@ private struct LiveGuideView: View {
                 }
             }
             Spacer(minLength: 0)
-            Text(timelineChannel != nil ? "OK play · ← → earlier / later · Menu back to channels"
-                                        : "OK preview · OK again fullscreen · → programmes · hold OK")
+            Text(remoteHint)
                 .font(NuvioType.labelSmall).foregroundStyle(colors.textTertiary).lineLimit(2)
+        }
+    }
+
+    /// UX271 / DR-63: the hint describes the focused thing and names only keys that act there. In a programme lane
+    /// a long press and Menu-for-options do nothing, so a programme never gets the channel hint; the cell's own OK
+    /// rule (TvGuideHintPolicy, shared with the intent the cell acts on) picks the line.
+    private var remoteHint: String {
+        guard timelineChannel != nil else {
+            return L("Select to preview · Select again for full screen · Right for programmes · Hold Select for options")
+        }
+        let hint: TvProgrammeHint
+        if let programme = focusedCell, let channel = focusedChannel ?? previewing {
+            hint = TvGuideHintPolicy.shared.programmeHint(programme: programme, channel: channel,
+                                                          nowMs: TvLiveGuide.shared.nowMs(), catchUpSupported: catchUpSupported)
+        } else {
+            hint = .browse   // the empty strip: only the arrows and Menu act
+        }
+        switch hint {
+        case .replay: return L("Select to replay · Left or right for earlier or later · Menu for channels")
+        case .liveChoice: return L("Select to watch live or start over · Left or right for earlier or later · Menu for channels")
+        case .live: return L("Select to watch live · Left or right for earlier or later · Menu for channels")
+        case .upcoming: return L("Select for options · Left or right for earlier or later · Menu for channels")
+        case .browse: return L("Left or right for earlier or later · Menu for channels")
         }
     }
 
