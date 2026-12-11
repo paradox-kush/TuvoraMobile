@@ -352,7 +352,10 @@ object XtreamHubRepository {
 
     fun selectAccount(accountId: String) {
         if (_uiState.value.selectedAccountId == accountId) return
-        entryAdvancePending = false
+        // UX273 (DR-62): a kept Movies/Series tab that then loads Empty hands over once, exactly as on entry.
+        // A Failed load is not Empty and never hands over (advanceEntryIfEmpty only reacts to Empty).
+        entryAdvancePending = true
+        entryTried.clear()
         // Whatever browse work the OLD provider still has queued belongs to a screen the user just
         // left — drop it rather than let it drain ahead of the new provider (which may share the
         // same throttled host; measured on-device: Xtream posters waiting minutes behind an
@@ -363,7 +366,12 @@ object XtreamHubRepository {
         // screen the user just left — and they hold the very gates the new provider now needs.
         com.nuvio.app.features.iptv.match.PosterEnricher.onProviderSwitched(accountId)
         cancelCategoryJobsExcept(accountId)
-        val section = clampSection(accountFor(accountId), _uiState.value.section)
+        val newAccount = accountFor(accountId)
+        val section = HubEntrySectionPolicy.afterSwitch(
+            current = _uiState.value.section,
+            enabled = enabledSections(newAccount),
+            knownEmpty = knownEmptySections(newAccount),
+        )
         _uiState.update { it.copy(selectedAccountId = accountId, section = section) }
         rememberSelection()
         showSection(accountId, section)
