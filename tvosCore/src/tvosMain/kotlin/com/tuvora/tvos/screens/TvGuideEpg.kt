@@ -2,6 +2,7 @@ package com.tuvora.tvos.screens
 
 import com.nuvio.app.features.iptv.TileEpgQueue
 import com.nuvio.app.features.iptv.XtreamProgram
+import com.nuvio.app.features.livetv.GuideHistoryStripPolicy
 import com.nuvio.app.features.livetv.LiveGuideChannel
 import com.nuvio.app.features.livetv.LiveTvData
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -12,7 +13,13 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /** One row's programmes for one window, as the guide should show them. */
-data class TvGuideRowEpg(val contentId: String, val windowStartMs: Long, val programmes: List<XtreamProgram>)
+data class TvGuideRowEpg(
+    val contentId: String,
+    val windowStartMs: Long,
+    val programmes: List<XtreamProgram>,
+    /** What an empty past row means: loading, failed (Select retries), or nothing listed (UX275). */
+    val strip: GuideHistoryStripPolicy.Strip = GuideHistoryStripPolicy.Strip.NO_EPG,
+)
 
 /**
  * The guide's EPG loader: [TvGuideEpgPrefetch] decides which rows and which source; this runs the
@@ -103,14 +110,14 @@ object TvGuideEpg {
     }
 
     private suspend fun load(channel: LiveGuideChannel, windowStartMs: Long, travelling: Boolean, fetch: TvRowFetch, key: String): Boolean {
-        if (fetch == TvRowFetch.History) LiveTvData.ensureHistory(channel.contentId)
+        if (fetch == TvRowFetch.History) TvCatchUp.ensureHistory(channel.contentId)
         val shown = synchronized(lock) { key in historyShown }
         val window = TvCatchUp.windowProgrammes(
             channel.contentId, windowStartMs, windowStartMs + TvGuideTimeline.WINDOW_MS, travelling, shown,
         )
         if (window.fromHistory) synchronized(lock) { historyShown.add(key) }
         if (window.programmes.isNotEmpty()) synchronized(lock) { answered.add(key) }
-        _results.emit(TvGuideRowEpg(channel.contentId, windowStartMs, window.programmes))
+        _results.emit(TvGuideRowEpg(channel.contentId, windowStartMs, window.programmes, window.strip))
         return window.programmes.isNotEmpty()
     }
 }

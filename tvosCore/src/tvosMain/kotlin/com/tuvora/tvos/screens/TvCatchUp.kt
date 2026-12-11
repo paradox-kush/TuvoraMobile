@@ -2,18 +2,32 @@ package com.tuvora.tvos.screens
 
 import com.nuvio.app.core.contracts.LivePlaybackAccess
 import com.nuvio.app.features.iptv.CatchUpDialectWalk
+import com.nuvio.app.features.iptv.BoundedLoad
 import com.nuvio.app.features.iptv.CatchUpPlayback
+import com.nuvio.app.features.iptv.LoadStatus
 import com.nuvio.app.features.iptv.M3uReplayWalk
 import com.nuvio.app.features.iptv.ReplayOpenFence
 import com.nuvio.app.features.iptv.XtreamProgram
+import com.nuvio.app.features.livetv.GuideHistoryStripPolicy
 import com.nuvio.app.features.livetv.GuideWindowSource
 import com.nuvio.app.features.livetv.LiveGuideChannel
 import com.nuvio.app.features.livetv.LiveTvData
+import com.nuvio.app.features.livetv.ReplayOpenPolicy
+import com.nuvio.app.features.livetv.StoredGuideRead
+import com.nuvio.app.features.livetv.readStoredGuide
 import com.nuvio.app.features.player.LiveReplayLaunch
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.tuvora.tvos.player.TvPlayerSession
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What a replay start or a walk step produced: a session to show, or the viewer-facing reason there is none. */
@@ -46,8 +60,21 @@ object TvCatchUp {
     fun supportsCatchUp(contentId: String): Boolean =
         LiveTvData.supportsCatchUp(contentId) || LiveTvData.isM3uPlaylist(contentId)
 
+    /** The last history fetch's outcome per channel (UX275): a failed fetch reaches the row as Failed, never as empty. */
+    private val fetchLock = SynchronizedObject()
+    private val fetches = HashMap<String, LoadStatus>()
+
     /** Pulls the FOCUSED channel's guide table (never a page of rows: the 2 MB → 40 MB lesson). */
-    suspend fun ensureHistory(contentId: String) = LiveTvData.ensureHistory(contentId)
+    suspend fun ensureHistory(contentId: String) {
+        val status = LiveTvData.ensureHistory(contentId)
+        synchronized(fetchLock) { fetches[contentId] = status }
+    }
+
+    /** The viewer's Select on a failed past row: asks again through the refusal cooldown once. */
+    suspend fun retryHistory(contentId: String) {
+        val status = LiveTvData.ensureHistory(contentId, userRetry = true)
+        synchronized(fetchLock) { fetches[contentId] = status }
+    }
 
     /**
      * A row's programmes for one window, per [GuideWindowSource]: stored history wins; the panel's
@@ -55,11 +82,21 @@ object TvCatchUp {
      * Null = keep what the row shows.
      */
     suspend fun windowProgrammes(contentId: String, fromMs: Long, toMs: Long, travelling: Boolean, historyShown: Boolean): TvWindowProgrammes {
-        val history = LiveTvData.historyProgrammes(contentId, fromMs, toMs)
+        // A past window tells a failed read from an empty one (UX275); the live window keeps its soft read.
+        val read = if (travelling) readStoredGuide { LiveTvData.historyProgrammesOrThrow(contentId, fromMs, toMs) } else null
+        val history = if (read != null) (read as? StoredGuideRead.Ok)?.programmes ?: emptyList()
+        else LiveTvData.historyProgrammes(contentId, fromMs, toMs)
+        val strip = GuideHistoryStripPolicy.strip(
+            travelling = travelling,
+            hasProgrammes = history.isNotEmpty(),
+            fetch = synchronized(fetchLock) { fetches[contentId] },
+            read = read?.let(GuideHistoryStripPolicy::readStatus),
+            nowMs = BoundedLoad.clock(),
+        )
         return when (GuideWindowSource.forWindow(history.isNotEmpty(), historyShown, travelling)) {
-            GuideWindowSource.Source.HISTORY -> TvWindowProgrammes(history, fromHistory = true)
-            GuideWindowSource.Source.NOW_NEXT -> TvWindowProgrammes(LiveTvData.programmes(contentId, limit = 8), fromHistory = false)
-            GuideWindowSource.Source.NONE -> TvWindowProgrammes(emptyList(), fromHistory = false)
+            GuideWindowSource.Source.HISTORY -> TvWindowProgrammes(history, fromHistory = true, strip = strip)
+            GuideWindowSource.Source.NOW_NEXT -> TvWindowProgrammes(LiveTvData.programmes(contentId, limit = 8), fromHistory = false, strip = strip)
+            GuideWindowSource.Source.NONE -> TvWindowProgrammes(emptyList(), fromHistory = false, strip = strip)
         }
     }
 
@@ -73,12 +110,55 @@ object TvCatchUp {
     private val openFence = ReplayOpenFence()
 
     /** The viewer chose something else or left: an open still in flight publishes nothing. */
-    fun cancelOpens() { openFence.next() }
+    fun cancelOpens() {
+        openFence.next()
+        openSeq.incrementAndGet()
+        _openUi.value = TvReplayOpenUi.IDLE
+    }
+
+    /**
+     * UX277: whether a replay is being opened and the viewer should be told ("Opening replay…"). Driven by a BoundedLoad
+     * status ([ReplayOpenPolicy]) so the shared 20 s live-resolve deadline ends it; Swift only renders it.
+     */
+    private val _openUi = MutableStateFlow(TvReplayOpenUi.IDLE)
+    val openUi: StateFlow<TvReplayOpenUi> = _openUi
+    private val openSeq = atomic(0L)
 
     /** A Stalker portal's replays: one minted single-use link each (no walk), one mint at a time. */
     private val stalkerStarter by lazy { TvStalkerReplayStarter(openFence) }
 
-    suspend fun startReplay(channel: LiveGuideChannel, programme: XtreamProgram): TvReplayPair {
+    /**
+     * Starts a replay and publishes [openUi] while it opens. A Retry ([fromRetry]) says so at once (the failure dialog
+     * turns into the pending state); a first press stays quiet for [ReplayOpenPolicy.REVEAL_AFTER_MS], so a fast open
+     * never flashes a dialog.
+     */
+    suspend fun startReplay(channel: LiveGuideChannel, programme: XtreamProgram, fromRetry: Boolean = false): TvReplayPair {
+        val seq = openSeq.incrementAndGet()
+        val status = ReplayOpenPolicy.begin()
+        _openUi.value = if (ReplayOpenPolicy.showsOpening(status, fromRetry, BoundedLoad.clock())) TvReplayOpenUi.OPENING else TvReplayOpenUi.IDLE
+        var ownsState = true
+        try {
+            val pair = coroutineScope {
+                val reveal = launch {
+                    delay(ReplayOpenPolicy.REVEAL_AFTER_MS)
+                    if (openSeq.value == seq && ReplayOpenPolicy.showsOpening(status, fromRetry, BoundedLoad.clock())) {
+                        _openUi.value = TvReplayOpenUi.OPENING
+                    }
+                }
+                try { openReplay(channel, programme) } finally { reveal.cancel() }
+            }
+            // A double press the mint gate ignored asked nothing: the open already in flight keeps the state.
+            if (pair.first.session == null && pair.first.notice == null && !pair.first.canRetry) {
+                if (openSeq.compareAndSet(seq, seq - 1)) ownsState = false
+            }
+            return pair
+        } finally {
+            // A newer open (or a cancel) owns the state now; only the latest ends it.
+            if (ownsState && openSeq.value == seq) _openUi.value = TvReplayOpenUi.IDLE
+        }
+    }
+
+    private suspend fun openReplay(channel: LiveGuideChannel, programme: XtreamProgram): TvReplayPair {
         if (LiveTvData.isStalkerPortal(channel.contentId)) return startStalkerReplay(channel, programme)
         val ticket = openFence.next()
         if (LiveTvData.isM3uPlaylist(channel.contentId)) {
@@ -137,7 +217,15 @@ private object TvNoReplay : TvReplaySupervisor {
     override suspend fun supervise(session: TvPlayerSession): TvReplayStep? = null
 }
 
-data class TvWindowProgrammes(val programmes: List<XtreamProgram>, val fromHistory: Boolean)
+/** [strip] says what an empty row means for a past window: loading, failed (Select retries) or nothing listed (UX275). */
+data class TvWindowProgrammes(
+    val programmes: List<XtreamProgram>,
+    val fromHistory: Boolean,
+    val strip: GuideHistoryStripPolicy.Strip = GuideHistoryStripPolicy.Strip.NO_EPG,
+)
+
+/** Whether a replay is being opened (UX277). The pending dialog follows it; the 20 s backstop is BoundedLoad's. */
+enum class TvReplayOpenUi { IDLE, OPENING }
 
 /** A started replay and its first step. */
 data class TvReplayPair(val replay: TvReplaySupervisor, val first: TvReplayStep)

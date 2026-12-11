@@ -33,7 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -59,6 +62,10 @@ import nuvio.composeapp.generated.resources.compose_livetv_guide_back_to_now
 import nuvio.composeapp.generated.resources.compose_livetv_guide_earlier
 import nuvio.composeapp.generated.resources.compose_livetv_guide_later
 import nuvio.composeapp.generated.resources.compose_livetv_no_epg
+import nuvio.composeapp.generated.resources.compose_livetv_history_empty
+import nuvio.composeapp.generated.resources.compose_livetv_history_failed
+import nuvio.composeapp.generated.resources.compose_livetv_history_loading
+import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_livetv_pinned_channel
 import org.jetbrains.compose.resources.stringResource
 
@@ -102,6 +109,9 @@ fun LiveGuideGrid(
     windowStartMs: Long,
     catchUpDays: Int,
     programmesOf: (String) -> List<XtreamProgram>?,
+    /** UX275: what an empty past row says (loading / failed + Retry / nothing listed); "No EPG" for everything else. */
+    historyStripOf: (String) -> GuideHistoryStripPolicy.Strip = { GuideHistoryStripPolicy.Strip.NO_EPG },
+    onRetryHistory: (LiveGuideChannel) -> Unit = {},
     /** A settled window of channels to fetch now/next for, in the order they should resolve. */
     onNeedProgrammes: (List<String>) -> Unit,
     onSelectChannel: (LiveGuideChannel) -> Unit,
@@ -244,6 +254,8 @@ fun LiveGuideGrid(
                     channel = channel,
                     isCurrent = channel.contentId == currentContentId,
                     programmes = programmesOf(channel.contentId),
+                    historyStrip = historyStripOf(channel.contentId),
+                    onRetryHistory = { onRetryHistory(channel) },
                     windowStartMs = windowStartMs,
                     windowEndMs = windowEndMs,
                     nowMs = nowMs,
@@ -299,6 +311,8 @@ private fun GuideRow(
     channel: LiveGuideChannel,
     isCurrent: Boolean,
     programmes: List<XtreamProgram>?,
+    historyStrip: GuideHistoryStripPolicy.Strip = GuideHistoryStripPolicy.Strip.NO_EPG,
+    onRetryHistory: () -> Unit = {},
     windowStartMs: Long,
     windowEndMs: Long,
     nowMs: Long,
@@ -413,8 +427,41 @@ private fun GuideRow(
             Box(modifier = Modifier.width(totalWidth).height(ROW_HEIGHT)) {
                 val progs = programmes
                 if (progs.isNullOrEmpty()) {
-                    ProgrammeBlock(
-                        title = stringResource(Res.string.compose_livetv_no_epg),
+                    // UX275: a past row that is loading or failed must not read as "nothing aired" / "No EPG".
+                    val loadingSaid = rememberLoadingSaid(historyStrip == GuideHistoryStripPolicy.Strip.LOADING)
+                    if (historyStrip == GuideHistoryStripPolicy.Strip.FAILED) {
+                        Row(
+                            modifier = Modifier.width(totalWidth).height(ROW_HEIGHT).padding(horizontal = NuvioTokens.Space.s8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.compose_livetv_history_failed),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(Res.string.action_retry),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(NuvioTokens.Radius.md))
+                                    .border(NuvioTokens.Border.thin, accent.copy(alpha = 0.55f), RoundedCornerShape(NuvioTokens.Radius.md))
+                                    .clickable(onClick = onRetryHistory)
+                                    .padding(horizontal = NuvioTokens.Space.s10, vertical = NuvioTokens.Space.s4),
+                            )
+                        }
+                    } else if (historyStrip == GuideHistoryStripPolicy.Strip.LOADING && !loadingSaid) {
+                        // Quiet for the first 2 s: a fast read lands without the row flashing words.
+                    } else ProgrammeBlock(
+                        title = when (historyStrip) {
+                            GuideHistoryStripPolicy.Strip.LOADING -> stringResource(Res.string.compose_livetv_history_loading)
+                            GuideHistoryStripPolicy.Strip.EMPTY -> stringResource(Res.string.compose_livetv_history_empty)
+                            else -> stringResource(Res.string.compose_livetv_no_epg)
+                        },
                         startX = 0.dp,
                         width = totalWidth,
                         isNow = false,
@@ -558,4 +605,17 @@ private fun ProgrammeBlock(
             )
         }
     }
+}
+
+/** True once a row has been loading for [GuideHistoryStripPolicy.LOADING_AFTER_MS]; resets whenever [loading] flips. */
+@Composable
+private fun rememberLoadingSaid(loading: Boolean): Boolean {
+    var said by remember(loading) { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            delay(GuideHistoryStripPolicy.LOADING_AFTER_MS)
+            said = true
+        }
+    }
+    return said
 }

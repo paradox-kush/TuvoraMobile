@@ -679,9 +679,10 @@ object LiveTvData {
      * in its refusal cooldown ([com.nuvio.app.features.iptv.GuideHistoryRefusalPolicy]). Automatic asks (focus,
      * travel) leave it false, so a refusing panel is not hammered once per focused channel.
      */
-    suspend fun ensureHistory(contentId: String, userRetry: Boolean = false) {
-        val (account, streamId) = accountFor(contentId) ?: return
-        CatchUpEpgRepository.ensureHistory(account, streamId, userRetry)
+    suspend fun ensureHistory(contentId: String, userRetry: Boolean = false): com.nuvio.app.features.iptv.LoadStatus {
+        val (account, streamId) = accountFor(contentId) ?: return com.nuvio.app.features.iptv.LoadStatus.Idle
+        // The fetch's own status is returned (UX275): a failed fetch must reach the guide row as Failed, not vanish.
+        return CatchUpEpgRepository.ensureHistory(account, streamId, userRetry)
     }
 
     /**
