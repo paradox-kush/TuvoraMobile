@@ -356,7 +356,11 @@ private fun PlatformPlayerSurfaceInner(
                 onSnapshot(snapshot)
             },
             onError = { message, linkAuthFailure ->
-                failureTrail.onError(message, engine = "exoplayer")
+                failureTrail.onError(
+                    message,
+                    engine = "exoplayer",
+                    response = PlaybackResponseLedger.shared.factsAt(System.currentTimeMillis()),
+                )
                 // A 401/403/410 is the LINK being refused, not a decoding problem — libmpv would be
                 // handed the same dead URL and fail identically. Worse, swallowing it as `null` here
                 // hid it from the screen's expired-link recovery (which only runs for a non-null
@@ -682,6 +686,8 @@ private fun ExoPlayerSurface(
     }
 
     fun ExoPlayer.setPlaybackMediaItem(videoMediaItem: MediaItem, startPositionMs: Long? = null) {
+        // A new stream: the failure line must never describe an earlier stream's answer.
+        PlaybackResponseLedger.shared.begin()
         if (!sourceAudioUrl.isNullOrBlank()) {
             // Keep libass parsing for addon ASS subtitles, like sources the player builds itself.
             val mediaSourceFactory = getAssMediaSourceFactoryCompat()

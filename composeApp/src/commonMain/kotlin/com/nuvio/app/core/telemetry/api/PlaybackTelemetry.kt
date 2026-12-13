@@ -171,6 +171,9 @@ object PlaybackTelemetryKeys {
 object PlaybackFailureProps {
     val EXT_CLASS = setOf("m3u8", "ts", "mp4", "mkv", "none", "other")
     val CONTENT_TYPE_CLASS = setOf("hls", "mp2t", "octet", "html", "text", "video", "other")
+
+    /** What the first bytes of the server's answer look like (see [bodyClass]). */
+    val BODY_CLASS = setOf("mp4", "mkv", "ts", "hls", "xml", "html", "json", "text", "binary", "empty")
     val SOURCE_TYPE = setOf("xtream", "stalker", "m3u", "file", "addon", "media_server")
     val RES_CLASS = setOf("sd", "hd720", "fhd", "uhd", "unknown")
     val HTTP_CLASS = setOf("none", "2xx", "3xx", "401_403", "404", "456", "4xx_other", "5xx")
@@ -199,7 +202,7 @@ object PlaybackFailureProps {
         }
     }
 
-    /** A `Content-Type` header value reduced to a class. No engine on Mobile exposes it today; kept for the engines that will. */
+    /** A `Content-Type` header value reduced to a class (Android: from the ExoPlayer stack's own response, PlaybackResponseLedger). */
     fun contentTypeClass(header: String?): String {
         val v = header?.substringBefore(';')?.trim()?.lowercase().orEmpty()
         return when {
@@ -213,6 +216,35 @@ object PlaybackFailureProps {
             else -> "other"
         }
     }
+
+    /**
+     * The first bytes of a response reduced to a class: a video container by its magic bytes, or the shape of a text
+     * answer (an HTML error page, a JSON refusal, a playlist). 12-13: an Xtream "movie" that was an HTML page failed as
+     * "unsupported" and only this tells it apart from a file the engine could not read. The bytes are never kept.
+     */
+    fun bodyClass(head: ByteArray): String {
+        if (head.isEmpty()) return "empty"
+        if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
+            return "mkv"
+        }
+        if (head.size >= 8) {
+            val box = head.copyOfRange(4, 8).decodeToString()
+            if (box in MP4_BOXES) return "mp4"
+        }
+        if (head[0] == 0x47.toByte()) return "ts"
+        val text = head.decodeToString().trimStart('\uFEFF', ' ', '\t', '\r', '\n').lowercase()
+        return when {
+            text.isEmpty() -> "empty"
+            text.startsWith("#extm3u") -> "hls"
+            text.startsWith("<?xml") || text.startsWith("<mpd") -> "xml"
+            text.startsWith("<") -> "html"
+            text.startsWith("{") || text.startsWith("[") -> "json"
+            head.all { it in 0x20..0x7E || it == 0x09.toByte() || it == 0x0A.toByte() || it == 0x0D.toByte() } -> "text"
+            else -> "binary"
+        }
+    }
+
+    private val MP4_BOXES = setOf("ftyp", "moov", "mdat", "free", "skip", "wide", "styp", "moof")
 
     fun resClass(videoHeight: Int): String = when {
         videoHeight <= 0 -> "unknown"
