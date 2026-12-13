@@ -1,4 +1,7 @@
-package com.nuvio.app.core.foreground
+package com.nuvio.app.features.recordings
+
+import com.nuvio.app.core.foreground.ForegroundServiceAvailability
+import com.nuvio.app.core.foreground.setForegroundTypeForTest
 
 import android.Manifest
 import android.app.Application
@@ -85,12 +88,4 @@ class ForegroundServiceAvailabilityTest {
         shadowOf(app).denyPermissions(Manifest.permission.FOREGROUND_SERVICE)
         assertFalse(ForegroundServiceAvailability.canRunInForeground(app, RecordingService::class.java))
     }
-}
-
-/** ServiceInfo keeps its type in a private field (getForegroundServiceType() only); tests set it reflectively. */
-internal fun android.content.pm.ServiceInfo.setForegroundTypeForTest(type: Int) {
-    val field = android.content.pm.ServiceInfo::class.java.declaredFields
-        .first { it.name == "mForegroundServiceType" || it.name == "foregroundServiceType" }
-    field.isAccessible = true
-    field.setInt(this, type)
 }

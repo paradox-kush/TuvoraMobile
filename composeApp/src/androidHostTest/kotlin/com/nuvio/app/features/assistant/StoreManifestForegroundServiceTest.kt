@@ -70,7 +70,8 @@ class StoreManifestForegroundServiceTest {
     /** Owner request 12-13: recordings work on Play, as dataSync (saving a stream to disk), never mediaPlayback there. */
     @Test
     fun theRecorderStaysInStoreBuildsAsDataSync() {
-        val recorder = "com.nuvio.app.features.recordings.internal.RecordingService"
+        // Read from the manifest rather than naming another feature's internal class here (ArchitectureTest R2a).
+        val recorder = services(composeApp).map { it.name }.single { it.endsWith(".recordings.internal.RecordingService") }
         val override = services(store).firstOrNull { it.name == recorder }
         assertFalse(override?.removed == true, "recordings must be available in store builds")
         assertEquals("dataSync", override?.type, "store builds record as dataSync")
