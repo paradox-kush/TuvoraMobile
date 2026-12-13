@@ -84,6 +84,8 @@ internal class CustomTabBrowserLauncher(
 internal interface SignInKeepAlive {
     fun start()
     fun stop()
+    /** Suspends until the keep-alive holds the process (or there is nothing to wait for). Callers bound it. */
+    suspend fun awaitStarted() {}
 }
 
 /**
@@ -138,6 +140,8 @@ internal class AndroidLoopbackListener(
         }
 
         override suspend fun await(): Map<String, String> = result.await()
+
+        override suspend fun ready() = keepAlive.awaitStarted()
 
         override fun dispose() {
             runCatching { server.close() }

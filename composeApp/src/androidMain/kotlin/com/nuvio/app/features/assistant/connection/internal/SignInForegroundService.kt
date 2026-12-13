@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Holds the process while the person is in the browser signing in to ChatGPT, so the loopback socket survives
@@ -97,6 +98,9 @@ class SignInForegroundService : Service() {
  * called startForeground().
  */
 internal object SignInServiceGate {
+    /** Completed once the service is foreground, or when there is nothing to wait for (refused, destroyed). */
+    @Volatile
+    private var started = CompletableDeferred<Unit>().apply { complete(Unit) }
     private var requested = false
     private var foreground = false
     private var stopPending = false
@@ -105,7 +109,11 @@ internal object SignInServiceGate {
     fun onStartRequested() {
         requested = true
         stopPending = false
+        if (!foreground) started = CompletableDeferred()
     }
+
+    /** Suspends until the service went foreground (or the start was refused / the service ended). */
+    suspend fun awaitForeground() = started.await()
 
     /** startForegroundService() itself was refused: nothing will start. */
     @Synchronized
@@ -127,6 +135,7 @@ internal object SignInServiceGate {
     @Synchronized
     fun onForeground(): Boolean {
         foreground = true
+        started.complete(Unit)
         val stop = stopPending
         if (stop) reset()
         return stop
@@ -136,6 +145,7 @@ internal object SignInServiceGate {
     fun onDestroyed() = reset()
 
     private fun reset() {
+        started.complete(Unit)
         requested = false
         foreground = false
         stopPending = false
@@ -153,6 +163,8 @@ internal class ShortServiceKeepAlive(private val context: Context) : SignInKeepA
             // Best effort: without the service the sign-in still works while the process lives.
         }
     }
+
+    override suspend fun awaitStarted() = SignInServiceGate.awaitForeground()
 
     override fun stop() {
         if (!SignInServiceGate.onStopRequested()) return

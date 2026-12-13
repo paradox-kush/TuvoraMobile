@@ -4,6 +4,9 @@ import android.app.Application
 import com.nuvio.app.features.assistant.connection.internal.ShortServiceKeepAlive
 import com.nuvio.app.features.assistant.connection.internal.SignInForegroundService
 import com.nuvio.app.features.assistant.connection.internal.SignInServiceGate
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,5 +75,28 @@ class SignInForegroundServiceTest {
     fun `a stop without a start does nothing`() {
         ShortServiceKeepAlive(app).stop()
         assertNull(shadowOf(app).nextStoppedService)
+    }
+
+    /**
+     * TUVORA-ANDROID-PHONE-2 (1.29.1, Realme/vivo on Android 15/16): the browser opened right after
+     * startForegroundService(), the OEM froze the backgrounded app before the service's onCreate ran, and Android
+     * killed it for never calling startForeground(). Sign-in now waits for the service to go foreground first.
+     */
+    @Test
+    fun `awaitStarted returns only once the service has gone foreground`() = runTest {
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { keepAlive.awaitStarted() }
+        assertFalse(waiting.isCompleted, "still waiting: the service has not gone foreground")
+        Robolectric.buildService(SignInForegroundService::class.java).create().get()
+        waiting.await()
+        assertTrue(waiting.isCompleted)
+    }
+
+    @Test
+    fun `awaitStarted does not wait when the start was refused`() = runTest {
+        SignInServiceGate.onStartRequested()
+        SignInServiceGate.onStartRefused()
+        ShortServiceKeepAlive(app).awaitStarted()
     }
 }
