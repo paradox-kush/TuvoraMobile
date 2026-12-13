@@ -103,11 +103,13 @@ object RecordingSchedulePolicy {
 
     /**
      * Failures that a second try cannot fix. A full disk stays full, a channel with no archive or
-     * an unsupported format stays that way, and a cancel or a missed slot is final.
+     * an unsupported format stays that way, and a cancel or a missed slot is final. A stop by the operating system
+     * (refused in the background, background time budget spent) would only happen again: the user retries.
      */
     private fun neverRetried(problem: RecordingProblem) = when (problem) {
         RecordingProblem.NO_SPACE, RecordingProblem.NO_CATCH_UP, RecordingProblem.UNSUPPORTED_FORMAT,
-        RecordingProblem.CANCELLED_BY_USER, RecordingProblem.MISSED -> true
+        RecordingProblem.CANCELLED_BY_USER, RecordingProblem.MISSED,
+        RecordingProblem.BACKGROUND_REFUSED, RecordingProblem.TIME_LIMIT -> true
         else -> false
     }
 

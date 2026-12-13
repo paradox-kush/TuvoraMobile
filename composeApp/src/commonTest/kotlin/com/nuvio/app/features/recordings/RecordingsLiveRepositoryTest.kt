@@ -353,6 +353,72 @@ class RecordingsLiveRepositoryTest {
         assertEquals(RecordingProblem.STALLED, row.problem)
     }
 
+    // ---- stopped by the system (Android FGS refusal / dataSync time limit) ---------------------
+
+    @Test
+    fun `the system ending a live capture keeps the footage as a shorter recording marked with the time limit`() = runTest {
+        val rig = rigWith(onAir())
+        val started = CompletableDeferred<Unit>()
+        rig.capturer.onCapture = { _, _ -> started.complete(Unit); awaitCancellation() }
+        rig.capturer.settleResult = LiveFootage(7_000_000L, 90_000L)
+        val fire = async { rig.repo.fire("L", NOW) }
+        started.await()
+        assertEquals(FireResult.Saved, rig.repo.stopForSystem("L", RecordingProblem.TIME_LIMIT))
+        assertEquals(FireResult.Saved, fire.await())
+        val row = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingStatus.DONE, row.status, "footage is never thrown away")
+        assertEquals(RecordingProblem.TIME_LIMIT, row.problem, "the row says why it is short (not a user stop)")
+        assertEquals(7_000_000L, row.sizeBytes)
+        assertTrue(rig.repo.state.value.schedules.isEmpty(), "not re-armed")
+        assertNull(rig.alarms.armed["L"])
+        assertTrue(rig.files.deletedTrees.isEmpty())
+    }
+
+    @Test
+    fun `the system ending a live capture with nothing recorded is a failed row with Retry and no automatic retry`() = runTest {
+        val rig = rigWith(onAir())
+        val started = CompletableDeferred<Unit>()
+        rig.capturer.onCapture = { _, _ -> started.complete(Unit); awaitCancellation() }
+        val fire = async { rig.repo.fire("L", NOW) }
+        started.await()
+        assertEquals(FireResult.Failed(RecordingProblem.TIME_LIMIT), rig.repo.stopForSystem("L", RecordingProblem.TIME_LIMIT))
+        assertEquals(FireResult.Failed(RecordingProblem.TIME_LIMIT), fire.await())
+        val row = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingStatus.FAILED, row.status)
+        assertEquals(RecordingProblem.TIME_LIMIT, row.problem)
+        assertNotNull(row.retrySource)
+        assertNull(rig.alarms.armed["L"], "a stop by the system is never re-armed by itself")
+    }
+
+    @Test
+    fun `system teardown after a system stop keeps the stop's reason not STALLED`() = runTest {
+        val rig = rigWith(onAir())
+        val started = CompletableDeferred<Unit>()
+        rig.capturer.onCapture = { _, _ -> started.complete(Unit); awaitCancellation() }
+        rig.capturer.settleResult = LiveFootage(3_000_000L, 40_000L)
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { rig.repo.fire("L", NOW) }
+        started.await()
+        val stop = async(start = CoroutineStart.UNDISPATCHED) { rig.repo.stopForSystem("L", RecordingProblem.TIME_LIMIT) }
+        job.cancel() // the service is destroyed right after onTimeout
+        job.join()
+        assertEquals(FireResult.Saved, stop.await())
+        val row = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingProblem.TIME_LIMIT, row.problem)
+        assertTrue(rig.repo.state.value.schedules.isEmpty(), "not re-armed as a stall")
+    }
+
+    @Test
+    fun `a live recording Android refused to start is a failed row naming the refusal with Retry`() = runTest {
+        val rig = rigWith(onAir())
+        assertEquals(FireResult.Failed(RecordingProblem.BACKGROUND_REFUSED), rig.repo.stopForSystem("L", RecordingProblem.BACKGROUND_REFUSED))
+        val row = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingStatus.FAILED, row.status)
+        assertEquals(RecordingProblem.BACKGROUND_REFUSED, row.problem)
+        assertNotNull(row.retrySource)
+        assertTrue(rig.capturer.jobs.isEmpty(), "nothing was captured")
+        assertNull(rig.alarms.armed["L"])
+    }
+
     // ---- delete ----------------------------------------------------------------------------
 
     @Test

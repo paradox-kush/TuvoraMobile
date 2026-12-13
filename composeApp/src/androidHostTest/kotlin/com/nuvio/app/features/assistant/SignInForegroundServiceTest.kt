@@ -7,6 +7,7 @@ import com.nuvio.app.features.assistant.connection.internal.SignInServiceGate
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,8 +36,20 @@ class SignInForegroundServiceTest {
 
     private val app: Application get() = RuntimeEnvironment.getApplication()
 
+    private val component get() = android.content.ComponentName(app, SignInForegroundService::class.java)
+
+    /** A build that declares the keep-alive (full builds): the service is in the manifest and FOREGROUND_SERVICE is held. */
     @org.junit.Before
-    fun grantForegroundService() = shadowOf(app).grantPermissions(android.Manifest.permission.FOREGROUND_SERVICE)
+    fun declareService() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.FOREGROUND_SERVICE)
+        shadowOf(app.packageManager).addOrUpdateService(
+            android.content.pm.ServiceInfo().apply {
+                name = SignInForegroundService::class.java.name
+                packageName = app.packageName
+                foregroundServiceType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+            },
+        )
+    }
 
     @After
     fun reset() = SignInServiceGate.onDestroyed()
@@ -116,5 +129,31 @@ class SignInForegroundServiceTest {
         keepAlive.awaitStarted() // returns at once: nothing to wait for
         keepAlive.stop()
         assertNull(shadowOf(app).nextStoppedService)
+    }
+
+    /**
+     * Store builds now keep FOREGROUND_SERVICE (the recorder needs it) but do not declare this service. The permission
+     * alone must not start it: a service that is not there (or cannot go foreground) is never started.
+     */
+    @Test
+    fun `a build that does not declare the service starts nothing even with FOREGROUND_SERVICE`() = runTest {
+        shadowOf(app.packageManager).removeService(component)
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        assertNull(shadowOf(app).nextStartedService, "no keep-alive where the manifest has none")
+        withTimeout(1_000) { keepAlive.awaitStarted() }
+    }
+
+    /** startService() answers null when there is no such service: the sign-in must not wait the 3 s ready() bound for it. */
+    @Test
+    fun `when startService finds no service the wait is released at once`() = runTest {
+        val noService = object : android.content.ContextWrapper(app) {
+            override fun startService(service: android.content.Intent?): android.content.ComponentName? = null
+        }
+        val keepAlive = ShortServiceKeepAlive(noService)
+        keepAlive.start()
+        withTimeout(1_000) { keepAlive.awaitStarted() }
+        keepAlive.stop()
+        assertNull(shadowOf(app).nextStoppedService, "nothing to stop")
     }
 }

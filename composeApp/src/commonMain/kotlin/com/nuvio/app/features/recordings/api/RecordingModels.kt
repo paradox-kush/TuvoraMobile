@@ -30,6 +30,18 @@ enum class RecordingProblem {
 
     /** A live capture was due but this build cannot record live yet (wave 4, pending the live-pause branch). */
     LIVE_CAPTURE_PENDING,
+
+    /**
+     * The operating system would not let the capture start or stay in the background (Android: the start or
+     * startForeground() was refused). Never retried by itself; the row offers Retry.
+     */
+    BACKGROUND_REFUSED,
+
+    /**
+     * The operating system's background time budget ran out mid-capture (Android 15+: the dataSync foreground-service
+     * limit, Service.onTimeout). What was recorded is kept; never retried by itself (the limit would stop it again).
+     */
+    TIME_LIMIT,
 }
 
 /** What a platform can do: iPhone (false, true), Android (true, true), Desktop (true, true), Apple TV (false, false). */
