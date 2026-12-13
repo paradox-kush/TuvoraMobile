@@ -1,5 +1,6 @@
 package com.nuvio.app.core.sources
 
+import kotlinx.coroutines.IO
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.isLocalOnly
 import com.nuvio.app.core.auth.userId
@@ -49,6 +50,9 @@ object DeviceSources {
                 automaticSetupName = com.nuvio.app.core.sync.syncDeviceName().take(120),
                 existingInstallation = com.nuvio.app.core.sync.SyncClientIdentity.sourceSetupUpgradeEligible,
                 onRefused = ::logRefusal,
+                // TV-J (Sentry ANR): refresh is called from Main (settings' repeatOnLifecycle, dialog buttons); its RPCs
+                // and storage commits run here instead.
+                callContext = kotlinx.coroutines.Dispatchers.IO,
             )
             key = next
         }
