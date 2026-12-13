@@ -40,6 +40,7 @@ object SentryInitializer {
 
     private fun applyEnabled(application: Application, enabled: Boolean) {
         if (!enabled) {
+            MainThreadStallWatchdog.stop()
             if (Sentry.isEnabled()) {
                 Sentry.close()
             }
@@ -68,6 +69,8 @@ object SentryInitializer {
             scope.setTag("app.version_name", AppVersionConfig.VERSION_NAME)
             scope.setTag("app.version_code", AppVersionConfig.VERSION_CODE.toString())
         }
+        // Samples the main thread while it is stuck, so the next ANR report names the real cause.
+        MainThreadStallWatchdog.start()
         active = true
     }
 
