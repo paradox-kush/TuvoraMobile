@@ -1,6 +1,7 @@
 package com.nuvio.app.features.assistant
 
 import android.app.Application
+import com.nuvio.app.core.foreground.setForegroundTypeForTest
 import com.nuvio.app.features.assistant.connection.internal.ShortServiceKeepAlive
 import com.nuvio.app.features.assistant.connection.internal.SignInForegroundService
 import com.nuvio.app.features.assistant.connection.internal.SignInServiceGate
@@ -46,7 +47,7 @@ class SignInForegroundServiceTest {
             android.content.pm.ServiceInfo().apply {
                 name = SignInForegroundService::class.java.name
                 packageName = app.packageName
-                foregroundServiceType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+                setForegroundTypeForTest(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
             },
         )
     }
