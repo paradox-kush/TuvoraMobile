@@ -19,6 +19,11 @@
         <service
             android:name="com.nuvio.app.features.player.PlayerNowPlayingService"
             tools:node="remove" />
+        <!-- No FOREGROUND_SERVICE in store builds: the ChatGPT sign-in keep-alive never starts there
+             (ForegroundServicePermission), so it is not declared either (TUVORA-ANDROID-PHONE-2). -->
+        <service
+            android:name="com.nuvio.app.features.assistant.connection.internal.SignInForegroundService"
+            tools:node="remove" />
     </application>
 
 </manifest>

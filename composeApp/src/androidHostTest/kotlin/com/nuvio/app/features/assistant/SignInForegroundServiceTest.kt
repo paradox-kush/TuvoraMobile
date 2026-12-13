@@ -35,6 +35,9 @@ class SignInForegroundServiceTest {
 
     private val app: Application get() = RuntimeEnvironment.getApplication()
 
+    @org.junit.Before
+    fun grantForegroundService() = shadowOf(app).grantPermissions(android.Manifest.permission.FOREGROUND_SERVICE)
+
     @After
     fun reset() = SignInServiceGate.onDestroyed()
 
@@ -98,5 +101,20 @@ class SignInForegroundServiceTest {
         SignInServiceGate.onStartRequested()
         SignInServiceGate.onStartRefused()
         ShortServiceKeepAlive(app).awaitStarted()
+    }
+
+    /**
+     * TUVORA-ANDROID-PHONE-2: store (Play) builds strip FOREGROUND_SERVICE. Starting the keep-alive there left a
+     * service that could never go foreground and Android killed the app 30 s later. No permission: no service.
+     */
+    @Test
+    fun `without the foreground-service permission nothing is started`() = runTest {
+        shadowOf(app).denyPermissions(android.Manifest.permission.FOREGROUND_SERVICE)
+        val keepAlive = ShortServiceKeepAlive(app)
+        keepAlive.start()
+        assertNull(shadowOf(app).nextStartedService, "no service in a build that cannot run one in the foreground")
+        keepAlive.awaitStarted() // returns at once: nothing to wait for
+        keepAlive.stop()
+        assertNull(shadowOf(app).nextStoppedService)
     }
 }
