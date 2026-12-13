@@ -613,6 +613,50 @@ class RecordingsRepositoryTest {
         assertEquals(RecordingProblem.CANCELLED_BY_USER, doc.ledgerState.entries.single().problem)
     }
 
+    /** Android 15 dataSync budget (Service.onTimeout): the save ends, says why, offers Retry, and is not re-armed by itself. */
+    @Test
+    fun `the system ending a running save is a failed row naming the time limit with Retry and no automatic retry`() = runTest {
+        val rig = Rig()
+        rig.files.texts["recordings.json"] = stateText(dueCatchUp())
+        val started = CompletableDeferred<Unit>()
+        rig.saver.next = { _, _ -> started.complete(Unit); CompletableDeferred<Unit>().await(); SaveOutcome.Done(1) }
+        val result = async { rig.repo.fire("s1", NOW) }
+        started.await()
+        assertEquals(FireResult.Failed(RecordingProblem.TIME_LIMIT), rig.repo.stopForSystem("s1", RecordingProblem.TIME_LIMIT))
+        assertEquals(FireResult.Failed(RecordingProblem.TIME_LIMIT), result.await(), "the fire ends with the same outcome")
+        val rec = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingStatus.FAILED, rec.status)
+        assertEquals(RecordingProblem.TIME_LIMIT, rec.problem)
+        assertNotNull(rec.retrySource, "Retry is offered")
+        assertTrue(rig.repo.state.value.schedules.isEmpty(), "not re-armed: the same limit would stop it again")
+        assertNull(rig.alarms.armed["s1"])
+        val doc = RecordingsCodec.decode(rig.files.texts["recordings.json"])!!
+        assertEquals(RecordingProblem.TIME_LIMIT, doc.recordingValues.single().problem, "persisted")
+    }
+
+    @Test
+    fun `a save Android refused to start is a failed row naming the refusal with Retry`() = runTest {
+        val rig = Rig()
+        rig.files.texts["recordings.json"] = stateText(dueCatchUp())
+        assertEquals(FireResult.Failed(RecordingProblem.BACKGROUND_REFUSED), rig.repo.stopForSystem("s1", RecordingProblem.BACKGROUND_REFUSED))
+        val rec = rig.repo.state.value.recordings.single()
+        assertEquals(RecordingStatus.FAILED, rec.status)
+        assertEquals(RecordingProblem.BACKGROUND_REFUSED, rec.problem)
+        assertNotNull(rec.retrySource)
+        assertTrue(rig.saver.calls.isEmpty(), "nothing was saved")
+        assertTrue(rig.repo.state.value.schedules.isEmpty())
+        assertEquals(FireResult.NotFound, rig.repo.fire("s1", NOW), "a late fire for it does nothing")
+        rig.repo.retry(rec.id, NOW)
+        assertEquals(1, rig.repo.state.value.schedules.size, "Retry schedules it again")
+    }
+
+    @Test
+    fun `a system stop for an unknown schedule changes nothing`() = runTest {
+        val rig = Rig()
+        assertEquals(FireResult.NotFound, rig.repo.stopForSystem("nope", RecordingProblem.TIME_LIMIT))
+        assertTrue(rig.repo.state.value.recordings.isEmpty())
+    }
+
     @Test
     fun `cancel stops a running capture without cancelling the caller`() = runTest {
         val rig = Rig()

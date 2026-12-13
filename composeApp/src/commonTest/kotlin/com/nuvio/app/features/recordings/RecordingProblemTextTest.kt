@@ -37,4 +37,11 @@ class RecordingProblemTextTest {
         assertEquals(DoneLineKind.CUT_SHORT, doneLineKind(RecordingProblem.NO_SPACE, stoppedByUser = false))
         assertEquals(DoneLineKind.CUT_SHORT, doneLineKind(RecordingProblem.STALLED, stoppedByUser = true))
     }
+
+    @Test
+    fun `a recording Android cut short reads as partial and explains itself in its own words`() {
+        assertEquals(DoneLineKind.CUT_SHORT, doneLineKind(RecordingProblem.TIME_LIMIT, stoppedByUser = false))
+        assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.DONE, RecordingProblem.TIME_LIMIT, null, null))
+        assertEquals(ProblemTextKind.GENERIC, problemTextKind(RecordingStatus.FAILED, RecordingProblem.BACKGROUND_REFUSED, null, null))
+    }
 }
