@@ -11,11 +11,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.nuvio.app.features.settings.AppIconPlatform
 
-/** The notifications of the recordings feature: the ongoing capture, and "could not start". */
+/** The notifications of the recordings feature: the ongoing capture, "could not start", and stopped by Android. */
 internal object RecordingNotifications {
     const val CHANNEL_ID = "recordings"
     const val ONGOING_ID = 0x7EC0
     private const val COULD_NOT_START_ID = 0x7EC1
+    private const val STOPPED_TAG = "recording_stopped"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -60,7 +61,28 @@ internal object RecordingNotifications {
         return builder.build()
     }
 
-    /** Shown when Android refused to start the service from the background (an inexact alarm). The schedule stays; opening the app runs it. */
+    /**
+     * Android refused or ended a recording ([RecordingSystemStopPolicy]): names the programme and why. One per schedule,
+     * so two stopped recordings are two notifications. Opens the app, where the row explains and offers Retry.
+     */
+    fun stoppedBySystem(context: Context, scheduleId: String, notice: RecordingStopNotice) {
+        ensureChannel(context)
+        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(com.nuvio.app.R.drawable.ic_notification_small)
+            .setContentTitle(notice.title)
+            .setContentText(notice.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(STOPPED_TAG, scheduleId.hashCode(), n)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted: the Recordings screen still says why.
+        }
+    }
+
+    /** Generic fallback when the recordings feature is not available to name the programme. Opening the app runs what is overdue. */
     fun couldNotStart(context: Context) {
         ensureChannel(context)
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
