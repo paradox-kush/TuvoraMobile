@@ -21,9 +21,22 @@ internal enum class RecordingStartOrigin {
  * plain start, and the service still promotes itself to the foreground first thing.
  */
 internal object RecordingServiceLaunch {
-    fun needsForegroundStart(origin: RecordingStartOrigin): Boolean = origin == RecordingStartOrigin.ALARM
+    /**
+     * A foreground start only from the background alarm path, and only when the build may run foreground services:
+     * store builds strip FOREGROUND_SERVICE, so startForeground() would throw and startForegroundService() would
+     * then kill the app at its timeout (the TUVORA-ANDROID-PHONE-2 class). There a background recording cannot be
+     * held in the foreground; the plain start below is attempted and a refusal is dropped, never a crash.
+     */
+    fun needsForegroundStart(origin: RecordingStartOrigin, foregroundServicesAllowed: Boolean = true): Boolean =
+        origin == RecordingStartOrigin.ALARM && foregroundServicesAllowed
 
     fun start(context: Context, intent: Intent, origin: RecordingStartOrigin) {
-        if (needsForegroundStart(origin)) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
+        val allowed = com.nuvio.app.features.assistant.connection.internal.ForegroundServicePermission.granted(context)
+        if (needsForegroundStart(origin, allowed)) {
+            ContextCompat.startForegroundService(context, intent)
+        } else {
+            // Background start may be refused (IllegalStateException) on store builds; no contract, so no crash.
+            runCatching { context.startService(intent) }
+        }
     }
 }

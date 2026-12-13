@@ -51,17 +51,23 @@ class SignInForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground() {
-        val notification = buildNotification()
-        try {
+    /**
+     * True when the service is now foreground. The service is started with a plain startService() (see
+     * [ShortServiceKeepAlive]), so a refusal here creates no startForegroundService() contract: the service simply
+     * keeps the process as an ordinary started service until the listener stops it.
+     */
+    private fun goForeground(): Boolean {
+        return try {
+            val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            true
         } catch (_: Exception) {
-            // Not allowed now (e.g. the app already left the foreground): the sign-in works without it while the
-            // process lives. The service stays until the listener stops it, as before.
+            // Not allowed now (no FOREGROUND_SERVICE permission, or the app already left the foreground).
+            false
         }
     }
 
@@ -152,12 +158,20 @@ internal object SignInServiceGate {
     }
 }
 
-/** Starts and stops [SignInForegroundService]. A refusal (app not in an exempt state) never fails the sign-in. */
+/** Starts and stops [SignInForegroundService]. A refusal (app not in an allowed state) never fails the sign-in. */
 internal class ShortServiceKeepAlive(private val context: Context) : SignInKeepAlive {
     override fun start() {
+        // Store (Play) builds remove FOREGROUND_SERVICE: startForeground() then always throws. Started with
+        // startForegroundService(), that left a service that never went foreground and Android killed the app 30 s
+        // later (TUVORA-ANDROID-PHONE-2, every Play sign-in). Without the permission there is no keep-alive at all.
+        if (!ForegroundServicePermission.granted(context)) return
         SignInServiceGate.onStartRequested()
         try {
-            ContextCompat.startForegroundService(context, Intent(context, SignInForegroundService::class.java))
+            // A plain start: sign-in begins from a visible Activity (an allowed state), and unlike
+            // startForegroundService() it creates no "must call startForeground within the timeout" contract, so a
+            // refused startForeground() in onCreate can never crash the app. The service still goes foreground
+            // first thing; the flow waits for that (ready()) before the browser opens.
+            context.startService(Intent(context, SignInForegroundService::class.java))
         } catch (_: Exception) {
             SignInServiceGate.onStartRefused()
             // Best effort: without the service the sign-in still works while the process lives.
@@ -173,4 +187,14 @@ internal class ShortServiceKeepAlive(private val context: Context) : SignInKeepA
         } catch (_: Exception) {
         }
     }
+}
+
+/**
+ * Whether this build may run foreground services at all. FOREGROUND_SERVICE is a normal (install-time) permission,
+ * so it is granted exactly when the merged manifest declares it; store builds strip it (androidApp/src/playstore).
+ */
+internal object ForegroundServicePermission {
+    fun granted(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.FOREGROUND_SERVICE) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 }
