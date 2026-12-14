@@ -72,6 +72,10 @@ class XtreamHubBoundedLoadTest {
         MatchDbDriver.openForTests = { BundledSQLiteDriver().open(":memory:") }
         PlaylistServerFailover.installForTest(store = InMemoryServerFailoverStateStore(), clock = { 1_000L }, profileId = { 1 })
         XtreamRepository.installAccountsForTest(listOf(account))
+        // B333: the panel breaker is process-wide. The failing-provider tests here open it for stall.test (and work they
+        // leave behind can fail again on the real transport after teardown), so a later test's category list fast-failed
+        // as UNREACHABLE whenever the breaker had not cooled down yet. Every test starts with it closed.
+        IptvPanelGuard.resetForAccount(account)
         XtreamHubRepository.resetForProfile()
     }
 
@@ -82,6 +86,7 @@ class XtreamHubBoundedLoadTest {
         IptvTransport.current = IptvTransport.Platform
         PlaylistServerFailover.resetForTest()
         XtreamRepository.installAccountsForTest(emptyList())
+        IptvPanelGuard.resetForAccount(account)
         XtreamHubRepository.resetForProfile()
     }
 
