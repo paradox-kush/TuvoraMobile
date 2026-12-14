@@ -398,4 +398,24 @@ class DeviceSourceEngineTest {
         runCurrent()
         assertTrue(second.await(), "proceeds as soon as sign-in settles")
     }
+
+    /** TV-J: Main serialised a `device_*` RPC body because refresh ran its calls on the caller's (Compose Main) dispatcher. */
+    @Test fun refreshRunsItsCallsOnTheEnginesCallContextNotTheCallers() = runTest {
+        val io = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler, name = "engine-io")
+        val callerInterceptor = coroutineContext[kotlin.coroutines.ContinuationInterceptor]
+        val seen = mutableListOf<kotlin.coroutines.ContinuationInterceptor?>()
+        val device = DeviceSourceEngine(cached(), { name, _ ->
+            seen += kotlinx.coroutines.currentCoroutineContext()[kotlin.coroutines.ContinuationInterceptor]
+            when (name) {
+                "device_sources_list" -> json.encodeToJsonElement(listOf(source))
+                "device_setups_list" -> JsonArray(emptyList())
+                else -> page()
+            }
+        }, { "id" }, { "secret" }, { 1_000L }, "android", callContext = io)
+        device.refresh(1)
+        assertEquals("ready", device.state.value.mode)
+        assertTrue(seen.isNotEmpty(), "the refresh made its calls")
+        assertTrue(seen.all { it === io }, "every call ran on the engine's context")
+        assertFalse(seen.any { it === callerInterceptor }, "no call ran on the caller's dispatcher")
+    }
 }

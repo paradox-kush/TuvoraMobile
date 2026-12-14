@@ -2,22 +2,32 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE"
-        tools:node="remove" />
-    <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
-        tools:node="remove" />
+    <!-- Store builds keep FOREGROUND_SERVICE and FOREGROUND_SERVICE_DATA_SYNC for one service only, the recorder
+         (RecordingService, below). No player or downloads foreground service on Play (owner decisions 8937dc7b6,
+         378f120e2): mediaPlayback is removed, and so are the services that would use it. -->
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
         tools:node="remove" />
 
     <application>
+        <!-- Recording a programme saves a stream to disk: data transfer, so dataSync, not mediaPlayback
+             (developer.android.com/develop/background-work/services/fgs/service-types; Play's foreground-service
+             declaration, support.google.com/googleplay/android-developer/answer/13392821). The service reads its
+             type from this manifest; on Android 15+ dataSync has a daily budget and the service handles onTimeout. -->
+        <service
+            android:name="com.nuvio.app.features.recordings.internal.RecordingService"
+            android:foregroundServiceType="dataSync"
+            tools:replace="android:foregroundServiceType" />
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             tools:node="remove" />
         <service
             android:name="com.nuvio.app.features.player.PlayerNowPlayingService"
+            tools:node="remove" />
+        <!-- The ChatGPT sign-in keep-alive never starts here (ForegroundServiceAvailability: not declared), so it is not
+             declared either (TUVORA-ANDROID-PHONE-2). -->
+        <service
+            android:name="com.nuvio.app.features.assistant.connection.internal.SignInForegroundService"
             tools:node="remove" />
     </application>
 

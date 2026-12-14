@@ -7,6 +7,7 @@ import com.nuvio.app.features.iptv.M3uCatchUpInfo
 import com.nuvio.app.features.iptv.M3uCatchUpType
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import com.nuvio.app.core.db.DbGate
+import com.nuvio.app.core.db.openCacheDbRecovering
 
 private inline fun <R> SQLiteStatement.use(block: (SQLiteStatement) -> R): R =
     try { block(this) } finally { close() }
@@ -141,7 +142,8 @@ internal data class EpgProgrammeRow(
  */
 internal object IptvContentDb {
 
-    internal val gate = DbGate("iptv_content")
+    private const val STORE_NAME = "iptv_content"
+    internal val gate = DbGate(STORE_NAME)
     private var conn: SQLiteConnection? = null
 
     /** The generation an in-flight M3U ingest (begin → chunks → finish) is writing, per playlist. */
@@ -182,7 +184,22 @@ internal object IptvContentDb {
             if (st.step()) st.getLong(0) else 0L
         }
 
-    private fun connection(): SQLiteConnection = conn ?: IptvContentDbDriver.openConnection().also {
+    /**
+     * TUVORA-DESKTOP-4: the first open + schema setup recovers instead of throwing. Every table here is a rebuildable
+     * cache, so a damaged or unusable file (Desktop 1.23.1 crashed the whole app on `disk I/O error` 1546 here) is
+     * deleted and re-created once, and if the disk still refuses, the session runs on an in-memory database
+     * ([com.nuvio.app.core.db.CacheDbOpenRecoveryPolicy]). After a reset `ingestMeta` reads null, which is "never ingested": the next
+     * catalog load re-ingests. Only a programmer error (our own SQL) still throws.
+     */
+    private fun connection(): SQLiteConnection = conn ?: openCacheDbRecovering(
+        store = STORE_NAME,
+        openFile = IptvContentDbDriver::openConnection,
+        deleteFiles = IptvContentDbDriver::deleteDatabaseFiles,
+        openInMemory = IptvContentDbDriver::openInMemory,
+        initialise = ::initialise,
+    ).also { conn = it }
+
+    private fun initialise(connection: SQLiteConnection): Unit = connection.let {
         // Stated, not inherited (same as XtreamMatchIndex): the journal mode was whatever the platform decided and
         // `synchronous` defaulted to FULL, so every COMMIT of a chunked ingest fsynced. Every table here is a
         // rebuildable cache (the catalog re-ingests, the guide re-fetches), so a torn write at worst costs the
@@ -261,7 +278,6 @@ internal object IptvContentDb {
         it.execSQL("CREATE TABLE IF NOT EXISTS epg_guide_channels(playlist_id TEXT NOT NULL, guide_key TEXT NOT NULL, guide_id TEXT NOT NULL, name TEXT NOT NULL, source_idx INTEGER NOT NULL, PRIMARY KEY(playlist_id, guide_key)) WITHOUT ROWID")
         it.execSQL("CREATE INDEX IF NOT EXISTS epg_guide_channels_id ON epg_guide_channels(playlist_id, guide_id)")
         it.execSQL("CREATE TABLE IF NOT EXISTS epg_census(playlist_id TEXT NOT NULL PRIMARY KEY, lineup INTEGER NOT NULL, eligible INTEGER NOT NULL, manual INTEGER NOT NULL, by_id INTEGER NOT NULL, by_name INTEGER NOT NULL, fuzzy INTEGER NOT NULL, sources INTEGER NOT NULL, sources_failed INTEGER NOT NULL, built_at INTEGER NOT NULL) WITHOUT ROWID")
-        conn = it
     }
 
     private fun now(): Long = TraktPlatformClock.nowEpochMs()

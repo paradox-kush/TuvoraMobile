@@ -142,3 +142,100 @@ enum TuvoraCrashReporting {
         }
     }
 }
+
+// MARK: - Native player black box (TUVORA-ANDROID-TV-R parity)
+
+extension TuvoraCrashReporting {
+    /// What libmpv was playing and FFmpeg's last error lines, for a native crash inside the player (an FFmpeg
+    /// `av_assert0` abort). Android needs an fsynced file because its tombstone event is built on the next launch
+    /// from a scope persisted asynchronously; Sentry Cocoa's crash handler writes the scope it holds at crash time
+    /// (SentryCrash scope sync), so on Apple the kept lines are simply the `native_player_log` context.
+    ///
+    /// Lines arrive already sanitized by the shared `NativePlayerBlackBoxPolicy.sanitize` (closed module/level,
+    /// `assert libavcodec/<file>:<line>`, no URL/host/IP/path/credential) — the bridges call it, since this shared
+    /// file does not import either app's Kotlin framework. Pure Swift otherwise; nothing is written to disk.
+    enum NativePlayer {
+        static let capacity = 8
+        static let maxUpdatesPerSecond = 20
+
+        struct Entry: Equatable {
+            let line: String
+            var count: Int
+        }
+
+        private static let lock = NSLock()
+        private static var ring: [Entry] = []
+        private static var windowStart: TimeInterval = -1
+        private static var updatesInWindow = 0
+
+        /// mpv's level name (`mpv_event_log_message.level`) to client.h's `mpv_log_level` number the policy takes.
+        static func mpvLevel(_ name: String) -> Int32 {
+            switch name {
+            case "fatal": return 10
+            case "error": return 20
+            case "warn": return 30
+            case "info": return 40
+            case "status": return 42
+            case "v": return 50
+            case "debug": return 60
+            default: return 70
+            }
+        }
+
+        /// The last `capacity` lines; an immediate repeat folds into the previous entry's count. Pure.
+        static func appending(_ line: String, to entries: [Entry], capacity: Int = capacity) -> [Entry] {
+            var next = entries
+            if let last = next.last, last.line == line {
+                next[next.count - 1].count = last.count == Int.max ? last.count : last.count + 1
+                return next
+            }
+            next.append(Entry(line: line, count: 1))
+            if next.count > capacity { next.removeFirst(next.count - capacity) }
+            return next
+        }
+
+        static func contextLines(_ entries: [Entry]) -> [String] {
+            entries.map { $0.count > 1 ? "\($0.line) (x\($0.count))" : $0.line }
+        }
+
+        /// One kept line, on mpv's event queue. At most `maxUpdatesPerSecond` scope updates a second.
+        static func record(sanitizedLine: String, now: Date = Date()) {
+            let t = now.timeIntervalSince1970
+            lock.lock()
+            ring = appending(sanitizedLine, to: ring)
+            if windowStart < 0 || t - windowStart >= 1 || t < windowStart {
+                windowStart = t
+                updatesInWindow = 0
+            }
+            let allowed = updatesInWindow < maxUpdatesPerSecond
+            if allowed { updatesInWindow += 1 }
+            let lines = contextLines(ring)
+            lock.unlock()
+            guard allowed, SentrySDK.isEnabled else { return }
+            let writtenAtMs = Int64(t * 1000)
+            SentrySDK.configureScope { scope in
+                scope.setContext(value: ["lines": lines, "written_at_ms": writtenAtMs], key: "native_player_log")
+            }
+        }
+
+        /// The file loaded: closed codes the bridge knows without an mpv read.
+        static func notePlaying(isLive: Bool) {
+            guard SentrySDK.isEnabled else { return }
+            SentrySDK.configureScope { scope in
+                scope.setContext(value: ["engine": "libmpv", "surface": isLive ? "live" : "vod"], key: "native_player")
+            }
+        }
+
+        /// The player was destroyed: neither context describes anything any more.
+        static func clear() {
+            lock.lock()
+            ring.removeAll()
+            lock.unlock()
+            guard SentrySDK.isEnabled else { return }
+            SentrySDK.configureScope { scope in
+                scope.removeContext(key: "native_player")
+                scope.removeContext(key: "native_player_log")
+            }
+        }
+    }
+}

@@ -26,9 +26,13 @@ object SentryInitializer {
     @Volatile
     private var active = false
 
+    private val nativePlayerBlackBox = NativePlayerBlackBoxEventProcessor { NativePlayerBlackBox.crashRunFile() }
+
     fun start(application: Application) {
         if (started || !SentrySettingsRepository.isSupported) return
         started = true
+        // TUVORA-ANDROID-TV-R: no I/O here; the directory is resolved off Main on the box's first use.
+        NativePlayerBlackBox.install { application.noBackupFilesDir }
         SentrySettingsRepository.ensureLoaded()
         applyEnabled(application, SentrySettingsRepository.enabled.value)
         scope.launch {
@@ -39,7 +43,9 @@ object SentryInitializer {
     }
 
     private fun applyEnabled(application: Application, enabled: Boolean) {
+        NativePlayerBlackBox.setEnabled(enabled && SentryConfig.DSN.isNotBlank())
         if (!enabled) {
+            MainThreadStallWatchdog.stop()
             if (Sentry.isEnabled()) {
                 Sentry.close()
             }
@@ -56,10 +62,10 @@ object SentryInitializer {
             options.release = "${application.packageName}@${AppVersionConfig.VERSION_NAME}+${AppVersionConfig.VERSION_CODE}"
             options.environment = SentryConfig.ENVIRONMENT
             configureCollection(options)
-            options.beforeSend = SentryOptions.BeforeSendCallback { event, _ ->
+            options.beforeSend = SentryOptions.BeforeSendCallback { event, hint ->
                 event.request = null
                 event.user = null
-                if (shouldDrop(event)) null else event
+                if (shouldDrop(event)) null else nativePlayerBlackBox.process(event, hint)
             }
         }
 
@@ -68,6 +74,8 @@ object SentryInitializer {
             scope.setTag("app.version_name", AppVersionConfig.VERSION_NAME)
             scope.setTag("app.version_code", AppVersionConfig.VERSION_CODE.toString())
         }
+        // Samples the main thread while it is stuck, so the next ANR report names the real cause.
+        MainThreadStallWatchdog.start()
         active = true
     }
 

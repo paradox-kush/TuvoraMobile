@@ -16,7 +16,8 @@ internal object DiagTrailPolicy {
     const val MAX_ENTRIES = 80
     const val MAX_BYTES = 12 * 1024
     private const val MAX_STRING = 48
-    private const val MAX_FIELDS = 12
+    // 14: a live Stalker failure line is 13 fields since content_type_class + body_class joined it (12-13).
+    private const val MAX_FIELDS = 14
 
     /** Field names that carry only code, enum or numeric values. Add a name here only when its values are closed. */
     val ALLOWED_FIELDS: Set<String> = setOf(
@@ -26,7 +27,7 @@ internal object DiagTrailPolicy {
         "java_mb", "java_max_mb", "native_mb", "pss_mb", "ram_free_mb", "ram_total_mb", "trim_level",
         "avail_mb", "threads", "fds",
         // Playback failure context (closed classes, see PlaybackFailureProps).
-        "ext_class", "content_type_class", "source_type", "res_class", "http_class", "attempt_n",
+        "ext_class", "content_type_class", "body_class", "source_type", "res_class", "http_class", "attempt_n",
         // B275: Stalker live source categories (closed, see PlaybackFailureProps).
         "stalker_identity", "stalker_link", "stream_host",
     )

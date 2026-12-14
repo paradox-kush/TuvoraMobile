@@ -227,6 +227,14 @@ class RecordingSchedulePolicyTest {
         }
     }
 
+    /** The operating system refused it or its background budget ran out: an automatic retry would meet the same wall. */
+    @Test
+    fun `a stop by the operating system is never retried by itself`() {
+        for (p in listOf(RecordingProblem.BACKGROUND_REFUSED, RecordingProblem.TIME_LIMIT)) {
+            assertEquals(RetryDecision.GiveUp(p), P.afterFailure(cu, p, NOW, offline = false), "catch-up $p")
+        }
+    }
+
     @Test
     fun `a cancel by the user or a missed slot is never retried`() {
         assertIs<RetryDecision.GiveUp>(P.afterFailure(cu, RecordingProblem.CANCELLED_BY_USER, NOW, offline = false))

@@ -140,7 +140,11 @@ class PlaybackFailureTrailRecorder(
         if (snapshot.videoProgressTicks > 0L || (snapshot.isPlaying && !snapshot.isLoading)) started = true
     }
 
-    fun onError(message: String?, engine: String) {
+    /**
+     * [response] is what the server answered the engine with ([PlaybackResponseLedger.factsAt]): only engines whose
+     * HTTP the app owns (ExoPlayer on Android) can say; libmpv and AVPlayer fetch through their own stacks.
+     */
+    fun onError(message: String?, engine: String, response: Map<String, String> = emptyMap()) {
         if (message == null) {
             lastReported = null
             return
@@ -154,6 +158,7 @@ class PlaybackFailureTrailRecorder(
         if (sourceUrl != null) extras["ext_class"] = PlaybackFailureProps.extClass(sourceUrl)
         extras["res_class"] = PlaybackFailureProps.resClass(videoHeight)
         extras["http_class"] = PlaybackFailureProps.httpClass(category)
+        extras.putAll(response)
         extras["attempt_n"] = attempts
         if (surface == PlaybackFailureTrail.Surface.LIVE) extras.putAll(liveFacts())
         sink(

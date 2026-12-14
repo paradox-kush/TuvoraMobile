@@ -46,4 +46,19 @@ final class AVPlayerBridgeTests: XCTestCase {
         XCTAssertNil(AVPlayerBridgeImpl.startSeconds("audio-files-append=%3%abc"))
         XCTAssertNil(AVPlayerBridgeImpl.startSeconds(nil))
     }
+
+    /// TUVORA-TVOS-3: the session polls track counts on the main thread while a stream opens. Asking before
+    /// AVFoundation has parsed the stream must answer at once (no tracks yet), never wait for the network.
+    func testTrackCountsNeverWaitForAnUnloadedStream() {
+        let bridge = AVPlayerBridgeImpl()
+        defer { bridge.destroy() }
+        // A non-routable address: the stream can never load, so any blocking read would stall here.
+        bridge.loadFile(url: "http://10.255.255.1/tuvora-hang-regression.m3u8")
+        let start = Date()
+        XCTAssertEqual(bridge.getAudioTrackCount(), 0)
+        XCTAssertEqual(bridge.getSubtitleTrackCount(), 0)
+        XCTAssertEqual(bridge.getAudioTrackLang(at: 0), "")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5, "track getters blocked the main thread")
+        XCTAssertFalse(bridge.hasLoadedTrackGroups)
+    }
 }

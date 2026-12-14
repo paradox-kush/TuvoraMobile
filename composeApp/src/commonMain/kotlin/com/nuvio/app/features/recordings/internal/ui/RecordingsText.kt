@@ -30,6 +30,7 @@ import nuvio.composeapp.generated.resources.recordings_weekday_3
 import nuvio.composeapp.generated.resources.recordings_weekday_4
 import nuvio.composeapp.generated.resources.recordings_weekday_5
 import nuvio.composeapp.generated.resources.recordings_weekday_6
+import nuvio.composeapp.generated.resources.recordings_problem_background_refused
 import nuvio.composeapp.generated.resources.recordings_problem_cancelled
 import nuvio.composeapp.generated.resources.recordings_problem_live_pending
 import nuvio.composeapp.generated.resources.recordings_problem_missed
@@ -40,6 +41,7 @@ import nuvio.composeapp.generated.resources.recordings_problem_no_space_cut_shor
 import nuvio.composeapp.generated.resources.recordings_problem_no_space_known
 import nuvio.composeapp.generated.resources.recordings_problem_provider_refused
 import nuvio.composeapp.generated.resources.recordings_problem_stalled
+import nuvio.composeapp.generated.resources.recordings_problem_time_limit
 import nuvio.composeapp.generated.resources.recordings_problem_unknown
 import nuvio.composeapp.generated.resources.recordings_problem_unsupported_format
 import nuvio.composeapp.generated.resources.recordings_status_cancelled
@@ -65,6 +67,8 @@ internal fun recordingProblemRes(problem: RecordingProblem?): StringResource = w
     RecordingProblem.CANCELLED_BY_USER -> Res.string.recordings_problem_cancelled
     RecordingProblem.UNSUPPORTED_FORMAT -> Res.string.recordings_problem_unsupported_format
     RecordingProblem.LIVE_CAPTURE_PENDING -> Res.string.recordings_problem_live_pending
+    RecordingProblem.BACKGROUND_REFUSED -> Res.string.recordings_problem_background_refused
+    RecordingProblem.TIME_LIMIT -> Res.string.recordings_problem_time_limit
     RecordingProblem.UNKNOWN, null -> Res.string.recordings_problem_unknown
 }
 

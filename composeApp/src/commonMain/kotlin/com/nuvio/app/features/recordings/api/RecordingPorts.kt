@@ -244,4 +244,13 @@ interface RecordingsPort {
 
     /** Runs the schedule: at most one capture per id, however many times and from wherever it is called. */
     suspend fun fire(scheduleId: String, nowMs: Long): FireResult
+
+    /**
+     * The operating system ended [scheduleId]'s capture, or would not let it start ([problem]:
+     * [RecordingProblem.BACKGROUND_REFUSED], [RecordingProblem.TIME_LIMIT]). A running capture stops now and keeps what
+     * it wrote (live footage becomes a finished, shorter recording); one that never started becomes a FAILED row with
+     * Retry. Never retried by itself. Returns once the row is final, with [FireResult.Saved] when footage was kept.
+     * Default for platforms that never stop a capture this way.
+     */
+    suspend fun stopForSystem(scheduleId: String, problem: RecordingProblem): FireResult = FireResult.NotFound
 }

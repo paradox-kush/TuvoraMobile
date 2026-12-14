@@ -52,6 +52,13 @@ fun interface LoopbackListener {
 interface LoopbackCallback : Disposable {
     /** Suspends until a `GET /auth/callback` arrives and returns its query parameters. Cancellable. */
     suspend fun await(): Map<String, String>
+
+    /**
+     * Returns once it is safe for the browser to take the foreground. Android: the sign-in keep-alive service has
+     * gone foreground (a process an OEM freezes the moment it is backgrounded never gets there, and Android then
+     * kills the app: TUVORA-ANDROID-PHONE-2). The flow bounds this wait and opens the browser regardless.
+     */
+    suspend fun ready() {}
 }
 
 /**

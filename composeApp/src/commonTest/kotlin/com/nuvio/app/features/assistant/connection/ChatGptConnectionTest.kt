@@ -36,6 +36,8 @@ class ChatGptConnectionTest {
         var openedUrl: String? = null
         var disposed = false
         var bound = false
+        var ready = false
+        var readyBeforeOpen: Boolean? = null
         private val result = CompletableDeferred<Map<String, String>>()
 
         val urlParams: Map<String, String>
@@ -43,6 +45,7 @@ class ChatGptConnectionTest {
 
         override fun open(url: String): Boolean {
             check(bound) { "the listener must be bound before the browser opens" }
+            readyBeforeOpen = ready
             openedUrl = url
             callback(urlParams)?.let { result.complete(it) }
             return true
@@ -52,6 +55,7 @@ class ChatGptConnectionTest {
             bound = true
             return Result.success(object : LoopbackCallback {
                 override suspend fun await(): Map<String, String> = if (result.isCompleted) result.await() else awaitCancellation()
+                override suspend fun ready() { ready = true }
                 override fun dispose() { disposed = true }
             })
         }
@@ -295,5 +299,14 @@ class ChatGptConnectionTest {
             onConnected = { error("telemetry down") },
         )
         assertTrue(c.signIn() is SignInOutcome.SignedIn)
+    }
+
+    /** TUVORA-ANDROID-PHONE-2: the browser must not take the foreground before the keep-alive is in place. */
+    @Test
+    fun theBrowserOpensOnlyOnceTheListenerIsReady() = runTest {
+        val auth = Auth()
+        val rig = Rig(okCallback(auth))
+        connection(rig, auth).signIn()
+        assertEquals(true, rig.readyBeforeOpen, "ready() is awaited before the browser opens")
     }
 }
