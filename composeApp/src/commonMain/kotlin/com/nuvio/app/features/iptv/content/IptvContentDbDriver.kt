@@ -14,4 +14,14 @@ import androidx.sqlite.SQLiteConnection
  */
 internal expect object IptvContentDbDriver {
     fun openConnection(): SQLiteConnection
+
+    /**
+     * TUVORA-DESKTOP-4 recovery: deletes the database file and its `-wal` / `-shm` / `-journal` siblings so the next
+     * [openConnection] starts a fresh cache. The caller has already closed every connection to it. Best effort:
+     * never throws (a file that will not go away is handled by the in-memory fallback).
+     */
+    fun deleteDatabaseFiles()
+
+    /** A private in-memory database: the session's fallback when the file cannot be opened even after a reset. */
+    fun openInMemory(): SQLiteConnection
 }

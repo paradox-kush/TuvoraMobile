@@ -8,6 +8,7 @@ import com.nuvio.app.core.auth.isLocalOnly
 import com.nuvio.app.core.contracts.DayTwoGuideAccess
 import com.nuvio.app.features.iptv.XtreamDayTwoGuide
 import com.nuvio.app.features.notifications.DayTwoNudge
+import com.nuvio.app.core.db.DbOpenRecoveryAccess
 import com.nuvio.app.core.db.DbSlowOpAccess
 import com.nuvio.app.core.diag.installLogRedaction
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
@@ -89,6 +90,11 @@ fun registerLogicFeatureContributions() {
     // B302: a slow SQLite operation (store name, duration, whether the caller was on Main). No SQL, ids or hosts.
     DbSlowOpAccess.register { store, durationMs, callerOnMain ->
         TelemetryAccess.emit("db_slow_op", mapOf("store" to store, "duration_ms" to durationMs, "caller_on_main" to callerOnMain))
+    }
+    // TUVORA-DESKTOP-4: a cache database that would not open was reset or moved to memory instead of crashing the app.
+    // Store name, outcome (reset_ok | memory_fallback) and the SQLite result code only: never a path or a message.
+    DbOpenRecoveryAccess.register { store, outcome, sqliteCode ->
+        TelemetryAccess.reportError("db_open_recovered", mapOf("store" to store, "outcome" to outcome, "sqlite_code" to sqliteCode))
     }
     // First-run funnel: decides new vs existing install ONCE, here, before anything else creates user state.
     TelemetryStartup.startFirstRunFunnel(FirstRunExistingInstallProbe::hasUserState)
