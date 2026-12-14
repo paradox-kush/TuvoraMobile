@@ -4,8 +4,8 @@ import CoreImage.CIFilterBuiltins
 // NuvioTV's settings design system, CLASSIC style (ui/screens/settings/SettingsDesignSystem.kt), dp ×2.
 // SettingsActionRow and NuvioDialog live in NuvioDialogs.swift (shared with other screens).
 
-/// SettingsRailButton (CLASSIC): 56dp pill, Background idle / BackgroundCard when selected or focused,
-/// 1dp FocusRing when selected, 2dp when focused, 18dp icon + 10 gap, titleMedium (SemiBold when
+/// SettingsRailButton (CLASSIC): 56dp pill, Background idle, selectedFill when selected, focusFill + 2dp FocusRing
+/// when focused, 18dp icon + 10 gap, titleMedium (SemiBold when
 /// selected/focused), 18dp trailing chevron in TextTertiary.
 struct SettingsRailButton: View {
     let title: String
@@ -30,8 +30,11 @@ struct SettingsRailButton: View {
             }
             .padding(.horizontal, dp(18))
             .frame(maxWidth: .infinity, minHeight: dp(56))
-            .background(Capsule().fill(lit ? colors.backgroundCard : colors.background))
-            .overlay(Capsule().stroke(colors.focusRing, lineWidth: focused ? NuvioTokens.Stroke.focus : (selected ? NuvioTokens.Stroke.hairline : 0)))
+            // UX474 (DR-13, style guide 7.2): focus and selection must look different. Focused = focusFill + 2 ring;
+            // selected without focus = selectedFill (focusRing 20% on Apple TV) and no ring, so the category left
+            // behind when focus moves into the list no longer reads as focused.
+            .background(Capsule().fill(focused ? colors.focusBackground : (selected ? colors.focusRing.opacity(0.2) : colors.background)))
+            .overlay(Capsule().stroke(colors.focusRing, lineWidth: focused ? NuvioTokens.Stroke.focus : 0))
             .animation(NuvioTokens.Motion.fast, value: focused)
         }
         .buttonStyle(PlainNoChromeButtonStyle())
