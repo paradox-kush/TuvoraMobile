@@ -113,6 +113,29 @@ internal object HubEntrySectionPolicy {
      */
     fun keepsSearchOnLeave(query: String): Boolean = query.trim().length >= IptvHubSearchPolicy.MIN_QUERY_LENGTH
 
+    /** How a Movies/Series tab's load ended, for the entry and after-switch hand-over. */
+    enum class EntryOutcome { PENDING, CONTENT, EMPTY, FAILED }
+
+    /**
+     * UX273 (DR-62), device pass 2026-12-11: a tab is empty when the viewer would see "Nothing here yet", not only
+     * when the category LIST came back empty. A portal can list series categories that each hold nothing; the list
+     * then loads fine, every row loads Empty, and the hand-over must still happen. Same predicate as
+     * [IptvHubEmptyPolicy.showsEmptyState]: rows that loaded with no items count as nothing. A row still loading
+     * keeps the decision PENDING (never cleared early); one row with items is CONTENT; a failed row is FAILED, which
+     * shows its Retry and never hands over.
+     */
+    fun entryOutcome(categoriesLoad: LoadStatus, categories: List<XtreamHubCategory>): EntryOutcome = when (categoriesLoad) {
+        is LoadStatus.Empty -> EntryOutcome.EMPTY
+        is LoadStatus.Failed -> EntryOutcome.FAILED
+        is LoadStatus.Loaded -> when {
+            categories.any { it.items.isNotEmpty() } -> EntryOutcome.CONTENT
+            categories.any { it.load is LoadStatus.Failed } -> EntryOutcome.FAILED
+            categories.all { it.loaded } -> EntryOutcome.EMPTY
+            else -> EntryOutcome.PENDING
+        }
+        else -> EntryOutcome.PENDING
+    }
+
     /** The tab to hand over to when the entry tab [current] proved empty; null once every enabled tab was [tried]. */
     fun advanceFrom(
         current: XtreamHubSection,

@@ -146,8 +146,8 @@ object XtreamHubRepository {
 
     init {
         scope.launch {
-            _uiState.map { it.section to it.categoriesLoad }.distinctUntilChanged()
-                .collect { (section, load) -> advanceEntryIfEmpty(section, load) }
+            _uiState.map { it.section to HubEntrySectionPolicy.entryOutcome(it.categoriesLoad, it.categories) }.distinctUntilChanged()
+                .collect { (section, outcome) -> advanceEntryIfEmpty(section, outcome) }
         }
         // Lazily enriched posters (PosterEnricher) patch loaded rows in place — the DB row is
         // already updated, this just repaints cards that are on screen right now.
@@ -335,10 +335,10 @@ object XtreamHubRepository {
     private fun knownEmptySections(acc: XtreamAccount?): Set<XtreamHubSection> =
         if (acc != null && acc.id in _uiState.value.seriesUnavailableIds) setOf(XtreamHubSection.SERIES) else emptySet()
 
-    private fun advanceEntryIfEmpty(section: XtreamHubSection, load: LoadStatus) {
+    private fun advanceEntryIfEmpty(section: XtreamHubSection, outcome: HubEntrySectionPolicy.EntryOutcome) {
         if (!entryAdvancePending || section == XtreamHubSection.LIVE) return
-        if (load !is LoadStatus.Empty) {
-            if (load is LoadStatus.Loaded) entryAdvancePending = false
+        if (outcome != HubEntrySectionPolicy.EntryOutcome.EMPTY) {
+            if (outcome == HubEntrySectionPolicy.EntryOutcome.CONTENT) entryAdvancePending = false
             return
         }
         entryTried += section
@@ -353,7 +353,8 @@ object XtreamHubRepository {
     fun selectAccount(accountId: String) {
         if (_uiState.value.selectedAccountId == accountId) return
         // UX273 (DR-62): a kept Movies/Series tab that then loads Empty hands over once, exactly as on entry.
-        // A Failed load is not Empty and never hands over (advanceEntryIfEmpty only reacts to Empty).
+        // A Failed load is not Empty and never hands over (advanceEntryIfEmpty only reacts to EMPTY, which also
+        // covers a category list whose rows all loaded with nothing: HubEntrySectionPolicy.entryOutcome).
         entryAdvancePending = true
         entryTried.clear()
         // Whatever browse work the OLD provider still has queued belongs to a screen the user just
