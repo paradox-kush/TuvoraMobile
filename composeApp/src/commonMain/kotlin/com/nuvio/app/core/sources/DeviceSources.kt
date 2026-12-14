@@ -33,15 +33,16 @@ object DeviceSources {
     fun engine(): DeviceSourceEngine = synchronized(lock) {
         val auth = AuthRepository.state.value
         val backend = SupabaseProvider.selectedBackend.normalizedSupabaseUrl
-        val next = "device-sources:$backend:${auth.userId ?: "guest"}"
+        val storageKey = DeviceSourceEngineKey.storage(backend, auth.userId)
+        val next = DeviceSourceEngineKey.cache(storageKey, auth.isLocalOnly)
         if (key != next || current == null) {
             val client = if (auth.isLocalOnly) null else SupabaseProvider.client
             current = DeviceSourceEngine(
                 object : DevicePreferenceStorage {
-                    override fun read() = ServerStorage.read(next)
+                    override fun read() = ServerStorage.read(storageKey)
                     override fun write(value: String) {
-                        ServerStorage.write(next,value)
-                        check(ServerStorage.read(next) == value) { "Could not save device choices" }
+                        ServerStorage.write(storageKey,value)
+                        check(ServerStorage.read(storageKey) == value) { "Could not save device choices" }
                     }
                 },
                 rpc = { name,args -> checkNotNull(client).postgrest.rpc(name,args).decodeAs<JsonElement>() },
