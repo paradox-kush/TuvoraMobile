@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 class MpvLogLevelPolicyTest {
     @Test
     fun urlBearingModulesAreSilenced() {
-        listOf("cplayer", "stream", "ffmpeg", "ffmpeg/demuxer", "lavf", "demux", "file", "osd/libass").forEach { module ->
+        listOf("cplayer", "stream", "ffmpeg/demuxer", "lavf", "demux", "file", "osd/libass").forEach { module ->
             assertEquals("no", MpvLogLevelPolicy.levelFor(module), "module $module")
         }
     }
@@ -33,8 +33,8 @@ class MpvLogLevelPolicyTest {
         // text "http: HTTP error 458", level warn. mpv cannot narrow below the module, so the whole ffmpeg module is
         // let through for the open only; the steady state stays silent (hls/tcp warnings carry segment URLs and hosts).
         assertEquals("warn", MpvLogLevelPolicy.levelFor("ffmpeg", MpvLogLevelPolicy.specFor(liveOpen = true)), "status line during a live open")
-        assertEquals("no", MpvLogLevelPolicy.levelFor("ffmpeg", MpvLogLevelPolicy.specFor(liveOpen = false)), "steady state")
-        assertEquals("no", MpvLogLevelPolicy.levelFor("ffmpeg", MpvLogLevelPolicy.MSG_LEVEL), "init level")
+        assertEquals("fatal", MpvLogLevelPolicy.levelFor("ffmpeg", MpvLogLevelPolicy.specFor(liveOpen = false)), "steady state: assertions only")
+        assertEquals("fatal", MpvLogLevelPolicy.levelFor("ffmpeg", MpvLogLevelPolicy.MSG_LEVEL), "init level: assertions only")
         assertEquals("no", MpvLogLevelPolicy.levelFor("stream", MpvLogLevelPolicy.specFor(liveOpen = true)), "stream formats the URL")
         assertEquals("no", MpvLogLevelPolicy.levelFor("cplayer", MpvLogLevelPolicy.specFor(liveOpen = true)), "cplayer prints the URL")
         assertEquals("warn", MpvLogLevelPolicy.levelFor("vo/gpu", MpvLogLevelPolicy.specFor(liveOpen = true)), "outputs keep their level")
@@ -48,5 +48,13 @@ class MpvLogLevelPolicyTest {
         assertEquals("error", MpvLogLevelPolicy.levelFor("curl", MpvLogLevelPolicy.specFor(liveOpen = true)), "live open")
         assertEquals("no", MpvLogLevelPolicy.levelFor("curl", MpvLogLevelPolicy.specFor(liveOpen = false)), "steady state")
         assertEquals("no", MpvLogLevelPolicy.levelFor("stream", MpvLogLevelPolicy.specFor(liveOpen = true)), "stream still prints the URL")
+    }
+
+    @Test
+    fun ffmpegAssertionsReachTheNativeCrashBlackBox() {
+        // TUVORA-ANDROID-TV-R: av_assert0 logs through av_log(NULL, AV_LOG_PANIC, ...), which mpv's av_log.c sends to the
+        // root "ffmpeg" logger at MSGL_FATAL just before abort(). Off ("no"), the crash's only clue never reaches the observer.
+        assertEquals("fatal", MpvLogLevelPolicy.levelFor("ffmpeg"), "assertion line delivered")
+        assertEquals("no", MpvLogLevelPolicy.levelFor("ffmpeg/demuxer"), "demuxer (segment URLs) stays off")
     }
 }
