@@ -3,6 +3,7 @@ package com.nuvio.app.features.livetv
 import com.nuvio.app.features.iptv.BoundedLoad
 import com.nuvio.app.features.iptv.LoadStatus
 import com.nuvio.app.features.iptv.LoadSurface
+import com.nuvio.app.features.iptv.stalker.StalkerReplayFailure
 
 /**
  * UX277 / DR-65: what the player area shows while a replay is being opened (a fresh Stalker link minted, an
@@ -15,6 +16,13 @@ import com.nuvio.app.features.iptv.LoadSurface
 internal object ReplayOpenPolicy {
     /** A first press stays quiet this long before "Opening replay…" shows (Apple TV's pending dialog); a Retry shows at once. */
     const val REVEAL_AFTER_MS = 1_000L
+
+    /**
+     * DR-65 (proposed) / UX281: Retry only when asking again can change the answer. A portal that says it has no
+     * recording of the programme will say so again, so that failure is shown without Retry (as on Android TV).
+     * Null (a live failure, or a replay failure with no portal reason) keeps Retry.
+     */
+    fun offersRetry(failure: StalkerReplayFailure?): Boolean = failure != StalkerReplayFailure.NOTHING_TO_PLAY
 
     /**
      * Whether "Opening replay…" is on screen at [nowMs]: only while the open is Loading AND within its deadline
