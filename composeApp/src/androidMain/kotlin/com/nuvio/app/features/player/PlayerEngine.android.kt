@@ -3,6 +3,8 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.player.keepawake.PlaybackKeepAwakePolicy
 import com.nuvio.app.core.analytics.DecodeHealthPolicy
 import com.nuvio.app.core.diag.MpvLogLevelPolicy
+import com.nuvio.app.core.diag.NativePlayerFacts
+import com.nuvio.app.core.diagnostics.NativePlayerBlackBox
 import com.nuvio.app.core.diag.LogRedaction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1967,6 +1969,7 @@ private fun LibmpvPlayerSurface(
                 when (eventId) {
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
                         view.onFileStarted()
+                        view.noteNativePlayerCrashContext(starting = true)
                         errorLog.clear()
                         startupErrorReported.set(false)
                         Log.i(
@@ -1988,6 +1991,7 @@ private fun LibmpvPlayerSurface(
                             view.onFileLoaded()
                             view.attachStartupSubtitles()
                         }
+                        view.noteNativePlayerCrashContext(starting = false)
                         coroutineScope.launch(Dispatchers.Main.immediate) {
                             latestOnError.value(null)
                             val snapshot = view.snapshot()
@@ -2103,6 +2107,9 @@ private fun LibmpvPlayerSurface(
         }
         val logObserver = object : MPV.LogObserver {
             override fun logMessage(prefix: String, level: Int, text: String) {
+                // TUVORA-ANDROID-TV-R: synchronous on mpv's event thread, so a line logged just before a native
+                // abort (FFmpeg's av_assert0) is already on disk when the process dies.
+                NativePlayerBlackBox.record(prefix, level, text)
                 Log.w(
                     PLAYER_DIAGNOSTIC_TAG,
                     "mpv_log level=$level prefix=${diagnosticPlayerMessage(prefix)} " +
@@ -2117,6 +2124,7 @@ private fun LibmpvPlayerSurface(
         onDispose {
             view.mpv.removeObserver(observer)
             view.mpv.removeLogObserver(logObserver)
+            NativePlayerBlackBox.clearFacts()
         }
     }
 
@@ -2715,6 +2723,34 @@ private class NuvioLibmpvView(
     fun onFileStarted() {
         fileLoaded = false
         startupAttemptId.incrementAndGet()
+    }
+
+    /**
+     * TUVORA-ANDROID-TV-R: the `native_player` crash context, in closed codes, from values mpv already pushed to
+     * the shadows (no mpv read; mpv's event thread). At a file start the shadows still describe the previous
+     * file, so only the configured decoder, live/VOD and the URL's extension class are used; after FILE_LOADED
+     * and PLAYBACK_RESTART the selected video track's codec and height and the decoder in use join them.
+     */
+    fun noteNativePlayerCrashContext(starting: Boolean) {
+        val video = if (starting) {
+            null
+        } else {
+            runCatching {
+                obsTrackList?.asArray()?.toList().orEmpty()
+                    .firstOrNull { it.nodeString("type") == "video" && it.nodeBoolean("selected") == true }
+            }.getOrNull()
+        }
+        val height = if (starting) null else obsVideoParams?.nodeInt("h") ?: video?.nodeInt("demux-h")
+        val configuredHwdec = if (hardwareDecodingEnabled) "auto" else "no"
+        NativePlayerBlackBox.noteFacts(
+            NativePlayerFacts(
+                surface = NativePlayerFacts.surfaceOf(isLiveStream),
+                hwdec = NativePlayerFacts.hwdecOf(if (starting) configuredHwdec else obsHwdecCurrent ?: configuredHwdec),
+                videoCodec = NativePlayerFacts.videoCodecOf(video?.nodeString("codec")),
+                container = NativePlayerFacts.containerOfUrl(currentSourceUrl),
+                heightBucket = NativePlayerFacts.heightBucketOf(height),
+            ),
+        )
     }
 
     fun onFileLoaded() {

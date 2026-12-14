@@ -69,4 +69,26 @@ final class TuvoraCrashReportingTests: XCTestCase {
         XCTAssertTrue(C.shouldRun(consent: true, qaLab: false, isDebugBuild: true, debugOverride: true), "-sentryDebug")
         XCTAssertFalse(C.shouldRun(consent: false, qaLab: false, isDebugBuild: true, debugOverride: true), "override never beats consent")
     }
+
+    // MARK: TUVORA-ANDROID-TV-R parity: the native-player black box ring
+
+    func testNativePlayerRingKeepsTheLastEightLinesAndFoldsRepeats() {
+        typealias P = TuvoraCrashReporting.NativePlayer
+        var ring: [P.Entry] = []
+        for i in 1...10 { ring = P.appending("line \(i)", to: ring) }
+        ring = P.appending("line 10", to: ring)
+        ring = P.appending("line 10", to: ring)
+        XCTAssertEqual(ring.count, 8, "bounded")
+        XCTAssertEqual(ring.first?.line, "line 3", "oldest dropped")
+        XCTAssertEqual(ring.last, P.Entry(line: "line 10", count: 3), "repeat folded")
+        XCTAssertEqual(P.contextLines(ring).last, "line 10 (x3)")
+    }
+
+    func testMpvLevelNamesMapToClientLevels() {
+        typealias P = TuvoraCrashReporting.NativePlayer
+        XCTAssertEqual(P.mpvLevel("fatal"), 10)
+        XCTAssertEqual(P.mpvLevel("error"), 20)
+        XCTAssertEqual(P.mpvLevel("warn"), 30)
+        XCTAssertEqual(P.mpvLevel("v"), 50, "verbose is never kept")
+    }
 }
