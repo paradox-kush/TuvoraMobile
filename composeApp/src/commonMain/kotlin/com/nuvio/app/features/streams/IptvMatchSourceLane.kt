@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.contracts.IptvCatalogFailedException
 import com.nuvio.app.core.contracts.IptvCatalogPendingException
 import com.nuvio.app.core.contracts.StreamSourceGroup
 import kotlinx.coroutines.Job
@@ -51,6 +52,17 @@ internal object IptvMatchSourceLane {
                         streams = emptyList(),
                         isLoading = false,
                         iptvPending = true,
+                    )
+                }
+                if (err is IptvCatalogFailedException) {
+                    log.w { "Xtream match for ${source.addonName}: catalog download failed (held off)" }
+                    return@fold AddonStreamGroup(
+                        addonName = source.addonName,
+                        addonId = source.sourceId,
+                        streams = emptyList(),
+                        isLoading = false,
+                        error = err.laneFailureMessage(),
+                        iptvFailed = true,
                     )
                 }
                 if (err is IptvCatalogPendingException) {

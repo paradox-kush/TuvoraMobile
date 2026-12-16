@@ -719,6 +719,8 @@ object StreamsRepository {
             xtreamSourceGroups.forEach { src ->
                 launch {
                     val group = IptvMatchSourceLane.resolveGroup(src, othersSettled) {
+                        // Retry / refresh is the viewer asking again: a playlist whose catalog failed tries now.
+                        if (forceRefresh) streamProvider.retryMatchSource(src.sourceId, type)
                         streamProvider.resolveMatchStreams(src.sourceId, type, videoId, season, episode)
                     }
                     publishCompletion(StreamLoadCompletion.Addon(group))

@@ -62,6 +62,12 @@ interface StreamSourceProvider {
         episode: Int?,
     ): List<StreamItem>
 
+    /**
+     * The viewer asked again (Retry / refresh) for [sourceId]: a source whose catalog download failed and is
+     * held off by its backoff tries again now. A no-op for a source that is fine or has nothing to retry.
+     */
+    suspend fun retryMatchSource(sourceId: String, type: String) {}
+
     /** True when [providerAddonId] identifies a match source (a [matchSourceGroups] entry's id). */
     fun isMatchSourceId(providerAddonId: String): Boolean
 
@@ -139,6 +145,10 @@ class CompositeStreamSourceProvider(
         providers().firstOrNull { it.isMatchSourceId(sourceId) }
             ?.resolveMatchStreams(sourceId, type, videoId, season, episode)
             ?: emptyList()
+
+    override suspend fun retryMatchSource(sourceId: String, type: String) {
+        providers().firstOrNull { it.isMatchSourceId(sourceId) }?.retryMatchSource(sourceId, type)
+    }
 
     override fun isMatchSourceId(providerAddonId: String): Boolean =
         providers().any { it.isMatchSourceId(providerAddonId) }

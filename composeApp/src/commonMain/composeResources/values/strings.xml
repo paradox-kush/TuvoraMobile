@@ -2989,6 +2989,9 @@
     <string name="provider_source_session_limit">Your provider says too many screens are in use</string>
     <string name="provider_source_nothing_to_play">The portal has nothing to play for this title</string>
     <string name="provider_source_unreachable">Can’t reach this playlist’s server. Check your connection, then retry.</string>
+    <string name="streams_empty_playlist_failed_title">Couldn’t load your playlist</string>
+    <string name="streams_empty_playlist_failed_message">Your playlist didn’t send its catalog to this device, so this title couldn’t be checked. Check the playlist in Settings, then retry.</string>
+    <string name="streams_playlist_catalog_failed">Couldn’t load this playlist’s catalog.</string>
     <string name="streams_empty_playlist_item_failed">Couldn’t get this from your playlist. Check your connection, then retry.</string>
     <string name="provider_source_access_denied">The portal refused this title for your account</string>
     <string name="recordings_title">Recordings</string>
