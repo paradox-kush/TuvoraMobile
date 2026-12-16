@@ -157,4 +157,24 @@ class SignInForegroundServiceTest {
         keepAlive.stop()
         assertNull(shadowOf(app).nextStoppedService, "nothing to stop")
     }
+
+    /**
+     * B338 (TUVORA-ANDROID-PHONE-2/5, 21 crashes on 1.29.1): startForegroundService() makes Android kill the app if the
+     * service has not called startForeground() in time, which some phones' freezers delay past the limit. The keep-alive
+     * must use a plain startService(), which carries no such deadline; going back to startForegroundService() fails here.
+     */
+    @Test
+    fun `the keep-alive starts with a plain startService never startForegroundService`() = runTest {
+        var plainStarts = 0
+        val guarded = object : android.content.ContextWrapper(app) {
+            override fun startForegroundService(service: android.content.Intent?): android.content.ComponentName? =
+                throw AssertionError("startForegroundService() can crash the app (B338); use startService()")
+            override fun startService(service: android.content.Intent?): android.content.ComponentName? {
+                plainStarts++
+                return super.startService(service)
+            }
+        }
+        ShortServiceKeepAlive(guarded).start()
+        assertEquals(1, plainStarts, "the keep-alive must start with startService()")
+    }
 }
