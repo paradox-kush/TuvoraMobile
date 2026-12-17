@@ -564,6 +564,12 @@ struct StreamPickerScreen: View {
                 // StreamsEmptyStateReason, decided in commonMain), so never claim "No sources found".
                 NuvioStateMessage(title: "Your playlist is still loading",
                                   message: "It hasn't finished loading its catalog on this Apple TV yet, so this title couldn't be checked. Try again in a minute.")
+            } else if streams?.emptyStateReason == .playlistFailed {
+                // B336: the playlist's catalog download failed and is held off; it won't land by itself, so say so.
+                // Retry lifts the hold-off and downloads again (shared StreamsRepository, forceRefresh).
+                NuvioStateMessage(title: "Couldn't load your playlist",
+                                  message: "Your playlist didn't send its catalog to this Apple TV, so this title couldn't be checked. Check the playlist in Settings, then retry.",
+                                  retry: { reloadStreams() })
             } else if streams?.emptyStateReason == .streamFetchFailed {
                 // Every source that could serve this title failed to load: a failure is never "no sources" (B162/B186).
                 NuvioStateMessage(title: "Couldn't load sources",

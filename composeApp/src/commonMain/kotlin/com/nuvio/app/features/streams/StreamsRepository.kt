@@ -724,6 +724,12 @@ object StreamsRepository {
                         streamProvider.resolveMatchStreams(src.sourceId, type, videoId, season, episode)
                     }
                     publishCompletion(StreamLoadCompletion.Addon(group))
+                    // "Still loading" ends when the download does: ask this one lane again, once (B336 follow-up).
+                    IptvMatchSourceLane.reaskWhenSettled(group, streamProvider.matchSourceBusy(src.sourceId)) {
+                        IptvMatchSourceLane.resolveGroup(src, othersSettled) {
+                            streamProvider.resolveMatchStreams(src.sourceId, type, videoId, season, episode)
+                        }
+                    }?.let { publishAddonGroup(presentStreamGroup(it)) }
                 }
             }
 
