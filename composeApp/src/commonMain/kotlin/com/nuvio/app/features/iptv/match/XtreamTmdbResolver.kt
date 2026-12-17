@@ -91,6 +91,20 @@ internal object XtreamTmdbResolver {
     suspend fun catalogPending(provider: String, kind: MatchKind): Boolean =
         XtreamMatchIndex.builtAt(provider, kind) == null && !XtreamMatchIndex.hasItems(provider, kind)
 
+    /** True when [provider] has nothing local for [kind] because its download failed and is held off (see [CatalogResiliencePolicy.availability]). */
+    suspend fun catalogFailed(provider: String, kind: MatchKind): Boolean {
+        val key = "$provider#${kind.slug}"
+        val (inFlight, failedAt) = buildLock.withLock { (key in inFlightBuilds) to lastFailedBuildMs[key] }
+        return CatalogResiliencePolicy.availability(
+            hasLocalCatalog = !catalogPending(provider, kind),
+            buildInFlight = inFlight,
+            lastFailedAtMs = failedAt,
+            journalDefers = StartupJournal.shouldDefer(StartupJournal.OP_INDEX_BUILD, key),
+            nowMs = now(),
+            backoffMs = BUILD_BACKOFF_MS,
+        ) == CatalogAvailability.FAILED
+    }
+
     /** Test seam: shortens both catalog request deadlines. */
     internal var deadlineOverrideMsForTests: Long? = null
 
@@ -318,6 +332,8 @@ internal object XtreamTmdbResolver {
      */
     suspend fun clearFailureBackoff(accountId: String) {
         buildLock.withLock { lastFailedBuildMs.keys.removeAll { it.startsWith("$accountId#") } }
+        // The persisted failure window would swallow the ask too; an interruption (crash protection) stays.
+        MatchKind.entries.forEach { StartupJournal.forgetExpectedFailure(StartupJournal.OP_INDEX_BUILD, "$accountId#${it.slug}") }
     }
 
     /**

@@ -506,12 +506,34 @@ private struct LiveGuideView: View {
     /// Bumped on every overlay change, so the Sort & filter title and the filtered rows re-read the shared choice.
     @State private var listPrefsTick = 0
     @FocusState private var cellFocus: Int64?
+    /// TUVORA-TVOS-4: `visible` is read many times per redraw; this computes it once per redraw and key.
+    @State private var visibleMemo = RenderMemo<VisibleKey, [LiveGuideChannel]>()
+
+    /// What the visible rows depend on, cheaply. A redraw always starts fresh (`body` invalidates the
+    /// memo); the key only guards reads made inside an action after a state change.
+    private struct VisibleKey: Hashable {
+        let category: String, query: String, prefsTick: Int
+        let channels: Int, groups: Int, favorites: Int, favoriteOrder: Int, recents: Int, suggested: Int
+        let covered: Int, pending: String?, undoInFlight: Bool, holdRemoved: Bool, now: Int64
+    }
 
     private static let categoryWidth = dp(220), labelWidth = dp(230), rowHeight = dp(44), previewHeight = dp(180)
     private var timeline: TvGuideTimeline { TvGuideTimeline.shared }
     private var atLive: Bool { timeline.isAtLiveEdge(startMs: windowStart, nowMs: now) }
 
     private var visible: [LiveGuideChannel] {
+        let favouriteRows = category == "favorites" || category == "allfavorites"
+        let key = VisibleKey(
+            category: category, query: guideQuery, prefsTick: listPrefsTick,
+            channels: channels.count, groups: customGroups.count, favorites: favorites.count,
+            favoriteOrder: favoriteOrder.count, recents: recents.count, suggested: suggested.count,
+            covered: guideCovered?.count ?? -1, pending: pendingRemoval?.contentId,
+            undoInFlight: undoInFlight, holdRemoved: holdRemoved,
+            now: favouriteRows ? now : 0)
+        return visibleMemo.value(for: key) { computeVisible }
+    }
+
+    private var computeVisible: [LiveGuideChannel] {
         switch category {
         case "search": return TvGuideSearch.shared.channels(lineup: channels, query: guideQuery)
         case "shows": return []
@@ -577,6 +599,7 @@ private struct LiveGuideView: View {
     }
 
     var body: some View {
+        let _ = visibleMemo.invalidate()
         ZStack {
             HStack(alignment: .top, spacing: dp(12)) {
                 if !channelsFocused || revealCategories {

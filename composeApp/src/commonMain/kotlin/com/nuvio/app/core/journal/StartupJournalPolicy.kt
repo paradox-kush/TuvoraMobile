@@ -147,6 +147,18 @@ internal object StartupJournalPolicy {
         return j.copy(entries = capEntries(others + entry)) to generation
     }
 
+    /**
+     * The viewer asked again (Retry, "Refresh now"): an EXPECTED_FAILURE no longer defers. An interruption
+     * (possible kill mid-build) is left alone — that backoff is crash protection, not a failed download.
+     */
+    fun forgetExpectedFailure(j: Journal, op: String, subject: String): Journal {
+        val cur = j.entries.find(op, subject) ?: return j
+        if (cur.outcome != JournalOutcome.EXPECTED_FAILURE) return j
+        // Recorded like a cancelled attempt: not a failure, no window (a zero stamp would still read as "just failed").
+        val updated = cur.copy(outcome = JournalOutcome.CANCELLED, lastFailureMs = 0L)
+        return j.copy(entries = j.entries.map { if (it.op == op && it.subject == subject) updated else it })
+    }
+
     /** Record a terminal [outcome] for the attempt identified by [generation]. A stale/overlapping
      *  completion (generation != the current entry's) is IGNORED so a newer attempt is never
      *  clobbered. COMPLETED clears the backoff state; EXPECTED_FAILURE / INTERRUPTED_UNKNOWN stamp a

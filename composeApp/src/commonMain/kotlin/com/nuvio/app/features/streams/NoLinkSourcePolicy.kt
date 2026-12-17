@@ -82,6 +82,7 @@ internal object NoLinkSourcePolicy {
         StreamsEmptyStateReason.NoStreamsFound,
         StreamsEmptyStateReason.StreamFetchFailed,
         StreamsEmptyStateReason.ProviderSourceUnavailable,
+        StreamsEmptyStateReason.PlaylistFailed,
         null -> true
         StreamsEmptyStateReason.NoAddonsInstalled,
         StreamsEmptyStateReason.NoCompatibleAddons,
