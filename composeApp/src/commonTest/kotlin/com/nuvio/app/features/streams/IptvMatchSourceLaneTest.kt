@@ -84,6 +84,18 @@ class IptvMatchSourceLaneTest {
         assertEquals("refused", group.error, "the failure reaches the group")
         assertFalse(group.isLoading, "failed group is finished")
     }
+
+    @Test
+    fun aPlaylistWhoseCatalogFailedIsAFailedLaneNotALoadingOne() = runTest {
+        val src = source("zenders")
+        val othersSettled = Job().apply { complete() }
+        val group = IptvMatchSourceLane.resolveGroup(src, othersSettled) {
+            throw com.nuvio.app.core.contracts.IptvCatalogFailedException("zenders")
+        }
+        assertFalse(group.iptvPending, "a failed catalog is not still loading")
+        assertTrue(group.iptvFailed, "the lane says the playlist failed")
+        assertFalse(group.error.isNullOrBlank(), "the failure carries a reason for the failed-sources list")
+    }
 }
 
 /** B226: a lane must always report a group; a provider-side CancellationException is a failure, not the caller leaving. */

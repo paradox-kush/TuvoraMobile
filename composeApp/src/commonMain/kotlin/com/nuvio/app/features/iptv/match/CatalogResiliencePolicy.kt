@@ -6,7 +6,31 @@ package com.nuvio.app.features.iptv.match
  * `get_series` answered 200 with a body cut off at 24 KB / 110 KB, or trickled at ~0.45 KB/s,
  * so the one-shot catalog the matcher depended on never landed and every title read "No streams".
  */
+/** Whether a playlist's catalog can answer a title lookup on this device. */
+internal enum class CatalogAvailability { READY, LOADING, FAILED }
+
 internal object CatalogResiliencePolicy {
+
+    /**
+     * Support report 12-16: with no local catalog, a download that FAILED (and is held off by the failure
+     * backoff, in memory or in the persisted journal) is not "still loading" — it will not land on its own,
+     * so the Streams screen must say the playlist failed and offer Retry. A download in flight, or one not
+     * tried yet / out of its backoff (this lookup starts it), is LOADING. Any local catalog is READY.
+     */
+    fun availability(
+        hasLocalCatalog: Boolean,
+        buildInFlight: Boolean,
+        lastFailedAtMs: Long?,
+        journalDefers: Boolean,
+        nowMs: Long,
+        backoffMs: Long,
+    ): CatalogAvailability = when {
+        hasLocalCatalog -> CatalogAvailability.READY
+        buildInFlight -> CatalogAvailability.LOADING
+        lastFailedAtMs != null && nowMs - lastFailedAtMs in 0 until backoffMs -> CatalogAvailability.FAILED
+        journalDefers -> CatalogAvailability.FAILED
+        else -> CatalogAvailability.LOADING
+    }
 
     /** After a full list fails part-way, the provider is asked category by category for this long. */
     const val AVOID_FULL_MS = 6 * 60 * 60 * 1000L

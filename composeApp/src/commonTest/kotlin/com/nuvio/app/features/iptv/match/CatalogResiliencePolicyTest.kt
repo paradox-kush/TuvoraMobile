@@ -92,4 +92,46 @@ class CatalogResiliencePolicyTest {
         // A timeout carries no HTTP status and is not the host guard: skip that category, keep going.
         assertEquals(CategoryStep.SKIP_CATEGORY, CatalogResiliencePolicy.afterCategoryFailure(httpStatus = null, hostGuardRefused = false))
     }
+
+    // Support report 12-16: a playlist whose catalog download failed was shown as "still loading" for the
+    // whole 1 h backoff, with no Retry. A failed download with nothing local is FAILED, not LOADING.
+    private val hour = 60 * 60 * 1000L
+
+    @Test
+    fun a_failed_download_with_no_local_catalog_is_failed_not_loading() {
+        assertEquals(
+            CatalogAvailability.FAILED,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = false, buildInFlight = false, lastFailedAtMs = 1_000L, journalDefers = false, nowMs = 2_000L, backoffMs = hour),
+        )
+        // The persisted journal remembers a failure across restarts: still FAILED with no in-memory stamp.
+        assertEquals(
+            CatalogAvailability.FAILED,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = false, buildInFlight = false, lastFailedAtMs = null, journalDefers = true, nowMs = 2_000L, backoffMs = hour),
+        )
+    }
+
+    @Test
+    fun a_download_in_flight_or_not_yet_tried_is_loading() {
+        assertEquals(
+            CatalogAvailability.LOADING,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = false, buildInFlight = true, lastFailedAtMs = 1_000L, journalDefers = true, nowMs = 2_000L, backoffMs = hour),
+        )
+        assertEquals(
+            CatalogAvailability.LOADING,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = false, buildInFlight = false, lastFailedAtMs = null, journalDefers = false, nowMs = 2_000L, backoffMs = hour),
+        )
+        // A failure older than the backoff will be retried on this lookup: loading, not failed.
+        assertEquals(
+            CatalogAvailability.LOADING,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = false, buildInFlight = false, lastFailedAtMs = 1_000L, journalDefers = false, nowMs = 1_000L + hour, backoffMs = hour),
+        )
+    }
+
+    @Test
+    fun a_local_catalog_is_ready_even_after_a_failed_refresh() {
+        assertEquals(
+            CatalogAvailability.READY,
+            CatalogResiliencePolicy.availability(hasLocalCatalog = true, buildInFlight = false, lastFailedAtMs = 1_000L, journalDefers = true, nowMs = 2_000L, backoffMs = hour),
+        )
+    }
 }

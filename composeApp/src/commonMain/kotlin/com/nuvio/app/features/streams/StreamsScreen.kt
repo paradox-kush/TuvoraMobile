@@ -1257,6 +1257,10 @@ private fun EmptyStateBlock(
                 // UX189: a playlist item with no other source to choose; the list offers Retry.
                 message = stringResource(Res.string.streams_empty_playlist_item_failed)
             }
+            StreamsEmptyCopy.PlaylistFailed -> {
+                title = stringResource(Res.string.streams_empty_playlist_failed_title)
+                message = stringResource(Res.string.streams_empty_playlist_failed_message)
+            }
             StreamsEmptyCopy.NoStreamsFromAddons -> {
                 title = stringResource(Res.string.compose_player_no_streams_found)
                 message = stringResource(Res.string.streams_empty_no_streams_message)
