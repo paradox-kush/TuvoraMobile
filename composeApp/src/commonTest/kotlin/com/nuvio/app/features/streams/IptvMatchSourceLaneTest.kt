@@ -5,6 +5,7 @@ import com.nuvio.app.features.servers.loadBounded
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
@@ -95,6 +96,51 @@ class IptvMatchSourceLaneTest {
         assertFalse(group.iptvPending, "a failed catalog is not still loading")
         assertTrue(group.iptvFailed, "the lane says the playlist failed")
         assertFalse(group.error.isNullOrBlank(), "the failure carries a reason for the failed-sources list")
+    }
+    // B336 follow-up: a title opened while the playlist's first catalog download runs said "still loading"
+    // until the viewer left (no Retry on Apple TV). The lane now asks again, once, when the download ends.
+
+    private fun pendingGroup(src: StreamSourceGroup) =
+        AddonStreamGroup(addonName = src.addonName, addonId = src.sourceId, streams = emptyList(), isLoading = false, iptvPending = true)
+
+    @Test
+    fun aStillLoadingLaneAsksAgainWhenTheDownloadEnds() = runTest {
+        val src = source("first-run")
+        val busy = MutableStateFlow(true)
+        var asked = 0
+        var result: AddonStreamGroup? = null
+        launch {
+            result = IptvMatchSourceLane.reaskWhenSettled(pendingGroup(src), busy) {
+                asked++
+                AddonStreamGroup(addonName = src.addonName, addonId = src.sourceId, streams = listOf(streamFrom(src)), isLoading = false)
+            }
+        }
+        runCurrent()
+        assertEquals(0, asked, "no re-ask while the download is still running")
+        busy.value = false
+        advanceUntilIdle()
+        assertEquals(1, asked, "asked once when the download ended")
+        assertEquals(1, result?.streams?.size, "the streams that landed are shown")
+        assertFalse(result!!.iptvPending)
+    }
+
+    @Test
+    fun aLaneThatAnsweredIsNeverAskedAgain() = runTest {
+        val src = source("answered")
+        val answered = AddonStreamGroup(addonName = src.addonName, addonId = src.sourceId, streams = emptyList(), isLoading = false)
+        var asked = 0
+        val result = IptvMatchSourceLane.reaskWhenSettled(answered, MutableStateFlow(false)) { asked++; answered }
+        assertNull(result)
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun aLaneIsAskedAgainAtMostOnce() = runTest {
+        val src = source("still")
+        var asked = 0
+        val result = IptvMatchSourceLane.reaskWhenSettled(pendingGroup(src), MutableStateFlow(false)) { asked++; pendingGroup(src) }
+        assertEquals(1, asked, "one re-ask, then the lane keeps its answer: never a loop")
+        assertTrue(result!!.iptvPending)
     }
 }
 

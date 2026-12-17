@@ -6,6 +6,9 @@ import com.nuvio.app.features.iptv.match.MatchKind
 import com.nuvio.app.features.iptv.match.XtreamStreamSource
 import com.nuvio.app.features.iptv.match.XtreamTmdbResolver
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Fork-side [StreamSourceProvider]: the Xtream/Stalker stream lane that used to live inline in the
@@ -79,6 +82,11 @@ internal object XtreamStreamSourceProvider : StreamSourceProvider {
         // lane bounds the wait; a slow download that outlasts it reads as "still loading", which it then is.
         XtreamTmdbResolver.clearFailureBackoff(account.id)
         XtreamTmdbResolver.ensureIndexed(account, kind, waitIfMissing = true)
+    }
+
+    override fun matchSourceBusy(sourceId: String): Flow<Boolean> {
+        val accountId = sourceId.removePrefix(XtreamStreamSource.GROUP_ID_PREFIX)
+        return XtreamTmdbResolver.indexing.map { accountId in it }.distinctUntilChanged()
     }
 
     override fun isMatchSourceId(providerAddonId: String): Boolean =
