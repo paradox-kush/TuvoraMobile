@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -74,7 +75,7 @@ internal fun LibrarySavedControls(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
+            if (layoutMode == LibraryLayoutMode.VERTICAL) {
                 val selectedSection = verticalProjection.availableSections
                     .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
                 NuvioDropdownChip(
@@ -202,22 +203,24 @@ internal fun LazyListScope.libraryVerticalContent(
                 }
             }
         }
-        PosterGridRow(
-            items = resolvedItems,
-            columns = columns,
-            modifier = libraryContentTransitionModifier()
-                .padding(horizontal = 16.dp),
-            watchedKeys = watchedKeys,
-            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-            onPosterClick = onPosterClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
-            },
-            onPosterLongClick = onPosterLongClick?.let { callback ->
-                { preview ->
-                    rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) }
-                }
-            },
-        )
+        CompositionLocalProvider(LocalLibraryMembershipLookup provides LibraryMembershipLookup.NONE) {
+            PosterGridRow(
+                items = resolvedItems,
+                columns = columns,
+                modifier = libraryContentTransitionModifier()
+                    .padding(horizontal = 16.dp),
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                onPosterClick = onPosterClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
+                },
+                onPosterLongClick = onPosterLongClick?.let { callback ->
+                    { preview ->
+                        rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) }
+                    }
+                },
+            )
+        }
     }
 }
 

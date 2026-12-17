@@ -56,6 +56,36 @@ object TrackingScrobbleCoordinator {
         }
         return failures
     }
+
+    suspend fun preparePlayback(media: TrackingMediaReference, progressPercent: Double = 0.0) {
+        TrackingProviderRegistry.ensureLoaded()
+        prepareTrackingPlayback(TrackingProviderRegistry.connectedScrobblers(), media, progressPercent) { scrobbler, error ->
+            log.w(error) { "${scrobbler.providerId.storageId} preparePlayback failed" }
+        }
+    }
+}
+
+/**
+ * Upstream's pre-play step (a Simkl rewatch question may wait here before playback starts). An item that is
+ * never scrobbled (a source's own item, e.g. a media server's) has nothing to prepare: asking about a rewatch
+ * of it would hold the player for a tracker that never hears of the play.
+ */
+internal suspend fun prepareTrackingPlayback(
+    scrobblers: Collection<TrackingScrobbler>,
+    media: TrackingMediaReference,
+    progressPercent: Double,
+    onFailure: (TrackingScrobbler, Throwable) -> Unit = { _, _ -> },
+) {
+    if (media.isExcludedFromScrobble()) return
+    for (scrobbler in scrobblers) {
+        try {
+            scrobbler.preparePlayback(media, progressPercent)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            onFailure(scrobbler, error)
+        }
+    }
 }
 
 internal suspend fun dispatchTrackingSeekScrobble(
@@ -80,7 +110,12 @@ internal suspend fun dispatchTrackingScrobble(
 ): List<TrackingScrobbleFailure> = supervisorScope {
     // A source's own items (a media server's, v1) are never scrobbled: their content id is not a public identity.
     if (event.media.isExcludedFromScrobble()) return@supervisorScope emptyList()
-    scrobblers.map { scrobbler ->
+    scrobblers
+        // A playback no session owns goes only to the trackers that keep a watching state of their
+        // own: for Trakt a pause is a stop and a stop above the bar records a watch, so such an event
+        // would write a viewing that never happened.
+        .filter { scrobbler -> !event.sessionless || scrobbler.acceptsSessionlessScrobbles }
+        .map { scrobbler ->
         async {
             try {
                 scrobbler.scrobble(profileId = profileId, action = action, event = event)

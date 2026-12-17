@@ -47,8 +47,11 @@ class LibraryFavouriteUndoTest {
         state.remove("one", "tv")
         val newer = item("one", 900).copy(name = "edited")
         state.upsert(newer)
+        // Upstream library statuses (sync 21): upsert stamps a local status, so compare with what was stored.
+        val stored = state.findById("one")
+        assertEquals("edited", stored?.name)
         assertEquals(0, state.undoToggle(before, "one", "tv").affectedCount)
-        assertEquals(newer, state.findById("one"))
+        assertEquals(stored, state.findById("one"))
     }
 
     @Test fun `undo never crosses profile generations even after returning to same profile`() {

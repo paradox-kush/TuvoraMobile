@@ -194,6 +194,7 @@ expect fun PlatformPlayerSurface(
     modifier: Modifier = Modifier,
     playWhenReady: Boolean = true,
     initialPositionMs: Long? = null,
+    initialProgressFraction: Float? = null,
     initialPositionRequestKey: String? = null,
     /**
      * The source is a LOCAL growing HLS playlist (live pause buffer): prepare paused and park at the START

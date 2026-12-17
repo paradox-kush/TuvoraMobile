@@ -514,6 +514,7 @@
     <string name="compose_settings_page_continue_watching">Continuer à regarder</string>
     <string name="compose_settings_page_debrid">Services connectés</string>
     <string name="compose_settings_page_homescreen">Disposition de l’accueil</string>
+    <string name="compose_settings_page_catalogs">Catalogues</string>
     <string name="compose_settings_page_integrations">Intégrations</string>
     <string name="compose_settings_page_licenses_attributions">Licences et attributions</string>
     <string name="compose_settings_page_mdblist_ratings">Notes MDBList</string>
@@ -560,7 +561,7 @@
     <string name="settings_advanced_section_diagnostics">DIAGNOSTICS</string>
     <string name="settings_advanced_section_cache">CACHE</string>
     <string name="settings_advanced_remember_last_profile">Mémoriser le dernier profil</string>
-    <string name="settings_advanced_remember_last_profile_description">Mémoriser le dernier profil sélectionné au démarrage.</string>
+    <string name="settings_advanced_remember_last_profile_description">Ouvrir le dernier profil sélectionné au démarrage. Un profil verrouillé demande toujours son code PIN.</string>
     <string name="settings_advanced_sentry_reports">Rapports de plantage Sentry</string>
     <string name="settings_advanced_sentry_reports_subtitle">Envoyer les rapports de plantage et d’ANR avec un contexte sécurisé. Activé par défaut.</string>
     <string name="sentry_enable_dialog_title">Activer les rapports de plantage&#160;?</string>
@@ -648,6 +649,7 @@
     <string name="downloads_status_downloading">Téléchargement • %1$s</string>
     <string name="downloads_status_failed">Échoué</string>
     <string name="downloads_status_paused">En pause • %1$s</string>
+    <string name="downloads_torrent_waiting">En attente d’un autre téléchargement de ce torrent</string>
     <string name="downloads_watched_count">%1$d vu(s)</string>
     <plurals name="downloads_episodes">
         <item quantity="one">%1$d épisode</item>
@@ -658,6 +660,7 @@
         <item quantity="other">%1$d titres</item>
     </plurals>
     <string name="episodes_cd_watched">Vu</string>
+    <string name="cd_in_library">Dans la bibliothèque</string>
     <string name="episodes_unavailable">Indisponible</string>
     <string name="episodes_season">Saison %1$d</string>
     <string name="episodes_specials">Épisodes spéciaux</string>
@@ -797,6 +800,7 @@
     <string name="settings_poster_description">Ajuster la largeur et le rayon des coins des cartes.</string>
     <string name="settings_poster_hide_labels">Masquer les étiquettes</string>
     <string name="settings_poster_always_show_landscape_clearlogo">Toujours utiliser l’arrière-plan avec logo pour les affiches paysage</string>
+    <string name="settings_poster_show_library_badge">Afficher le badge «&#160;Dans la bibliothèque&#160;»</string>
     <string name="settings_poster_landscape_mode">Affiches paysage</string>
     <string name="settings_poster_live_preview">Aperçu en direct</string>
     <string name="settings_poster_option_with_value">%1$s (%2$s)</string>
@@ -886,6 +890,7 @@
     <string name="settings_content_discovery_homescreen_description">Ajuster la disposition de l’accueil, la visibilité du contenu et le comportement des affiches.</string>
     <string name="settings_content_discovery_meta_screen_description">Paramètres des écrans de détail et d’épisodes</string>
     <string name="settings_content_discovery_collections_description">Créez des regroupements de catalogues personnalisés avec des dossiers affichés à l’accueil.</string>
+    <string name="settings_content_discovery_catalogs_description">Choisissez, renommez et réorganisez les catalogues et les collections affichés à l’accueil.</string>
     <string name="settings_integrations_section_title">INTÉGRATIONS</string>
     <string name="settings_integrations_tmdb_description">Contrôles d’enrichissement des métadonnées</string>
     <string name="settings_integrations_mdblist_description">Fournisseurs de notes externes</string>
@@ -1138,6 +1143,8 @@
     <string name="settings_playback_hold_to_speed_description">Appuyez longuement n’importe où sur la surface du lecteur pour accélérer temporairement la lecture.</string>
     <string name="settings_playback_touch_gestures">Gestes tactiles</string>
     <string name="settings_playback_touch_gestures_description">Autorise les balayages et les doubles appuis sur la surface du lecteur pour avancer ou reculer, ajuster la luminosité ou le volume.</string>
+    <string name="settings_playback_remember_brightness">Mémoriser la luminosité</string>
+    <string name="settings_playback_remember_brightness_description">Lorsque cette option est désactivée, la lecture démarre à la luminosité actuelle de votre appareil.</string>
     <string name="settings_playback_invalid_regex_pattern">Motif regex invalide.</string>
     <string name="settings_playback_last_link_cache_duration">Durée du cache du dernier lien</string>
     <string name="settings_playback_map_dv7_to_hevc">DV7 – Repli HEVC</string>
@@ -1725,6 +1732,9 @@
     <string name="profile_remove_pin_for">Supprimer le code PIN pour %1$s</string>
     <string name="profile_remove_pin_lock">Supprimer le verrouillage PIN</string>
     <string name="profile_saving">Enregistrement…</string>
+    <string name="profile_create_failed">Impossible de créer le profil. Veuillez réessayer.</string>
+    <string name="profile_create_limit_reached">Tous les emplacements de profil sont utilisés. Supprimez un profil avant d’en créer un autre.</string>
+    <string name="profile_create_sign_in_required">Connectez-vous pour créer un profil.</string>
     <string name="profile_security">Sécurité</string>
     <string name="profile_security_pin_disabled">Ajoutez un code PIN si vous souhaitez que ce profil soit verrouillé avant d’y accéder.</string>
     <string name="profile_security_pin_enabled">Ce profil est protégé par un code PIN.</string>
@@ -1988,6 +1998,7 @@
     <string name="details_videos">Vidéos</string>
     <string name="details_episode_badge_file">FICHIER</string>
     <string name="downloads_enqueue_missing_url">Aucun lien direct du flux disponible.</string>
+    <string name="downloads_enqueue_p2p_disabled">Activez le streaming P2P dans les paramètres pour télécharger des torrents.</string>
     <string name="downloads_enqueue_replaced">Le téléchargement précédent a été remplacé.</string>
     <string name="downloads_enqueue_started">Téléchargement démarré.</string>
     <string name="downloads_enqueue_unsupported_format">Format de flux non pris en charge pour les téléchargements.</string>

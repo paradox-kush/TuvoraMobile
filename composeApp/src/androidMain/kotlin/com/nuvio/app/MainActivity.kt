@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
@@ -54,11 +55,13 @@ import com.nuvio.app.features.details.SeasonViewModeStorage
 import com.nuvio.app.features.search.DiscoverSelectionStorage
 import com.nuvio.app.features.search.SearchHistoryStorage
 import com.nuvio.app.features.settings.SentrySettingsStorage
+import com.nuvio.app.features.settings.AppIconOption
 import com.nuvio.app.features.settings.AppIconPlatform
 import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.trakt.TraktAuthStorage
 import com.nuvio.app.features.trakt.TraktCommentsStorage
 import com.nuvio.app.features.trakt.TraktLibraryStorage
+import com.nuvio.app.features.trakt.TraktSyncStorage
 import com.nuvio.app.features.trakt.TraktSettingsStorage
 import com.nuvio.app.features.mdblist.PlatformMdbListAuthPersistence
 import com.nuvio.app.features.mdblist.PlatformMdbListSyncStorage
@@ -83,14 +86,19 @@ import com.nuvio.app.features.watchprogress.WatchProgressStorage
 open class MainActivity : AppCompatActivity() {
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        LiveMainActivities.created(javaClass.name)
-        installSplashScreen()
+    private fun applyEdgeToEdge() {
         enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(scrim = android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(
                 scrim = 0xFF020404.toInt(),
             ),
         )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        LiveMainActivities.created(javaClass.name)
+        val splashScreen = installSplashScreen()
+        applyEdgeToEdge()
         // TEMPORARY field diagnosis (S24 "posters don't load after a switch", 2026-08-16).
         // Debug builds only — applicationInfo.FLAG_DEBUGGABLE, not BuildConfig.DEBUG, because the
         // TV codebase has been bitten by a debug variant that sets isDebuggable=false. Remove with
@@ -173,6 +181,7 @@ open class MainActivity : AppCompatActivity() {
         TraktCommentsStorage.initialize(applicationContext)
         TraktLibraryStorage.initialize(applicationContext)
         TraktSettingsStorage.initialize(applicationContext)
+        TraktSyncStorage.initialize(applicationContext)
         PlatformMdbListAuthPersistence.initialize(applicationContext)
         ServerStorage.initialize(applicationContext)
         com.nuvio.app.features.servers.PlatformLegacyMediaServerSource.initialize(applicationContext)
@@ -209,9 +218,21 @@ open class MainActivity : AppCompatActivity() {
         // would otherwise replay a Cancelled or spent setup code (security M2).
         handleIncomingAppIntent(intent, restoredFromSavedState = savedInstanceState != null)
 
+        var loadingAnimation = false
+        val launchIcon = AppIconOption.fromPlatformName(intent?.component?.className?.substringAfterLast('.'))
+        splashScreen.setKeepOnScreenCondition { loadingAnimation }
+        splashScreen.setOnExitAnimationListener {
+            it.remove()
+            applyEdgeToEdge()
+        }
         setContent {
-            installFeatures {
-                App()
+            CompositionLocalProvider(
+                LocalLaunchAnimationLoading provides { loadingAnimation = it },
+                LocalLaunchIcon provides launchIcon,
+            ) {
+                installFeatures {
+                    App()
+                }
             }
         }
     }

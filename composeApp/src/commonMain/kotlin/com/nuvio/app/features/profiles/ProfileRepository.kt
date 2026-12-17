@@ -39,6 +39,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +77,7 @@ object ProfileRepository {
     private val log = Logger.withTag("ProfileRepository")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val profileSwitchMutex = Mutex()
+    private val profileCreationMutex = Mutex()
     private fun localizedString(resource: StringResource): String = runBlocking { getString(resource) }
 
     private val _state = MutableStateFlow(ProfileState())
@@ -128,29 +130,34 @@ object ProfileRepository {
         _state.value = ProfileState()
     }
 
-    suspend fun pullProfiles() {
-        if (AuthRepository.state.value.isLocalOnly) {
-            if (!_state.value.isLoaded) {
-                _state.value = _state.value.copy(isLoaded = true)
-            }
-            return
-        }
+    /**
+     * Pulls the account's profiles. Returns the fresh list, or null when they could not be read (upstream
+     * 8799c78ab: a caller that writes the whole list must never write it from a stale or failed read).
+     */
+    suspend fun pullProfiles(): List<NuvioProfile>? {
+        val authState = AuthRepository.state.value
         // A signed-in account whose session has lapsed must not fire the RPC: postgrest would
         // send it as `anon` and Postgres answers 42501 (one of the launch-trio errors measured
-        // on the backend). The catch below already ends in "mark loaded, keep state" for that
-        // shape — this skips the doomed round trip and lands on the same outcome. The next
-        // successful refresh (or sign-in) pulls for real.
-        if (!com.nuvio.app.core.sync.SyncSession.canSync()) {
+        // on the backend). This skips the doomed round trip, marks loaded and keeps state; the next
+        // successful refresh (or sign-in) pulls for real. Nothing was read, so it answers null.
+        if (!authState.isLocalOnly && !com.nuvio.app.core.sync.SyncSession.canSync()) {
             if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
-            return
+            return null
         }
-        try {
+        if (authState.isLocalOnly) {
+            if (!_state.value.isLoaded) {
+                _state.value = _state.value.copy(isLoaded = true)
+            }
+            return _state.value.profiles
+        }
+        return try {
             val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profiles")
-            val profiles = result.decodeList<NuvioProfile>()
+            val profiles = result.decodeList<NuvioProfile>().sortedBy { it.profileIndex }
+            if (AuthRepository.state.value != authState) return null
             _state.value = _state.value.copy(
-                profiles = profiles.sortedBy { it.profileIndex },
+                profiles = profiles,
                 isLoaded = true,
                 activeProfile = profiles.find { it.profileIndex == activeProfileIndex }
                     ?: profiles.firstOrNull(),
@@ -159,12 +166,17 @@ object ProfileRepository {
                 activeProfileIndex = _state.value.activeProfile!!.profileIndex
             }
             persist()
+            profiles
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
-            if (AuthRepository.signOutIfSessionInvalid(e, "Profile pull")) return
+            if (AuthRepository.state.value != authState) return null
+            if (AuthRepository.signOutIfSessionInvalid(e, "Profile pull")) return null
             log.e(e) { "Failed to pull profiles" }
             if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
+            null
         }
     }
 
@@ -250,22 +262,25 @@ object ProfileRepository {
             applyPayloadsLocally(profiles)
             return true
         }
-        return try {
+        try {
             val params = buildJsonObject {
                 put("p_client_max_profiles", MAX_PROFILES)
                 put("p_profiles", json.encodeToJsonElement(profiles))
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_push_profiles", params)
-            pullProfiles()
-            true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             // A session that just went invalid is still a failed save - the caller must not report
             // success just because the sign-out was handled.
-            if (AuthRepository.signOutIfSessionInvalid(e, "Profile push")) return false
-            log.e(e) { "Failed to push profiles" }
-            false
+            if (!AuthRepository.signOutIfSessionInvalid(e, "Profile push")) {
+                log.e(e) { "Failed to push profiles" }
+            }
+            return false
         }
+        pullProfiles()
+        return true
     }
 
     /**
@@ -288,10 +303,23 @@ object ProfileRepository {
         isKids: Boolean = false,
         /** The profile whose session the editor was opened from; null from the profile picker. */
         editorActiveProfile: NuvioProfile?,
-    ): Boolean {
-        val existing = _state.value.profiles
-        val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull()
-            ?: return false
+    ): ProfileCreationResult = profileCreationMutex.withLock {
+        val authState = AuthRepository.state.value
+        // Upstream 8799c78ab/c81c276b5: a signed-in account reads its profiles fresh before claiming an
+        // index, so a failed or stale read can never overwrite the primary profile. Fork: a local-only
+        // session (signed out, or "Continue Without Account") creates on the device from its own list.
+        val existing = if (authState.isLocalOnly) {
+            _state.value.profiles
+        } else {
+            pullProfiles()
+        }
+        val nextIndex = when (
+            val decision = ProfileCreationPolicy.decide(existing, authChanged = AuthRepository.state.value != authState)
+        ) {
+            is ProfileCreationPolicy.Decision.Refuse -> return@withLock decision.result
+            is ProfileCreationPolicy.Decision.Create -> decision.profileIndex
+        }
+        checkNotNull(existing)
 
         val allPayloads = ProfileSavePayloads.forCreate(
             existing = existing,
@@ -307,7 +335,11 @@ object ProfileRepository {
             editorActiveProfile = editorActiveProfile,
         )
 
-        return pushProfiles(allPayloads)
+        when {
+            pushProfiles(allPayloads) -> ProfileCreationResult.Created
+            AuthRepository.state.value != authState -> ProfileCreationResult.SignInRequired
+            else -> ProfileCreationResult.Failed
+        }
     }
 
     /**

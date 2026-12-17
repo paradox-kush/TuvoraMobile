@@ -88,21 +88,9 @@ internal fun LazyListScope.homescreenSettingsContent(
     showLiveOnHome: Boolean,
     continueWatchingVisible: Boolean,
     continueWatchingSplitByType: Boolean,
-    followAddonsOrder: Boolean,
     items: List<HomeCatalogSettingsItem>,
-    isCatalogLoading: Boolean,
-    catalogErrorMessage: String?,
 ) {
     val selectedHeroSourceCount = items.count { it.heroSourceEnabled }
-    val enabledCatalogCount = items.count { it.enabled }
-    item {
-        HomescreenSummaryCard(
-            isTablet = isTablet,
-            enabledCatalogCount = enabledCatalogCount,
-            totalCatalogCount = items.size,
-            selectedHeroSourceCount = selectedHeroSourceCount,
-        )
-    }
     item { HomeSectionsOrderSection(isTablet = isTablet) }
     item {
         SettingsSection(
@@ -181,6 +169,23 @@ internal fun LazyListScope.homescreenSettingsContent(
                 )
             }
         }
+    }
+}
+
+internal fun LazyListScope.catalogsSettingsContent(
+    isTablet: Boolean,
+    followAddonsOrder: Boolean,
+    items: List<HomeCatalogSettingsItem>,
+    isCatalogLoading: Boolean,
+    catalogErrorMessage: String?,
+) {
+    item {
+        HomescreenSummaryCard(
+            isTablet = isTablet,
+            enabledCatalogCount = items.count { it.enabled },
+            totalCatalogCount = items.size,
+            selectedHeroSourceCount = items.count { it.heroSourceEnabled },
+        )
     }
     if (isCatalogLoading && items.isEmpty()) {
         item {

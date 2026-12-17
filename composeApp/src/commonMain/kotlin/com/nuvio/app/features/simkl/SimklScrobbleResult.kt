@@ -16,6 +16,36 @@ internal enum class SimklScrobbleOutcome {
     SCROBBLE,
 }
 
+/**
+ * Result of an `allow_rewatch=yes` scrobble. Simkl returns a wider set of values here than
+ * `/sync/all-items` does, so the client keeps its own enum rather than sharing one.
+ */
+internal enum class SimklRewatchStatus {
+    ACTIVE,
+    COMPLETED,
+    CLOSED,
+    FIRST_WATCH,
+    TOO_SOON,
+    NOT_ELIGIBLE,
+    PRO_REQUIRED,
+    UNKNOWN,
+    ;
+
+    companion object {
+        fun fromWire(value: String?): SimklRewatchStatus? = when (value?.trim()?.lowercase()) {
+            null, "" -> null
+            "active" -> ACTIVE
+            "completed" -> COMPLETED
+            "closed" -> CLOSED
+            "first_watch" -> FIRST_WATCH
+            "too_soon" -> TOO_SOON
+            "not_eligible" -> NOT_ELIGIBLE
+            "pro_required" -> PRO_REQUIRED
+            else -> UNKNOWN
+        }
+    }
+}
+
 internal data class SimklScrobbleResult(
     val outcome: SimklScrobbleOutcome,
     val playbackId: Long?,
@@ -24,12 +54,15 @@ internal data class SimklScrobbleResult(
     val media: SimklMedia,
     val episode: SimklPlaybackEpisode?,
     val watchedAt: String? = null,
+    val rewatchId: Long? = null,
+    val rewatchStatus: SimklRewatchStatus? = null,
 )
 
 internal fun SimklApiResponse.toSimklScrobbleResult(
     requestedAction: TrackingScrobbleAction,
     event: TrackingScrobbleEvent,
     json: Json,
+    completionThresholdPercent: Double = SIMKL_REWATCH_MIN_PROGRESS_PERCENT,
 ): SimklScrobbleResult {
     val payload = body
         .takeIf(String::isNotBlank)
@@ -49,10 +82,10 @@ internal fun SimklApiResponse.toSimklScrobbleResult(
     // Judge it by the progress this stop carried: below the watched threshold it stays a pause.
     val isDuplicateStop = isSoftSuccess && status == 409
     val outcome = when {
-        isDuplicateStop -> requestedAction.fallbackOutcome(progress)
+        isDuplicateStop -> requestedAction.fallbackOutcome(progress, completionThresholdPercent)
         else -> payload.stringValue("action")
             ?.toSimklScrobbleOutcome()
-            ?: requestedAction.fallbackOutcome(progress)
+            ?: requestedAction.fallbackOutcome(progress, completionThresholdPercent)
     }
     return SimklScrobbleResult(
         outcome = outcome,
@@ -64,6 +97,8 @@ internal fun SimklApiResponse.toSimklScrobbleResult(
         watchedAt = payload.stringValue("watched_at")
             ?.takeIf { value -> parseSimklUtcEpochMs(value) != null }
             ?.takeIf { outcome == SimklScrobbleOutcome.SCROBBLE },
+        rewatchId = payload.longValue("rewatch_id"),
+        rewatchStatus = SimklRewatchStatus.fromWire(payload.stringValue("rewatch_status")),
     )
 }
 
@@ -129,12 +164,19 @@ internal fun TrackingMediaKind.toSimklMediaType(): SimklMediaType = when (this) 
     TrackingMediaKind.ANIME -> SimklMediaType.ANIME
 }
 
-private fun TrackingScrobbleAction.fallbackOutcome(progress: Double): SimklScrobbleOutcome =
+private fun TrackingScrobbleAction.fallbackOutcome(
+    progress: Double,
+    completionThresholdPercent: Double,
+): SimklScrobbleOutcome =
     when (this) {
         TrackingScrobbleAction.START -> SimklScrobbleOutcome.START
         TrackingScrobbleAction.PAUSE -> SimklScrobbleOutcome.PAUSE
         TrackingScrobbleAction.STOP -> {
-            if (progress >= 80.0) SimklScrobbleOutcome.SCROBBLE else SimklScrobbleOutcome.PAUSE
+            if (progress >= completionThresholdPercent) {
+                SimklScrobbleOutcome.SCROBBLE
+            } else {
+                SimklScrobbleOutcome.PAUSE
+            }
         }
     }
 

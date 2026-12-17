@@ -56,12 +56,14 @@ internal fun AppBrandWordmark(
 }
 
 @Composable
-internal fun PreloadAppBrandWordmark() {
+@Suppress("UNUSED_PARAMETER")
+internal fun rememberPreloadedWordmark(icon: AppIconOption?): DrawableResource {
     val resource = TuvoraWordmark
     val environment = rememberResourceEnvironment()
     LaunchedEffect(resource, environment) {
         AppBrandWordmarkCache.load(resource, environment)
     }
+    return resource
 }
 
 private object AppBrandWordmarkCache {

@@ -514,6 +514,7 @@
     <string name="compose_settings_page_continue_watching">Tiếp tục xem</string>
     <string name="compose_settings_page_debrid">Dịch vụ liên kết</string>
     <string name="compose_settings_page_homescreen">Bố cục Trang chủ</string>
+    <string name="compose_settings_page_catalogs">Danh mục</string>
     <string name="compose_settings_page_integrations">Tích hợp</string>
     <string name="compose_settings_page_licenses_attributions">Giấy phép &amp; Ghi công</string>
     <string name="compose_settings_page_mdblist_ratings">Điểm đánh giá MDBList</string>
@@ -560,7 +561,7 @@
     <string name="settings_advanced_section_diagnostics">CHẨN ĐOÁN</string>
     <string name="settings_advanced_section_cache">BỘ NHỚ ĐỆM</string>
     <string name="settings_advanced_remember_last_profile">Nhớ hồ sơ gần nhất</string>
-    <string name="settings_advanced_remember_last_profile_description">Nhớ hồ sơ được chọn lần cuối khi khởi động</string>
+    <string name="settings_advanced_remember_last_profile_description">Mở hồ sơ đã chọn gần nhất khi khởi động. Hồ sơ bị khóa vẫn sẽ yêu cầu mã PIN.</string>
     <string name="settings_advanced_sentry_reports">Báo cáo sự cố Sentry</string>
     <string name="settings_advanced_sentry_reports_subtitle">Gửi báo cáo sự cố và lỗi ứng dụng không phản hồi kèm thông tin an toàn. Bật theo mặc định.</string>
     <string name="sentry_enable_dialog_title">Bật báo cáo sự cố?</string>
@@ -648,6 +649,7 @@
     <string name="downloads_status_downloading">Đang tải • %1$s</string>
     <string name="downloads_status_failed">Thất bại</string>
     <string name="downloads_status_paused">Đã tạm dừng • %1$s</string>
+    <string name="downloads_torrent_waiting">Đang chờ tải xuống khác từ torrent này</string>
     <string name="downloads_watched_count">%1$d đã xem</string>
     <plurals name="downloads_episodes">
         <item quantity="one">%1$d tập</item>
@@ -658,6 +660,7 @@
         <item quantity="other">%1$d nội dung</item>
     </plurals>
     <string name="episodes_cd_watched">Đã xem</string>
+    <string name="cd_in_library">Trong thư viện</string>
     <string name="episodes_unavailable">Chưa phát sóng</string>
     <string name="episodes_season">Mùa %1$d</string>
     <string name="episodes_specials">Tập đặc biệt</string>
@@ -797,6 +800,7 @@
     <string name="settings_poster_description">Điều chỉnh độ rộng và bo tròn góc của thẻ.</string>
     <string name="settings_poster_hide_labels">Ẩn tiêu đề</string>
     <string name="settings_poster_always_show_landscape_clearlogo">Luôn dùng phông nền kèm logo cho poster ngang</string>
+    <string name="settings_poster_show_library_badge">Hiển thị nhãn &quot;Trong thư viện&quot;</string>
     <string name="settings_poster_landscape_mode">Poster ngang</string>
     <string name="settings_poster_live_preview">Xem trước</string>
     <string name="settings_poster_option_with_value">%1$s (%2$s)</string>
@@ -886,6 +890,7 @@
     <string name="settings_content_discovery_homescreen_description">Điều chỉnh bố cục trang chủ, nội dung hiển thị và cách hiển thị poster.</string>
     <string name="settings_content_discovery_meta_screen_description">Cài đặt cho màn hình chi tiết và tập phim.</string>
     <string name="settings_content_discovery_collections_description">Tạo nhóm danh mục tùy chỉnh với các thư mục hiển thị trên Trang chủ</string>
+    <string name="settings_content_discovery_catalogs_description">Chọn, đổi tên và sắp xếp lại các danh mục, bộ sưu tập hiển thị trên Trang chủ.</string>
     <string name="settings_integrations_section_title">TÍCH HỢP</string>
     <string name="settings_integrations_tmdb_description">Kiểm soát việc bổ sung siêu dữ liệu</string>
     <string name="settings_integrations_mdblist_description">Nhà cung cấp điểm đánh giá bên ngoài</string>
@@ -1138,6 +1143,8 @@
     <string name="settings_playback_hold_to_speed_description">Nhấn giữ bất kỳ đâu trên trình phát để tạm thời tăng tốc độ phát lại</string>
     <string name="settings_playback_touch_gestures">Cử chỉ chạm</string>
     <string name="settings_playback_touch_gestures_description">Cho phép vuốt và chạm hai lần để tua, chỉnh độ sáng hoặc chỉnh âm lượng</string>
+    <string name="settings_playback_remember_brightness">Ghi nhớ Độ sáng</string>
+    <string name="settings_playback_remember_brightness_description">Khi tắt, phát lại sẽ bắt đầu với độ sáng hiện tại của thiết bị.</string>
     <string name="settings_playback_invalid_regex_pattern">Mẫu biểu thức chính quy không hợp lệ</string>
     <string name="settings_playback_last_link_cache_duration">Thời gian lưu bộ nhớ đệm liên kết cuối</string>
     <string name="settings_playback_map_dv7_to_hevc">DV7 → HEVC</string>
@@ -1725,6 +1732,9 @@
     <string name="profile_remove_pin_for">Xóa mã PIN của %1$s</string>
     <string name="profile_remove_pin_lock">Xóa mã PIN</string>
     <string name="profile_saving">Đang lưu…</string>
+    <string name="profile_create_failed">Không thể tạo hồ sơ. Vui lòng thử lại.</string>
+    <string name="profile_create_limit_reached">Tất cả hồ sơ đều đang được sử dụng. Vui lòng xóa một hồ sơ trước khi tạo hồ sơ khác.</string>
+    <string name="profile_create_sign_in_required">Đăng nhập để tạo hồ sơ.</string>
     <string name="profile_security">Bảo mật</string>
     <string name="profile_security_pin_disabled">Thêm mã PIN nếu bạn muốn khóa hồ sơ này trước khi chuyển vào nó.</string>
     <string name="profile_security_pin_enabled">Hồ sơ này đang được bảo vệ bằng mã PIN</string>
@@ -1988,6 +1998,7 @@
     <string name="details_videos">Video</string>
     <string name="details_episode_badge_file">TỆP</string>
     <string name="downloads_enqueue_missing_url">Không có sẵn liên kết phát trực tiếp</string>
+    <string name="downloads_enqueue_p2p_disabled">Bật phát trực tuyến P2P trong cài đặt để tải xuống torrent</string>
     <string name="downloads_enqueue_replaced">Đã thay thế lượt tải trước</string>
     <string name="downloads_enqueue_started">Đã bắt đầu tải xuống</string>
     <string name="downloads_enqueue_unsupported_format">Định dạng luồng không hỗ trợ tải xuống</string>
@@ -2629,6 +2640,7 @@
     <string name="calendar_tomorrow">Ngày mai</string>
     <string name="calendar_yesterday">Hôm qua</string>
     <string name="calendar_updating">Đang cập nhật…</string>
+    <string name="calendar_empty_title">Không có tập sắp phát sóng</string>
     <string name="calendar_empty_subtitle">Các tập mới của loạt phim trong thư viện và chương trình bạn đang xem sẽ xuất hiện tại đây</string>
     <string name="calendar_view_month">Tháng</string>
     <string name="calendar_view_agenda">Danh sách</string>

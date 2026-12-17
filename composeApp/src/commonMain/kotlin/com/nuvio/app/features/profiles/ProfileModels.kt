@@ -14,6 +14,13 @@ const val MAX_PROFILES = 6
  */
 const val PRIMARY_PROFILE_INDEX = 1
 
+enum class ProfileCreationResult {
+    Created,
+    Failed,
+    LimitReached,
+    SignInRequired,
+}
+
 @Serializable
 data class NuvioProfile(
     val id: String = "",

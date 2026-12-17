@@ -87,6 +87,7 @@ fun ProfileSelectionScreen(
     interactionEnabled: Boolean = true,
     activeProfileIndex: Int? = null,
     modifier: Modifier = Modifier,
+    startupUnlockProfileIndex: Int? = null,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -98,6 +99,12 @@ fun ProfileSelectionScreen(
     // manage profiles." rather than opening (see ProfileEditGatePolicy).
     fun openManagement(action: () -> Unit) {
         editGate.request(profileState.profiles, sessionProfile = sessionProfile, action = action)
+    }
+
+    LaunchedEffect(startupUnlockProfileIndex) {
+        if (startupUnlockProfileIndex != null && interactionEnabled && !isEditMode) {
+            pinDialogProfile = profileState.profiles.find { it.profileIndex == startupUnlockProfileIndex && it.pinEnabled }
+        }
     }
 
     val titleAlpha = remember { Animatable(0f) }

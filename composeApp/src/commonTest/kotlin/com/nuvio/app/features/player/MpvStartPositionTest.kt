@@ -25,4 +25,22 @@ class MpvStartPositionTest {
     fun live_streams_never_carry_a_start_offset() {
         assertNull(MpvStartPosition.loadOption(99_240L, isLiveStream = true))
     }
+
+    @Test
+    fun a_percent_only_resume_loads_at_that_share_of_the_stream() {
+        assertEquals("start=42.5000%", MpvStartPosition.loadOption(null, isLiveStream = false, startFraction = 0.425f))
+        assertEquals("start=3.1250%", MpvStartPosition.loadOption(0L, isLiveStream = false, startFraction = 0.03125f))
+    }
+
+    @Test
+    fun a_known_position_wins_over_the_percent() {
+        assertEquals("start=99.240", MpvStartPosition.loadOption(99_240L, isLiveStream = false, startFraction = 0.5f))
+    }
+
+    @Test
+    fun no_percent_offset_for_live_or_out_of_range_shares() {
+        assertNull(MpvStartPosition.loadOption(null, isLiveStream = true, startFraction = 0.5f))
+        assertNull(MpvStartPosition.loadOption(null, isLiveStream = false, startFraction = 0f))
+        assertNull(MpvStartPosition.loadOption(null, isLiveStream = false, startFraction = 1f))
+    }
 }

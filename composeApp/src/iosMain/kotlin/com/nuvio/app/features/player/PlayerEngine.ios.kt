@@ -72,6 +72,7 @@ actual fun PlatformPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     // Accepted for signature parity; the iOS engine has no local-window start yet.
     @Suppress("UNUSED_PARAMETER") startAtLiveWindowStart: Boolean,
@@ -110,6 +111,7 @@ actual fun PlatformPlayerSurface(
         modifier = modifier,
         playWhenReady = playWhenReady,
         initialPositionMs = initialPositionMs,
+        initialProgressFraction = initialProgressFraction,
         initialPositionRequestKey = initialPositionRequestKey,
         resizeMode = resizeMode,
         videoZoom = videoZoom,
@@ -142,6 +144,7 @@ private fun PlatformPlayerSurfaceInner(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     videoZoom: VideoZoom,

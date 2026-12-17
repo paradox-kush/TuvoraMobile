@@ -447,6 +447,8 @@ struct ProfileEditorOverlay: View {
         failure = nil
         Task {
             let saved: Bool
+            // A create can say why it was refused (shared ProfileCreationResult, as the phone's ProfileEditScreen).
+            var createFailure = "Could not create profile. Try again."
             if let profile {
                 saved = (try? await ProfileRepository.shared.updateProfile(
                     profileIndex: profile.profileIndex, name: name, avatarColorHex: colorHex, avatarId: avatarId,
@@ -457,16 +459,22 @@ struct ProfileEditorOverlay: View {
                     usesPrimaryAddons: profile.usesPrimaryAddons, isKids: KotlinBoolean(value: isKids),
                     editorActiveProfile: editorActiveProfile))?.boolValue ?? false
             } else {
-                saved = (try? await ProfileRepository.shared.createProfile(
+                let result = try? await ProfileRepository.shared.createProfile(
                     name: name, avatarColorHex: colorHex, avatarId: avatarId, avatarUrl: nil, usesPrimaryAddons: false, isKids: isKids,
-                    editorActiveProfile: editorActiveProfile))?.boolValue ?? false
+                    editorActiveProfile: editorActiveProfile)
+                saved = result == .created
+                if result == .limitReached {
+                    createFailure = "All profile slots are in use. Remove a profile before creating another."
+                } else if result == .signInRequired {
+                    createFailure = "Sign in to create a profile."
+                }
             }
             saving = false
             smokeLog("SMOKE profile save new=%d ok=%d", isNew, saved)
             if saved {
                 onSaved()
             } else {
-                failure = isNew ? "Could not create profile. Try again." : "Couldn't save your changes. Check your connection and try again."
+                failure = isNew ? createFailure : "Couldn't save your changes. Check your connection and try again."
             }
         }
     }

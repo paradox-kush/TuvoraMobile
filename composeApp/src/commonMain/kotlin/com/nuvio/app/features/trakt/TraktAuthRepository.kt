@@ -68,6 +68,7 @@ object TraktAuthRepository : TrackingAuthProvider {
             TrackingCapability.SCROBBLE,
             TrackingCapability.COMMENTS,
             TrackingCapability.RECOMMENDATIONS,
+            TrackingCapability.RATINGS,
         ),
     )
 
@@ -98,7 +99,6 @@ object TraktAuthRepository : TrackingAuthProvider {
     }
 
     override fun clearLocalState() {
-        TraktWatchedShowSnapshotRepository.clear()
         hasLoaded = false
         currentProfileId = 1
         profileGeneration += 1L
@@ -340,6 +340,8 @@ object TraktAuthRepository : TrackingAuthProvider {
             pendingAuthorizationStartedAtMillis = null,
         )
         persist(profileId)
+        TraktSyncRepository.clearCurrentProfile()
+        TraktLibraryRepository.clearCurrentProfile()
         refreshUserSettings(profileId)
         // Tuvora: kept in the account when this profile keeps tracker sign-ins (no-op otherwise).
         authState.toTrackerSignIn()?.let { TrackerSignInEventsAccess.current().signedIn(TrackerKind.TRAKT, profileId, it) }
@@ -377,6 +379,8 @@ object TraktAuthRepository : TrackingAuthProvider {
         authState = TraktAuthState()
         persist(profileId)
         TrackerSignInEventsAccess.current().signedOut(TrackerKind.TRAKT, profileId)
+        TraktSyncRepository.clearCurrentProfile()
+        TraktLibraryRepository.clearCurrentProfile()
         publish(
             isLoading = false,
             statusMessage = localizedString(Res.string.trakt_disconnected_status),

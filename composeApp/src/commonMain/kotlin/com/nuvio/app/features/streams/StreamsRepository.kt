@@ -48,6 +48,7 @@ object StreamsRepository {
 
     private var activeJob: Job? = null
     private var activeRequestKey: String? = null
+    private var deferredBadges: DeferredStreamBadges? = null
 
     /**
      * Watches add-ons whose manifests were still loading when this list opened (B162). While it runs the
@@ -136,6 +137,8 @@ object StreamsRepository {
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
             log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
+            // Playback paused the badges of the streams shown; back on the list, they carry on.
+            deferredBadges?.resume()
             return
         }
 
@@ -143,6 +146,8 @@ object StreamsRepository {
         activeJob?.cancel()
         manifestWaitJob?.cancel()
         addonManifestsPending = false
+        deferredBadges?.cancel()
+        deferredBadges = null
         _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
@@ -275,7 +280,7 @@ object StreamsRepository {
         }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
+        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         PlayerSettingsRepository.ensureLoaded()
         val iptvFirst = PlayerSettingsRepository.uiState.value.showIptvSourcesFirst
@@ -430,6 +435,14 @@ object StreamsRepository {
             }
         }
 
+        val badges = DeferredStreamBadges(scope, streamBadgeRules) { matched ->
+            _uiState.update { current ->
+                val groups = StreamBadgePresentation.merge(current.groups, matched)
+                if (groups === current.groups) current else current.copy(groups = groups)
+            }
+        }
+        deferredBadges = badges
+
         activeJob = scope.launch {
             if (unavailableAddons.isNotEmpty()) {
                 val unavailableMessage = SourceLaneTimeoutException(StreamSourcePresentationPolicy.MANIFEST_WAIT_MS).laneFailureMessage()
@@ -567,10 +580,9 @@ object StreamsRepository {
             fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
                 // Results held from earlier predate releases tried since: label and arrange them again.
                 val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
-                val badgeGroup = StreamBadgePresentation.apply(
-                    groups = listOf(arrangedGroup),
-                    rules = streamBadgeRules,
-                ).firstOrNull() ?: arrangedGroup
+                val badgeGroup = badges.present(arrangedGroup) { stream ->
+                    DebridStreamPresentation.rendersBadges(stream, debridSettings)
+                }
                 return DebridStreamPresentation.apply(
                     groups = listOf(badgeGroup),
                     settings = debridSettings,
@@ -967,6 +979,8 @@ object StreamsRepository {
         manifestWaitJob?.cancel()
         manifestWaitJob = null
         addonManifestsPending = false
+        // This hands over to playback: badges wait so they don't slow its start.
+        deferredBadges?.pause()
         _uiState.update { current ->
             if (!current.isAnyLoading && current.groups.none { it.isLoading }) {
                 current
@@ -994,6 +1008,8 @@ object StreamsRepository {
         manifestWaitJob?.cancel()
         manifestWaitJob = null
         addonManifestsPending = false
+        deferredBadges?.cancel()
+        deferredBadges = null
         activeRequestKey = null
         _uiState.value = StreamsUiState()
     }

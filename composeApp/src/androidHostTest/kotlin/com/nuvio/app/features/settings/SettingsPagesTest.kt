@@ -112,7 +112,6 @@ class SettingsPagesTest {
                         onHomescreenClick = { opened = "home" },
                         onMetaScreenClick = { opened = "details" },
                         onStreamsClick = { opened = "streams" },
-                        onCollectionsClick = { opened = "collections" },
                         onContinueWatchingClick = { opened = "continue" },
                         onPosterCustomizationClick = { opened = "posters" },
                     )
@@ -121,7 +120,6 @@ class SettingsPagesTest {
         }
         mapOf(
             "Home Layout" to "home",
-            "Collections" to "collections",
             "Continue Watching" to "continue",
             "Poster Card Style" to "posters",
             "Streams" to "streams",
@@ -153,6 +151,11 @@ class SettingsPagesTest {
             }
         }
         compose.onNodeWithText("Player interface").performScrollTo().performClick()
+        assertFalse(PlayerSettingsRepository.uiState.value.rememberBrightness)
+        compose.onNodeWithText("Remember Brightness").performScrollTo().performClick()
+        assertTrue(PlayerSettingsRepository.uiState.value.rememberBrightness)
+        assertEquals(true, PlayerSettingsStorage.loadRememberBrightness())
+        assertTrue(PlayerSettingsRepository.uiState.value.touchGesturesEnabled)
         compose.onNodeWithText("Touch Gestures").performScrollTo().performClick()
         assertFalse(PlayerSettingsRepository.uiState.value.touchGesturesEnabled)
         assertEquals(false, PlayerSettingsStorage.loadTouchGesturesEnabled())
@@ -164,6 +167,7 @@ class SettingsPagesTest {
         assertEquals("original", PlayerSettingsRepository.uiState.value.preferredAudioLanguage)
         compose.runOnIdle { PlayerSettingsRepository.onProfileChanged() }
         assertFalse(PlayerSettingsRepository.uiState.value.touchGesturesEnabled)
+        assertTrue(PlayerSettingsRepository.uiState.value.rememberBrightness)
         assertEquals("original", PlayerSettingsRepository.uiState.value.preferredAudioLanguage)
         compose.onNode(hasScrollAction()).performScrollToIndex(0)
         compose.onNodeWithText("Back").performClick()
@@ -211,6 +215,7 @@ class SettingsPagesTest {
             }
         }
         compose.onNodeWithText("Touch Gestures").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Remember Brightness").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Hold To Speed").performScrollTo().assertIsNotEnabled()
     }
 
@@ -237,6 +242,7 @@ class SettingsPagesTest {
             assertEquals(entries.size, entries.map { it.key }.distinct().size)
             mapOf(
                 "playback-touch-gestures" to SettingsPage.PlaybackInterface,
+                "playback-remember-brightness" to SettingsPage.PlaybackInterface,
                 "playback-preferred-audio" to SettingsPage.PlaybackAudio,
                 "playback-preferred-subtitles" to SettingsPage.PlaybackSubtitles,
                 "playback-auto-switch-engine" to SettingsPage.PlaybackPlayer,
@@ -245,10 +251,14 @@ class SettingsPagesTest {
                 "liquid-glass" to SettingsPage.Layout,
                 "navigation-bar" to SettingsPage.Layout,
                 "app-icon" to SettingsPage.Appearance,
+                "catalogs" to SettingsPage.Catalogs,
+                "catalogs-follow-addons-order" to SettingsPage.Catalogs,
             ).forEach { (key, page) ->
                 assertEquals(SettingsSearchTarget.Page(page), entries.single { it.key == key }.target)
             }
             assertEquals("Services", entries.single { it.key == "tracking" }.category)
+            assertEquals(SettingsSearchTarget.Collections, entries.single { it.key == "collections" }.target)
+            assertEquals("Content & Discovery", entries.single { it.key == "collections" }.page)
             PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
         }
         compose.runOnIdle {

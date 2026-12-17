@@ -43,6 +43,13 @@ val tvosExcludedCommon = listOf(
     "com/nuvio/app/features/announcements/api/Announcements.kt", "com/nuvio/app/features/radar/RadarHomeSportsSection.kt",
     "com/nuvio/app/core/rec/RecShelfTracking.kt", "com/nuvio/app/features/auth/AccountSessionPrompts.kt",
     "com/nuvio/app/features/library/TrackingMembershipRemovalConfirmation.kt",
+    // Sync 21 (12-17): upstream's Compose glue for the Simkl rewatch / tracker-membership flows (toasts, the rewatch
+    // prompt dialog, the detail-screen rating helpers, the Home completed-series candidate). Apple TV has no rewatch
+    // or membership-removal UI yet; the pure rules (SimklRewatchRuns, RewatchRunPosition, LibraryStatusRules) compile.
+    "com/nuvio/app/features/library/TrackingMembershipFeedback.kt",
+    "com/nuvio/app/features/tracking/RewatchPromptHost.kt",
+    "com/nuvio/app/features/details/EpisodeRewatchActions.kt",
+    "com/nuvio/app/features/home/ContinueWatchingRewatchMarks.kt",
     "com/nuvio/app/features/livetv/LiveTvOrientation.kt",
     // Live pause: the Compose composition binding (remember/DisposableEffect around PlayerEngineController).
     // Apple TV drives LivePauseController from its own SwiftUI player; the controller and ports compile here.

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.player.skip.creditsStartSeconds
+import androidx.compose.runtime.setValue
+import com.nuvio.app.features.tracking.TrackingScrobbleCoordinator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -304,6 +307,20 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
+        var trackersPrepared by remember { mutableStateOf(false) }
+        // Upstream (Simkl rewatch): trackers may ask a question before playback starts. The VOD start
+        // deadline below does not count that wait (it is the viewer's, not the source's).
+        LaunchedEffect(Unit) {
+            val media = currentTrackingMedia()
+            if (media.hasResolvableIdentity) {
+                TrackingScrobbleCoordinator.preparePlayback(
+                    media = media,
+                    progressPercent = ((initialProgressFraction ?: 0f) * 100f).toDouble(),
+                )
+            }
+            trackersPrepared = true
+        }
+
         // B214/B217: a VOD start that never shows a frame ends in Failed + Retry (the engine's own
         // watchdogs cannot cover a native open that never returns). The clock counts only active
         // time (not paused or backgrounded), restarts on a new source, Retry and "Start from
@@ -318,14 +335,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             while (true) {
                 delay(VodStartDeadlinePolicy.POLL_INTERVAL_MS)
                 val inForeground = startLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                val elapsedMs = clock.tick(origin.elapsedNow().inWholeMilliseconds, suspended = !shouldPlay || !inForeground)
+                val elapsedMs = clock.tick(origin.elapsedNow().inWholeMilliseconds, suspended = !shouldPlay || !inForeground || !trackersPrepared)
                 when (
                     VodStartDeadlinePolicy.decide(
                         elapsedMs = elapsedMs,
                         started = resumePlaybackStarted,
                         isLive = isLiveStream,
                         isTorrent = activeTorrentInfoHash != null,
-                        suspended = !shouldPlay || !inForeground,
+                        suspended = !shouldPlay || !inForeground || !trackersPrepared,
                         hasError = errorMessage != null,
                         canFailover = playerSettingsUiState.autoSwitchPlaybackEngineOnError &&
                             !engineFailoverTriggered && !engineFailoverDisarmed,
@@ -347,7 +364,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             }
         }
 
-        if (playerSurfaceSourceUrl != null) {
+        if (playerSurfaceSourceUrl != null && trackersPrepared) {
             // startOverGeneration: "Start from beginning" re-mounts the surface to reopen at 0:00.
             key(playbackKey, startOverGeneration) {
                 val active = remember { mutableStateOf(true) }
@@ -370,6 +387,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     modifier = videoModifier,
                     playWhenReady = shouldPlay,
                     initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
+                    initialProgressFraction = activeInitialProgressFraction,
                     initialPositionRequestKey = initialPositionRequestKey,
                     resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
                     videoZoom = videoZoom,
@@ -593,8 +611,11 @@ private val PlayerScreenRuntime.activeAddonLogo: String?
     }
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
-    val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
-    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
+    val positionMs = activeInitialPositionMs.takeIf { it > 0L }
+    val start = positionMs?.toString()
+        ?: activeInitialProgressFraction?.takeIf { it > 0f }?.let { "f$it" }
+        ?: return null
+    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$start"
 }
 
 @Composable
@@ -643,7 +664,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onRuntimeClick = { showRemainingTime = !showRemainingTime },
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
-            hideDetails = activeSkipInterval != null && !skipIntervalDismissed,
+            hideDetails = activeSkipInterval != null,
             onInteraction = { controlsActivityTick += 1 },
             showPlaybackControls = controlsVisible,
             onLockToggle = {
@@ -736,6 +757,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                             season = activeSeasonNumber,
                             episode = activeEpisodeNumber,
                             episodeTitle = activeEpisodeTitle,
+                            contentEndSeconds = contentEndIntervals.creditsStartSeconds(),
                         ),
                     )
                 }

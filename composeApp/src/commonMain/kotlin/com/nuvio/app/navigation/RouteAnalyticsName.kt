@@ -38,6 +38,7 @@ fun analyticsNameOf(route: AppRoute): String = when (route) {
     // Settings leaves keep a shared prefix so one query covers the whole section.
     is SettingsPageRoute -> "settings_page"
     is HomescreenSettingsRoute -> "settings_homescreen"
+    is CatalogsSettingsRoute -> "settings_catalogs"
     is MetaScreenSettingsRoute -> "settings_meta_screen"
     is ContinueWatchingSettingsRoute -> "settings_continue_watching"
     is DownloadsRoute -> "downloads"

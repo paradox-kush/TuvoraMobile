@@ -118,6 +118,7 @@ fun ProfileEditScreen(
     var isUploading by remember { mutableStateOf(false) }
     var uploadMessage by remember { mutableStateOf<UploadMessage?>(null) }
     var customAvatarPreviewFailed by remember { mutableStateOf(false) }
+    var createError by remember { mutableStateOf<StringResource?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPromoteConfirm by remember { mutableStateOf(false) }
     var promoteFailed by remember { mutableStateOf(false) }
@@ -414,6 +415,14 @@ fun ProfileEditScreen(
 
         item {
             Spacer(modifier = Modifier.height(8.dp))
+            createError?.let { error ->
+                Text(
+                    text = stringResource(error),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             NuvioPrimaryButton(
                 text = if (isSaving) {
                     stringResource(Res.string.profile_saving)
@@ -426,36 +435,50 @@ fun ProfileEditScreen(
                 onClick = {
                     isSaving = true
                     saveFailed = false
+                    createError = null
                     scope.launch {
-                        val avatarColorHex = visibleAvatarItem?.bgColor ?: fallbackColorHex
-                        val saved = if (isNew) {
-                            ProfileRepository.createProfile(
-                                name = name,
-                                avatarColorHex = avatarColorHex,
-                                avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
-                                avatarUrl = customAvatarUrl,
-                                usesPrimaryAddons = usesPrimaryAddons,
-                                isKids = isKids,
-                                editorActiveProfile = editorActiveProfile,
-                            )
-                        } else {
-                            ProfileRepository.updateProfile(
-                                profileIndex = currentProfile!!.profileIndex,
-                                name = name,
-                                avatarColorHex = avatarColorHex,
-                                avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
-                                avatarUrl = customAvatarUrl,
-                                profileBackgroundId = selectedBackgroundId,
-                                profileBackgroundUrl = selectedBackgroundUrl,
-                                usesPrimaryAddons = usesPrimaryAddons,
-                                isKids = isKids,
-                                editorActiveProfile = editorActiveProfile,
-                            )
+                        val result = try {
+                            val avatarColorHex = visibleAvatarItem?.bgColor ?: fallbackColorHex
+                            if (isNew) {
+                                ProfileRepository.createProfile(
+                                    name = name,
+                                    avatarColorHex = avatarColorHex,
+                                    avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
+                                    avatarUrl = customAvatarUrl,
+                                    usesPrimaryAddons = usesPrimaryAddons,
+                                    isKids = isKids,
+                                    editorActiveProfile = editorActiveProfile,
+                                )
+                            } else {
+                                val updated = ProfileRepository.updateProfile(
+                                    profileIndex = currentProfile!!.profileIndex,
+                                    name = name,
+                                    avatarColorHex = avatarColorHex,
+                                    avatarId = if (customAvatarUrl == null) selectedAvatarId else null,
+                                    avatarUrl = customAvatarUrl,
+                                    profileBackgroundId = selectedBackgroundId,
+                                    profileBackgroundUrl = selectedBackgroundUrl,
+                                    usesPrimaryAddons = usesPrimaryAddons,
+                                    isKids = isKids,
+                                    editorActiveProfile = editorActiveProfile,
+                                )
+                                if (updated) ProfileCreationResult.Created else ProfileCreationResult.Failed
+                            }
+                        } finally {
+                            isSaving = false
                         }
-                        isSaving = false
                         // Only leave on success. Closing regardless is what made a failed save look
                         // identical to a successful one and hid the edits being dropped.
-                        if (saved) onSaved() else saveFailed = true
+                        when (result) {
+                            ProfileCreationResult.Created -> onSaved()
+                            ProfileCreationResult.Failed -> if (isNew) {
+                                createError = Res.string.profile_create_failed
+                            } else {
+                                saveFailed = true
+                            }
+                            ProfileCreationResult.LimitReached -> createError = Res.string.profile_create_limit_reached
+                            ProfileCreationResult.SignInRequired -> createError = Res.string.profile_create_sign_in_required
+                        }
                     }
                 },
             )
