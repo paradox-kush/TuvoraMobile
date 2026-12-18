@@ -57,7 +57,9 @@ class LibraryStatusSyncTest {
         assertEquals(1, result.affectedCount)
         assertEquals(TrackingListStatus.WATCHING, result.snapshot.items.single().status)
         assertEquals(20L, result.snapshot.items.single().statusUpdatedAt)
-        assertEquals(listOf("show"), result.snapshot.pendingUpsertKeys.map(LibrarySyncKey::contentId))
+        // Status-only: never a full upsert, which would re-create an item deleted elsewhere.
+        assertEquals(listOf("show"), result.snapshot.pendingStatusKeys.map(LibrarySyncKey::contentId))
+        assertTrue(result.snapshot.pendingUpsertKeys.isEmpty())
     }
 
     @Test

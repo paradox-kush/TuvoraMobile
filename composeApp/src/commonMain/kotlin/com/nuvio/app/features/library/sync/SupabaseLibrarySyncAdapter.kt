@@ -5,6 +5,11 @@ import com.nuvio.app.core.sync.SyncSession
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibraryStatusChange
+import com.nuvio.app.features.library.LibraryStatusPushOutcome
+import com.nuvio.app.features.library.LibraryStatusPushPolicy
+import com.nuvio.app.features.library.LibraryStatusSyncPolicy
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import com.nuvio.app.features.tracking.TrackingListStatus
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -99,7 +104,45 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
             SupabaseProvider.client.postgrest.rpc("sync_delete_library_items", params)
         }
     }
+
+    override suspend fun setItemStatuses(
+        profileId: Int,
+        changes: Collection<LibraryStatusChange>,
+    ): LibraryStatusPushOutcome {
+        val items = changes.filter { LibraryStatusSyncPolicy.carriesStatus(it.contentType) }
+        if (items.isEmpty()) return LibraryStatusPushOutcome.Sent
+        try {
+            forEachMutationBatch(items, libraryMutationBatchSize) { batch ->
+                val params = buildJsonObject {
+                    put("p_profile_id", profileId)
+                    put("p_items", json.encodeToJsonElement(batch.map(LibraryStatusChange::toStatusSyncItem)))
+                    putSyncOriginClientId()
+                }
+                SupabaseProvider.client.postgrest.rpc("sync_set_library_item_status", params)
+            }
+        } catch (error: PostgrestRestException) {
+            if (LibraryStatusPushPolicy.isMissingRpc(error.code, error.statusCode)) return LibraryStatusPushOutcome.RpcMissing
+            throw error
+        }
+        return LibraryStatusPushOutcome.Sent
+    }
 }
+
+@Serializable
+internal data class LibraryStatusSyncItem(
+    @SerialName("content_id") val contentId: String,
+    @SerialName("content_type") val contentType: String,
+    val status: String,
+    @SerialName("status_updated_at") val statusUpdatedAt: Long,
+)
+
+internal fun LibraryStatusChange.toStatusSyncItem(): LibraryStatusSyncItem =
+    LibraryStatusSyncItem(
+        contentId = contentId,
+        contentType = contentType,
+        status = status.wireValue,
+        statusUpdatedAt = statusUpdatedAt,
+    )
 
 @Serializable
 internal data class LibrarySyncItem(
@@ -160,6 +203,9 @@ internal interface LibrarySyncFields {
 }
 
 internal fun LibrarySyncFields.toLibraryItem(): LibraryItem =
+    LibraryStatusSyncPolicy.normalize(rawLibraryItem())
+
+private fun LibrarySyncFields.rawLibraryItem(): LibraryItem =
     LibraryItem(
         id = contentId,
         type = contentType,
@@ -178,8 +224,10 @@ internal fun LibrarySyncFields.toLibraryItem(): LibraryItem =
         statusUpdatedAt = statusUpdatedAt ?: 0L,
     )
 
-internal fun LibraryItem.toSyncItem(): LibrarySyncItem =
-    LibrarySyncItem(
+internal fun LibraryItem.toSyncItem(): LibrarySyncItem {
+    // A live channel never sends a status.
+    val sentStatus = status?.takeIf { LibraryStatusSyncPolicy.carriesStatus(type) }
+    return LibrarySyncItem(
         contentId = id,
         contentType = type,
         name = name,
@@ -193,9 +241,10 @@ internal fun LibraryItem.toSyncItem(): LibrarySyncItem =
         genres = genres,
         addonBaseUrl = addonBaseUrl,
         addedAt = savedAtEpochMs,
-        status = status?.wireValue,
-        statusUpdatedAt = status?.let { statusUpdatedAt },
+        status = sentStatus?.wireValue,
+        statusUpdatedAt = sentStatus?.let { statusUpdatedAt },
     )
+}
 
 private fun String.toPosterShape(): PosterShape =
     when (trim().uppercase()) {

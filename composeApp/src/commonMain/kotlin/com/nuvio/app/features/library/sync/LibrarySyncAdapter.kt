@@ -1,6 +1,8 @@
 package com.nuvio.app.features.library.sync
 
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibraryStatusChange
+import com.nuvio.app.features.library.LibraryStatusPushOutcome
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -39,6 +41,15 @@ interface LibrarySyncAdapter {
         profileId: Int,
         keys: Collection<LibrarySyncKey>,
     )
+
+    /**
+     * Status-only update of items the server already has (`sync_set_library_item_status`). Returns
+     * [LibraryStatusPushOutcome.RpcMissing] on a backend without the RPC; other failures throw.
+     */
+    suspend fun setItemStatuses(
+        profileId: Int,
+        changes: Collection<LibraryStatusChange>,
+    ): LibraryStatusPushOutcome
 }
 
 fun LibraryItem.toLibrarySyncKey(): LibrarySyncKey =

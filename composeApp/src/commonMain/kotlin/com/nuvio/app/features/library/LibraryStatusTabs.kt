@@ -14,7 +14,8 @@ import org.jetbrains.compose.resources.StringResource
 internal const val LOCAL_LIBRARY_ALL_KEY = "local:all"
 private const val LOCAL_LIBRARY_STATUS_GROUP = "local:status"
 
-internal val LibrarySeriesTypes = setOf("series", "tv", "show", "tvshow", "anime")
+// Not "tv": that is a saved live channel (LibraryChannelSections), which never has a watch status.
+internal val LibrarySeriesTypes = setOf("series", "show", "tvshow", "anime")
 
 private val SeriesOnlyStatuses = setOf(TrackingListStatus.WATCHING, TrackingListStatus.ON_HOLD)
 

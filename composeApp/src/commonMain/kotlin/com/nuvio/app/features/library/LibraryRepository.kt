@@ -205,6 +205,7 @@ object LibraryRepository {
             pendingUpsertKeys = storedPayload.pendingUpsertKeys,
             pendingDeleteKeys = storedPayload.pendingDeleteKeys,
             snapshotVersion = storedPayload.snapshotVersion,
+            pendingStatusKeys = storedPayload.pendingStatusKeys,
         ) != null
     }
 
@@ -366,7 +367,8 @@ object LibraryRepository {
 
     private fun toggleLocalSavedInternal(item: LibraryItem): TrackingMembershipApplyResult {
         val savedItem = item.copy(savedAtEpochMs = LibraryClock.nowEpochMs(), statusUpdatedAt = 0L)
-        val initialStatus = initialStatus(savedItem)
+        // A live channel never gets a watch status (no "Plan to Watch" stamped and synced).
+        val initialStatus = if (LibraryStatusSyncPolicy.carriesStatus(savedItem.type)) initialStatus(savedItem) else null
         val result = localState.toggle(savedItem.copy(status = initialStatus))
         if (result.isSaved) {
             log.i {
@@ -762,10 +764,28 @@ object LibraryRepository {
                     }.filterNot { ServerItemRef.isServerId(it.id) }
                     syncAdapter.pushItems(profileId, upsertItems)
                     syncAdapter.deleteItems(profileId, snapshot.pendingDeleteKeys.filterNot { ServerItemRef.isServerId(it.contentId) })
-                    localState.markPushCompleted(snapshot)?.let(::persist)
+                    // Status-only changes: an RPC that updates existing rows only, so a status can
+                    // never re-create an item another device deleted. Never a full-upsert fallback.
+                    val statusChanges = snapshot.pendingStatusKeys.mapNotNull { key ->
+                        itemsByKey[libraryItemKey(key.contentId, key.contentType)]
+                    }.filterNot { ServerItemRef.isServerId(it.id) }
+                        .mapNotNull(LibraryItem::toStatusChange)
+                    val statusOutcome = if (statusChanges.isEmpty()) {
+                        LibraryStatusPushOutcome.Sent
+                    } else {
+                        syncAdapter.setItemStatuses(profileId, statusChanges)
+                    }
+                    if (statusOutcome == LibraryStatusPushOutcome.RpcMissing) {
+                        log.w { "Library status RPC not on this server yet; keeping ${statusChanges.size} status changes local" }
+                    }
+                    localState.markPushCompleted(
+                        snapshot,
+                        statusesSent = LibraryStatusPushPolicy.clearsPendingStatuses(statusOutcome),
+                    )?.let(::persist)
                     log.i {
                         "Library delta push completed profile=$profileId " +
-                            "upserts=${upsertItems.size} deletes=${snapshot.pendingDeleteKeys.size}"
+                            "upserts=${upsertItems.size} deletes=${snapshot.pendingDeleteKeys.size} " +
+                            "statuses=${statusChanges.size} statusOutcome=$statusOutcome"
                     }
                 }.onFailure { error ->
                     if (error is CancellationException) throw error
