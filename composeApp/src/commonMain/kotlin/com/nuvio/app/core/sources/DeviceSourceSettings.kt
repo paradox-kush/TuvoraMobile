@@ -33,6 +33,7 @@ import com.nuvio.app.core.auth.isLocalOnly
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerRepository
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -88,8 +89,11 @@ fun DeviceSourcesHost(ownsAppRuntime: Boolean) {
             fun source(kind: String, ref: String, name: String, on: Boolean) = DeviceSourceDescriptor(
                 old.firstOrNull { it.kind == kind && it.sourceRef == ref }?.sourceId ?: Uuid.random().toString(),
                 kind,ref,name,on,profile)
-            engine.localSources(profile,addons.addons.map { source("addon",it.manifestUrl,it.displayTitle,it.enabled) } +
-                servers.connections.map { source("media_server","${it.providerId}|${it.remoteServerId}|${it.remoteUserId}",it.name,it.enabled) } + iptv.map { source("iptv",it.sourceRef,it.name,it.accountEnabled) })
+            val sources = addons.addons.map { source("addon",it.manifestUrl,it.displayTitle,it.enabled) } +
+                servers.connections.map { source("media_server","${it.providerId}|${it.remoteServerId}|${it.remoteUserId}",it.name,it.enabled) } + iptv.map { source("iptv",it.sourceRef,it.name,it.accountEnabled) }
+            // The commit seals through the OS secret store (Keychain, Keystore, DPAPI via PowerShell): blocking, so never
+            // on Main (as TV). A failed save is reported in the engine's state, never thrown (Sentry DESKTOP-5/6/7).
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engine.localSources(profile,sources) }
         }
     }
     if (visible) DeviceSourceSettings(engine,profile, onSetupComplete = { com.nuvio.app.core.sync.SyncManager.syncNow(profile) }) { visible = false; DeviceSources.showSettings.value = false }
