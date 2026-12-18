@@ -1234,9 +1234,14 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                 }
             }
 
+            // Upstream 59767857b (mirrored from Desktop's sync 21): a source the user, or another recovery,
+            // switched to meanwhile wins; and the job clears itself before it surfaces the error, so a
+            // later "is a source being replaced?" check never reads this finished refresh as in flight.
+            if (activeSourceUrl != failedUrl) return@launch
             val candidate = refreshedStream
             if (candidate == null) {
                 iptvRefreshLog.w { "no replacement stream found — surfacing the original error" }
+                credentialRefreshJob = null
                 showErrorUnlessSourceFallback(message)
                 return@launch
             }
@@ -1252,6 +1257,8 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
             ) {
                 is DirectDebridPlayableResult.Success -> resolved.stream
                 else -> {
+                    if (activeSourceUrl != failedUrl) return@launch
+                    credentialRefreshJob = null
                     showErrorUnlessSourceFallback(message)
                     return@launch
                 }
@@ -1269,8 +1276,11 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                     candidate
                 }
             }
+            // The forced mint suspends: a source switched to meanwhile still wins.
+            if (activeSourceUrl != failedUrl) return@launch
             if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
                 iptvRefreshLog.w { "replacement URL unusable (blank=${refreshedUrl.isNullOrBlank()} sameAsFailed=${refreshedUrl == failedUrl})" }
+                credentialRefreshJob = null
                 showErrorUnlessSourceFallback(message)
                 return@launch
             }
