@@ -80,6 +80,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: TuvoraTV/TuvoraTV.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+        # An unlabeled trailing closure that Swift matches backward lands on the LAST closure parameter: when B290 gave
+        # NuvioStateMessage a third button, six screens' Retry/Back/Set up buttons silently stopped drawing. An error.
+        OTHER_SWIFT_FLAGS: ["$(inherited)", "-Werror", "TrailingClosureMatching"]
       # Same bundle IDs as the iPhone app: Universal Purchase puts Apple TV on the same App Store record.
       configs:
         Debug: { PRODUCT_BUNDLE_IDENTIFIER: com.tuvora.app }

@@ -303,13 +303,13 @@ struct CollectionFolderScreen: View {
             }
         case .notFound:
             NuvioStateMessage(title: "Folder not found", message: "This folder is no longer in your collection.",
-                              actionTitle: "Back", actionId: "folder.back") { dismiss() }
+                              actionTitle: "Back", actionId: "folder.back", action: { dismiss() })
         case .empty:
             VStack(alignment: .leading, spacing: 0) {
                 if let folder = state?.folder { FolderHeader(folder: folder).padding(.horizontal, dp(48)).padding(.top, 60) }
                 NuvioStateMessage(title: "No sources in this folder yet",
                                   message: "Add sources to this folder from Settings > Layout > Collections.",
-                                  actionTitle: "Back", actionId: "folder.back") { dismiss() }
+                                  actionTitle: "Back", actionId: "folder.back", action: { dismiss() })
             }
         case .content:
             if let state, let folder = state.folder {

@@ -4,7 +4,7 @@ import XCTest
 final class AndroidParityTests: XCTestCase {
     private let remote = XCUIRemote.shared
     private var app: XCUIApplication!
-    private let fixture = "http://127.0.0.1:18124/lineup.m3u"
+    private let fixture = GuideFixture.lineup
 
     override func setUp() {
         continueAfterFailure = false
@@ -14,6 +14,7 @@ final class AndroidParityTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
     }
     private func launch(_ extra: [String]) {
+        if extra.contains(fixture) { requireGuideFixture() }
         app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1"] + extra
         app.launch()
     }

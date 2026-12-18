@@ -1140,9 +1140,8 @@ private struct LiveGuideView: View {
                 VStack(spacing: dp(4)) { ForEach(0..<6, id: \.self) { _ in NuvioShimmer(cornerRadius: dp(8)).frame(height: Self.rowHeight) } }
             } else if channelsFailed && channels.isEmpty {
                 NuvioStateMessage(title: "Couldn't load channels",
-                                  message: "The provider didn\u{2019}t answer in time.") {
-                    Task { loading = true; await reloadChannels(); loading = false }
-                }
+                                  message: "The provider didn\u{2019}t answer in time.",
+                                  retry: { Task { loading = true; await reloadChannels(); loading = false } })
             } else if category == "shows" {
                 GuideShowsList(ui: shows.ui,
                                onWatch: { airing in
@@ -1159,14 +1158,14 @@ private struct LiveGuideView: View {
             } else if emptiedByFilters {
                 NuvioStateMessage(title: "No channels match these filters",
                                   message: "Turn a filter off in Sort & filter, or clear them all.",
-                                  actionTitle: "Clear filters", actionId: "guide.clearFilters") {
+                                  actionTitle: "Clear filters", actionId: "guide.clearFilters", action: {
                     TvLiveListOptions.shared.clearFilters()
                     listPrefsTick += 1
-                }
+                })
             } else if visible.isEmpty {
                 if category == "search" {
                     NuvioStateMessage(title: guideQuery.isEmpty ? "Search channels" : "No channels match “\(guideQuery)”",
-                                      message: "Press OK on Search channels to type a channel name", actionTitle: "Search") { searchOpen = true }
+                                      message: "Press OK on Search channels to type a channel name", actionTitle: "Search", action: { searchOpen = true })
                 } else {
                     NuvioStateMessage(title: "No channels here", message: category == "recent" ? "Channels you watch show up here." : PlaylistCopy.emptyCategory)
                 }
