@@ -322,11 +322,13 @@ fun StreamsScreen(
         }
 
 
+        val externalPlayerAvailable = remember(playerSettings.externalPlayerId) {
+            resolveAvailableExternalPlayerId(playerSettings.externalPlayerId)
+        } != null
         StreamActionsSheet(
             stream = streamActionsTarget,
-            externalPlayerAvailable = resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) != null,
-            externalPlayerEnabled = playerSettings.externalPlayerEnabled &&
-                resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) != null,
+            externalPlayerAvailable = externalPlayerAvailable,
+            externalPlayerEnabled = playerSettings.externalPlayerEnabled && externalPlayerAvailable,
             onDismiss = { streamActionsTarget = null },
             onCopyLink = { stream ->
                 val directUrl = stream.playableDirectUrl ?: stream.externalOpenUrl

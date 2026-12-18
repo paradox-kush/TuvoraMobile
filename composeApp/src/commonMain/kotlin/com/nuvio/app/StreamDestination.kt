@@ -203,7 +203,7 @@ internal fun StreamDestination(
     }.collectAsStateWithLifecycle()
     // Fork: only route playback to an external player when this device has one it can hand off to.
     val externalPlaybackReady = playerSettings.externalPlayerEnabled &&
-        resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) != null
+        remember(playerSettings.externalPlayerId) { resolveAvailableExternalPlayerId(playerSettings.externalPlayerId) } != null
 
     fun p2pSentinelUrl(infoHash: String, fileIdx: Int?): String =
         "torrent://$infoHash${fileIdx?.let { "?index=$it" }.orEmpty()}"
