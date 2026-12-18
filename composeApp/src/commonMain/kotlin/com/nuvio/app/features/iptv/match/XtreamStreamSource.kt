@@ -229,10 +229,13 @@ internal object XtreamStreamSource {
                 val editions = movieEditions(acc, XtreamMatchIndex.byTmdb(acc.id, kind, tmdbId)) {
                     sameNameEditions(acc.id, kind, match.item, titles.year)
                 }
-                editions.map { item ->
-                    // items synthesized from a synced mapping have no container ext — look it
-                    // up so the stream URL is right on panels that don't use mp4
-                    val ext = item.ext ?: XtreamClient.vodInfo(acc, item.sid).getOrNull()?.containerExtension ?: "mp4"
+                // items synthesized from a synced mapping have no container ext — ask the panel (bounded),
+                // so the stream URL is right on panels that don't use mp4
+                val exts = XtreamMovieExtensionPolicy.extensions(editions.map { it.sid to it.ext }) { sid ->
+                    XtreamClient.vodInfo(acc, sid).getOrNull()?.containerExtension
+                }
+                editions.mapIndexed { i, item ->
+                    val ext = exts[i]
                     StreamItem(
                         // the panel's own catalog name — carries the useful bits (4K/NF/language)
                         name = item.name,
