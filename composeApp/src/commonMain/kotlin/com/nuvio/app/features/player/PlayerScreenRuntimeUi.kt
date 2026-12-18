@@ -37,7 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
+import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrentStartWatch
 import com.nuvio.app.features.p2p.TorrentErrorRecoveryPolicy
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
@@ -344,6 +346,50 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         return@LaunchedEffect
                     }
                 }
+            }
+        }
+
+        // Fork: a torrent start always ends (VodStartDeadlinePolicy skips torrents, which legitimately take long).
+        // Each second the engine's sample (peers, bytes) goes to TorrentStartWatch: nobody sharing or no bytes for
+        // its window fails with Retry; bytes arriving keep it waiting. Time counts only while the viewer waits.
+        // Re-armed per torrent and per restart (the viewer's Retry bumps p2pRestartGeneration).
+        val torrentNoPeersMessage = stringResource(Res.string.torrent_error_no_peers)
+        val torrentStalledMessage = stringResource(Res.string.torrent_error_stalled)
+        LaunchedEffect(activeTorrentInfoHash, activeTorrentFileIdx, p2pRestartGeneration) {
+            if (activeTorrentInfoHash == null) return@LaunchedEffect
+            val watch = TorrentStartWatch()
+            val clock = StartDeadlineClock()
+            clock.reset(0L)
+            val origin = TimeSource.Monotonic.markNow()
+            while (true) {
+                delay(TorrentStartWatch.TICK_MS)
+                val inForeground = startLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                val suspended = !shouldPlay || !inForeground || errorMessage != null
+                val activeMs = clock.tick(origin.elapsedNow().inWholeMilliseconds, suspended)
+                val engineState = P2pStreamingEngine.state.value
+                val sample = TorrentStartWatch.Sample.of(engineState)
+                if (resumePlaybackStarted) {
+                    reportTorrentStart(TorrentStartWatch.OUTCOME_LOADED, activeMs, sample)
+                    return@LaunchedEffect
+                }
+                // An engine error is owned by the torrent error effect, which shows it with Retry.
+                if (engineState is P2pStreamingState.Error) return@LaunchedEffect
+                if (suspended) continue
+                val verdict = watch.onSample(activeMs, sample)
+                val outcome = TorrentStartWatch.outcomeOf(verdict) ?: continue
+                reportTorrentStart(outcome, activeMs, sample)
+                // Same terminal state as a torrent engine error: Retry reopens this torrent (restartTorrentStreamAt).
+                torrentRetryResume = sourceSwapStart()
+                P2pStreamingEngine.stopStream()
+                torrentErrorFailed = true
+                p2pResolvedSourceUrl = null
+                playerController = null
+                playerControllerSourceUrl = null
+                playbackSnapshot = PlayerPlaybackSnapshot()
+                initialLoadCompleted = true
+                errorMessage = if (verdict == TorrentStartWatch.Verdict.NO_PEERS) torrentNoPeersMessage else torrentStalledMessage
+                controlsVisible = !playerControlsLocked
+                return@LaunchedEffect
             }
         }
 
@@ -1199,6 +1245,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
                 switchPlaybackEngine()
             },
             onDismiss = { showSwitchEngineConfirm = false },
+        )
+    }
+}
+
+/** `torrent_start`: closed fields only (outcome, duration, peer counts, whether any bytes came), never a host or hash. */
+private fun reportTorrentStart(outcome: String, durationMs: Long, sample: TorrentStartWatch.Sample) {
+    runCatching {
+        TelemetryAccess.current().emit(
+            TorrentStartWatch.EVENT,
+            TorrentStartWatch.reportProperties(outcome, durationMs, sample),
         )
     }
 }
