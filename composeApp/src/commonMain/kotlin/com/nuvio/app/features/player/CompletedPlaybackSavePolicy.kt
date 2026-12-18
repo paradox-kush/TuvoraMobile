@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.watchprogress.isWatchProgressComplete
+
 /**
  * Whether a player progress save should be dropped because this playback already recorded the
  * current video as completed.
@@ -13,4 +15,30 @@ package com.nuvio.app.features.player
 internal object CompletedPlaybackSavePolicy {
     fun shouldSkip(isCompleted: Boolean, completionRecorded: Boolean): Boolean =
         completionRecorded && !isCompleted
+
+    data class Admission(val admitted: Boolean, val recordedForVideoId: String?)
+
+    /**
+     * The whole gate. [completionFraction] must be the one the repository saves with (the credits
+     * marker and the source's bar), or the gate and the saved row disagree about "completed": a stop
+     * between the 90% default and the credits would be recorded as completed here and every later
+     * save of the same video, such as a seek back, dropped.
+     */
+    fun admit(
+        videoId: String,
+        recordedForVideoId: String?,
+        positionMs: Long,
+        durationMs: Long,
+        isEnded: Boolean,
+        completionFraction: Double?,
+    ): Admission {
+        val isCompleted = isWatchProgressComplete(
+            positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = durationMs.coerceAtLeast(0L),
+            isEnded = isEnded,
+            completionFraction = completionFraction,
+        )
+        if (shouldSkip(isCompleted, recordedForVideoId == videoId)) return Admission(false, recordedForVideoId)
+        return Admission(true, if (isCompleted) videoId else recordedForVideoId)
+    }
 }

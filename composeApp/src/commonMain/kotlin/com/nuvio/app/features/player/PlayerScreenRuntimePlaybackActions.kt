@@ -23,7 +23,6 @@ import com.nuvio.app.features.watchprogress.WatchProgressClock
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
-import com.nuvio.app.features.watchprogress.isWatchProgressComplete
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -676,17 +675,20 @@ internal fun PlayerScreenRuntime.flushWatchProgress(
  */
 private fun PlayerScreenRuntime.admitProgressSave(): Boolean {
     val snapshot = playbackSnapshot
-    val videoId = playbackSession.videoId
-    val isCompleted = isWatchProgressComplete(
-        positionMs = snapshot.positionMs.coerceAtLeast(0L),
-        durationMs = snapshot.durationMs.coerceAtLeast(0L),
+    val admission = CompletedPlaybackSavePolicy.admit(
+        videoId = playbackSession.videoId,
+        recordedForVideoId = completionRecordedForVideoId,
+        positionMs = snapshot.positionMs,
+        durationMs = snapshot.durationMs,
         isEnded = snapshot.isEnded,
+        // The same fraction the repository saves with, so both agree on "completed".
+        completionFraction = WatchProgressRepository.saveCompletionFraction(
+            contentEndPercent = currentContentEndPercent(),
+            isEnded = snapshot.isEnded,
+        ),
     )
-    if (CompletedPlaybackSavePolicy.shouldSkip(isCompleted, completionRecordedForVideoId == videoId)) {
-        return false
-    }
-    if (isCompleted) completionRecordedForVideoId = videoId
-    return true
+    completionRecordedForVideoId = admission.recordedForVideoId
+    return admission.admitted
 }
 
 /**

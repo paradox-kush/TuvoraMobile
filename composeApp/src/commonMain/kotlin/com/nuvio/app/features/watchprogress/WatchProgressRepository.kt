@@ -564,6 +564,16 @@ object WatchProgressRepository {
      * the one this device decides by, whatever the connected trackers count. A source that cannot
      * name its bar leaves the local one in place rather than failing the progress save.
      */
+    /**
+     * The completion bar a progress save is judged by: the credits marker, or the active source's bar
+     * when higher. The player's save gate (`CompletedPlaybackSavePolicy`) must use this same number.
+     */
+    internal fun saveCompletionFraction(contentEndPercent: Double?, isEnded: Boolean): Double? =
+        listOfNotNull(
+            completionFractionFor(contentEndPercent),
+            if (isEnded) null else sourceCompletionThreshold(contentEndPercent),
+        ).maxOrNull()
+
     private fun sourceCompletionThreshold(contentEndPercent: Double?): Double? {
         val provider = activeProgressProvider() ?: return null
         val sourcePercent = try {
@@ -1517,10 +1527,7 @@ object WatchProgressRepository {
         )
         // The credits marker says where the content really ends, and the tracker reads the same number
         // for the same release, so the local state cannot call a playback finished before it.
-        val completionFraction = listOfNotNull(
-            completionFractionFor(contentEndPercent),
-            if (snapshot.isEnded) null else sourceCompletionThreshold(contentEndPercent),
-        ).maxOrNull()
+        val completionFraction = saveCompletionFraction(contentEndPercent, snapshot.isEnded)
         val isCompleted = isWatchProgressComplete(
             positionMs = positionMs,
             durationMs = durationMs,
