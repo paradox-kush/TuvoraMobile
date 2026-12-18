@@ -46,22 +46,39 @@ object AndroidTelemetry {
         }
     }
 
-    /** PostHog setup lives with the host so the SDK is named in one place. */
+    /** Every start-up SDK call, off Main and in order (TUVORA-ANDROID-TV-1V, see [SdkStartupLane]). */
+    private val sdkLane = SdkStartupLane.newThread()
+
+    /**
+     * PostHog setup lives with the host so the SDK is named in one place. Returns at once: setup, the crash-handler
+     * re-wrap and the super properties run on [sdkLane], never on Main.
+     */
     fun configurePostHog(app: Application, crashReportsEnabled: Boolean) {
         // QA lab: no SDK at all. Its static calls are no-ops until set up, and the service's host is already silent.
-        if (TelemetryRuntime.qaLab) return
         // Host unit test: never the production SDK (it would ship fake `robolectric` devices to the real project).
-        if (isHostTest()) return
-        AndroidPostHogSetup.setup(app, crashReportsEnabled)
-        // Re-wrap now that the SDK has installed its handler, then register super properties (needs a set-up SDK).
-        installCrashHandler()
-        TelemetryRuntime.service?.onSdkReady()
+        if (TelemetryRuntime.qaLab || isHostTest()) {
+            sdkLane.skip()
+            return
+        }
+        sdkLane.begin {
+            AndroidPostHogSetup.setup(app, crashReportsEnabled)
+            // Re-wrap now that the SDK has installed its handler, then register super properties (needs a set-up SDK).
+            installCrashHandler()
+            TelemetryRuntime.service?.onSdkReady()
+        }
     }
 
+    /** Queued behind setup, so an opt change made during start-up lands after it and in order. */
     fun setOptIn(enabled: Boolean) {
         if (TelemetryRuntime.qaLab || isHostTest()) return
-        AndroidPostHogSetup.setOptIn(enabled)
+        sdkLane.submit { AndroidPostHogSetup.setOptIn(enabled) }
     }
+
+    /** Runs [step] on the SDK lane after setup (work whose captures would be dropped before it). */
+    fun afterSdkSetup(step: () -> Unit) = sdkLane.submit(step)
+
+    /** Suspends until setup ran (or was skipped). */
+    suspend fun awaitSdkSetup() = sdkLane.awaitSetUp()
 
     private fun isHostTest(): Boolean = AndroidHostTestGate.isHostTest(Build.FINGERPRINT)
 
