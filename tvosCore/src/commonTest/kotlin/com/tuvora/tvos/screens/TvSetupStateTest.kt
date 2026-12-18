@@ -90,8 +90,21 @@ class TvSetupStateTest {
 
     @Test
     fun `store builds do not show the add-ons line`() {
-        val s = build(SetupCodeUiState(previewOutcome = SetupCodeOutcome.Ready(preview)), showAddons = false)
+        val s = build(SetupCodeUiState(previewOutcome = SetupCodeOutcome.Ready(preview.copy(addonsTotal = 12))), showAddons = false)
         assertEquals(emptyList(), s.addons)
+        assertEquals(0, s.addonsTotal, "no count either: the line is hidden")
+        assertEquals("", s.addonNames)
+    }
+
+    @Test
+    fun `the add-ons line carries the server total and marks names it left out`() {
+        val many = preview.copy(addons = listOf("Cinemeta", "Torrentio"), addonsTotal = 12)
+        val s = build(SetupCodeUiState(previewOutcome = SetupCodeOutcome.Ready(many)))
+        assertEquals(12, s.addonsTotal)
+        assertEquals("Cinemeta, Torrentio\u2026", s.addonNames)
+        val all = build(SetupCodeUiState(previewOutcome = SetupCodeOutcome.Ready(preview)))
+        assertEquals(1, all.addonsTotal, "no total from an older server: the names given")
+        assertEquals("Cinemeta", all.addonNames)
     }
 
     @Test

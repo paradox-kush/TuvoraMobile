@@ -64,10 +64,14 @@ internal object ProviderSetupCodec {
             )
         }
         // Add-ons are shown by NAME only; anything URL-shaped is dropped (an add-on URL can embed a key).
+        // The server sends `{name}` objects; plain strings (older shape) are read too.
         val addons = (p["addons"] as? JsonArray).orEmpty()
-            .mapNotNull { el -> (el as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.let { ProviderText.clean(it) } }
+            .mapNotNull { el -> (el.str() ?: (el as? JsonObject)?.get("name").str())?.let { ProviderText.clean(it) } }
             .filter { it.isNotEmpty() && !it.contains("://") }
             .take(MAX_PREVIEW_ROWS)
+        // The server names only the first 8 add-ons; `addons_total` counts them all (absent on older servers).
+        val addonsTotal = (p["addons_total"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull
+            ?.toIntOrNull()?.takeIf { it >= 0 }
         return SetupPreview(
             providerName = provider,
             support = support(p["support"]),
@@ -76,6 +80,7 @@ internal object ProviderSetupCodec {
             addons = addons,
             status = p["status"].str(),
             expiresAt = p["expires_at"].str(),
+            addonsTotal = maxOf(addonsTotal ?: 0, addons.size),
         )
     }
 }

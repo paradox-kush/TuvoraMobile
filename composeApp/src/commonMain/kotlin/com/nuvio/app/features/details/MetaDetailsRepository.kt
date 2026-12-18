@@ -73,6 +73,7 @@ object MetaDetailsRepository {
                 ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                 ?.let { cachedMeta ->
                     _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
+                    requestProviderTail(requestKey)   // B340
                     activeRequestKey = requestKey
                     return
                 }
@@ -80,6 +81,7 @@ object MetaDetailsRepository {
             val cachedBaseMeta = cachedEntry.baseMeta
             if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
                 _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
+                requestProviderTail(requestKey)   // B340
                 activeRequestKey = requestKey
                 return
             }
@@ -107,6 +109,7 @@ object MetaDetailsRepository {
                     )
                 }
                 _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+                requestProviderTail(requestKey)   // B340
                 activeRequestKey = requestKey
             }
             return
@@ -390,6 +393,7 @@ object MetaDetailsRepository {
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
             _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
+            requestProviderTail(requestKey)   // B340
             activeRequestKey = requestKey
             return
         }
@@ -413,6 +417,7 @@ object MetaDetailsRepository {
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
         )
         _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+        requestProviderTail(requestKey)   // B340
         activeRequestKey = requestKey
     }
 
@@ -616,6 +621,34 @@ object MetaDetailsRepository {
             else -> null
         }
 
+    /**
+     * B340 (fork): a daily soap's metadata stops long before the playlist does, so episodes a playlist carries past
+     * the last listed one are appended once they arrive ([com.nuvio.app.core.contracts.MetaSourceProvider.tailEpisodes]).
+     * Additive and late: the metadata's own list is already on screen, and nothing changes if the user moved on.
+     */
+    private fun requestProviderTail(requestKey: String) {
+        val meta = _uiState.value.meta ?: return
+        if (meta.type != "series" || meta.videos.isEmpty()) return
+        scope.launch {
+            val extra = try {
+                withContext(Dispatchers.Default) { MetaSourceAccess.current().tailEpisodes(meta) }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                log.w(t) { "tailEpisodes failed for ${meta.id}" }
+                return@launch
+            }
+            if (extra.isEmpty()) return@launch
+            val current = _uiState.value
+            val shown = current.meta ?: return@launch
+            if (activeRequestKey != requestKey || shown.id != meta.id || current.isLoading) return@launch
+            val listed = shown.videos.map { it.season to it.episode }.toSet()
+            val added = extra.filter { (it.season to it.episode) !in listed }
+            if (added.isEmpty()) return@launch
+            _uiState.value = current.copy(meta = shown.copy(videos = shown.videos + added))
+        }
+    }
+
     private fun MetaDetails.withUnreleasedFilter(): MetaDetails {
         val posterPattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let {
             it.ensureLoaded()
@@ -700,6 +733,7 @@ object MetaDetailsRepository {
             metaScreenSettingsFingerprint = fingerprint,
         )
         _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
+        requestProviderTail(requestKey)   // B340
         activeRequestKey = requestKey
     }
 

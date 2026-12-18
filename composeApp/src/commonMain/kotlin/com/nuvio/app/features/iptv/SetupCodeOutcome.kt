@@ -15,7 +15,16 @@ data class SetupPreview(
     val addons: List<String>,
     val status: String? = null,
     val expiresAt: String? = null,
-)
+    /**
+     * How many add-ons the code installs in all. The server names only the first few (8) in [addons] and sends
+     * `addons_total`; an older server sends no total, so this falls back to the names given. Never below them.
+     */
+    val addonsTotal: Int = addons.size,
+) {
+    /** The names as the confirm screen lists them: "a, b, c" plus "…" when the code installs more than are named. */
+    fun addonNamesLine(): String =
+        addons.joinToString(", ") + if (addonsTotal > addons.size) "\u2026" else ""
+}
 
 /** The wording a [SetupCodeOutcome] shows. [english] is the approved text; the UI resolves a resource. */
 enum class SetupCodeMessage(val english: String) {

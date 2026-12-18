@@ -247,8 +247,12 @@ struct SetupCodeScreen: View {
                         Text(ui: line.typeLabel).font(NuvioType.bodySmall).foregroundStyle(colors.textTertiary)
                     }
                 }
-                if !state.addons.isEmpty {
-                    Text(verbatim: "\(L("Add-ons")): \(state.addons.joined(separator: ", "))")
+                // Empty when add-ons are off in this build (TvSetupStateBuilder gates on AppFeaturePolicy.addonsEnabled).
+                // The server names the first 8 and sends the total: "12 add-ons: a, b, c…".
+                if !state.addons.isEmpty && state.addonsTotal > 0 {
+                    Text(verbatim: state.addonsTotal == 1
+                         ? String(format: L("1 add-on: %@"), state.addonNames)
+                         : String(format: L("%d add-ons: %@"), Int(state.addonsTotal), state.addonNames))
                         .font(NuvioType.bodySmall).foregroundStyle(colors.textSecondary)
                 }
             }

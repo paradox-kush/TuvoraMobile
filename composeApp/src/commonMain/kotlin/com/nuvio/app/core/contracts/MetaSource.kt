@@ -1,6 +1,7 @@
 package com.nuvio.app.core.contracts
 
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaVideo
 
 /**
  * Firewall port for native own-source metadata + stream registration, consumed by MetaDetailsRepository.
@@ -21,6 +22,13 @@ interface MetaSourceProvider {
      * lost. [forceFresh] skips the cache (Stalker single-use links); [forceMint] bypasses static-cmd.
      */
     suspend fun ensureStreamRegistered(id: String, forceFresh: Boolean, forceMint: Boolean): Boolean
+
+    /**
+     * B340: episodes this source carries for a metadata-driven series AFTER its last listed one (a daily soap's
+     * metadata stops long before the playlist does). Additive only: empty when the source has none, does not carry
+     * the show, or could not be asked - the metadata's own list is already on screen.
+     */
+    suspend fun tailEpisodes(meta: MetaDetails): List<MetaVideo> = emptyList()
 }
 
 /** Every registered native-meta provider, in registration order; a duplicate name is refused. */
@@ -45,6 +53,10 @@ class CompositeMetaSourceProvider(
 
     override suspend fun ensureStreamRegistered(id: String, forceFresh: Boolean, forceMint: Boolean): Boolean =
         providers().firstOrNull { it.handlesId(id) }?.ensureStreamRegistered(id, forceFresh, forceMint) ?: false
+
+    /** Every source's tail, one row per (season, episode). */
+    override suspend fun tailEpisodes(meta: MetaDetails): List<MetaVideo> =
+        providers().flatMap { it.tailEpisodes(meta) }.distinctBy { it.season to it.episode }
 }
 
 /** Thin read facade (call sites do not churn): the combined view of [MetaSourceRegistry]. */

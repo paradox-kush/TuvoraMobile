@@ -37,7 +37,10 @@
     <string name="provider_setup_preview_label">SETUP FROM YOUR PROVIDER</string>
     <string name="provider_setup_preview_loading">Checking your code…</string>
     <string name="provider_setup_preview_playlists">Will be added</string>
-    <string name="provider_setup_preview_addons">Add-ons</string>
+    <plurals name="provider_setup_preview_addons_count">
+        <item quantity="one">%1$d add-on</item>
+        <item quantity="other">%1$d add-ons</item>
+    </plurals>
     <string name="provider_setup_preview_profile">Add to profile</string>
     <string name="provider_setup_preview_account">Will be added to your account</string>
     <string name="provider_setup_source_xtream">Xtream</string>

@@ -48,6 +48,10 @@ data class TvSetupState(
     val playlists: List<TvSetupPlaylistLine> = emptyList(),
     /** Empty in store builds (they hide add-ons) and when the package has none. */
     val addons: List<String> = emptyList(),
+    /** How many add-ons the code installs in all (the server names only the first 8); 0 whenever [addons] is hidden. */
+    val addonsTotal: Int = 0,
+    /** [addons] as the line lists them: "a, b, c" plus "…" when there are more than are named; empty when hidden. */
+    val addonNames: String = "",
     val profiles: List<TvSetupProfile> = emptyList(),
     val selectedProfile: Int = 1,
     /** The profile a phone redeem is watched for (the active one): the wait only sees that profile. */
@@ -107,6 +111,8 @@ object TvSetupStateBuilder {
             packageName = preview?.packageName,
             playlists = preview?.playlists?.map { TvSetupPlaylistLine(it.name, sourceLabel(it.sourceType)) }.orEmpty(),
             addons = if (showAddons) preview?.addons.orEmpty() else emptyList(),
+            addonsTotal = if (showAddons) preview?.addonsTotal ?: 0 else 0,
+            addonNames = if (showAddons) preview?.addonNamesLine().orEmpty() else "",
             profiles = if (onDevice) emptyList() else profiles,
             selectedProfile = selected,
             watchedProfile = if (onDevice) null else profiles.firstOrNull { it.index == activeProfile }?.name,
