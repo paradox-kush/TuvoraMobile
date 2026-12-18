@@ -79,10 +79,14 @@ final class SeriesFailureRetryTests: XCTestCase {
         for _ in 0..<3 where focusedLabel() != "Series" { press(.right) }
         XCTAssertEqual(focusedLabel(), "Series", "could not reach the Series chip")
         press(.select, settle: 3)
-        XCTAssertTrue(has("See all", timeout: 30), "the Series section never loaded")
-        // Down past "See all" to the first series of the first category (the list may still be settling).
-        for _ in 0..<6 where ["Series", "See all"].contains(focusedLabel()) || focusedLabel() == "<none>" { press(.down, settle: 1.5) }
-        let title = focusedLabel()
+        // Down past the chips (and "See all", drawn only for a category of more than 12) to the first series of the
+        // first category. The section's readiness is that card taking focus: a small mock has no "See all" to wait on.
+        let notACard: Set<String> = ["Live TV", "Movies", "Series", "See all", "<none>"]
+        let end = Date().addingTimeInterval(30)
+        while notACard.contains(focusedLabel()) && Date() < end { press(.down, settle: 1.5) }
+        XCTAssertFalse(notACard.contains(focusedLabel()), "the Series section never loaded (focus \(focusedLabel()))")
+        // A poster card reads "name, caption"; the series page shows the name.
+        let title = focusedLabel().components(separatedBy: ", ").first ?? focusedLabel()
         press(.select, settle: 6)
         XCTAssertTrue(has("Couldn't load this series", timeout: 20), "a failed series lookup must say so (opened \(title))")
         XCTAssertEqual(focusedLabel(), "Retry", "Retry is shown and focused on the failure")

@@ -180,6 +180,12 @@ final class RemoteNavigationTests: XCTestCase {
     func testManageProfilesBackReturnsToSettingsProfiles() {
         app.launchArguments = ["-smokeLocalGuest", "-smokeTab", "settings"]   // no auto-pick: the hook masks this
         app.launch()
+        // The suite leaves the guest with more than one profile (testSidebarProfileSwitch), and then "Who's watching?"
+        // comes first: pick the first profile with the remote, as a viewer would.
+        if app.staticTexts["Who's watching?"].waitForExistence(timeout: 20) {
+            XCTAssertTrue(waitForFocus(where: { $0 != "<none>" }, timeout: 10), "the profile picker has nothing focused")
+            press(.select, settle: 3)
+        }
         let profiles = app.buttons["settings.rail.profiles"]
         XCTAssertTrue(profiles.waitForExistence(timeout: 40), "settings rail never appeared")
         XCTAssertTrue(waitForFocus(where: { $0.hasPrefix("settings.rail.") }), "no rail focus; \(focusedId())")
@@ -202,7 +208,10 @@ final class RemoteNavigationTests: XCTestCase {
         let delete = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'delete'")).firstMatch
         XCTAssertTrue(delete.exists, "no delete key found on the Search keyboard")
         let screenWidth = app.windows.firstMatch.frame.width
-        XCTAssertLessThanOrEqual(delete.frame.maxX, screenWidth, "the delete key ends at x=\(delete.frame.maxX), past the \(screenWidth) pt screen edge")
+        // On failure, say what was measured: the element that matched and the search field's own frame.
+        let field = app.searchFields.firstMatch
+        let what = "\(delete.elementType.rawValue) '\(delete.label)' id '\(delete.identifier)' \(delete.frame); field \(field.frame)"
+        XCTAssertLessThanOrEqual(delete.frame.maxX, screenWidth, "the delete key ends at x=\(delete.frame.maxX), past the \(screenWidth) pt screen edge (\(what))")
     }
 
     /// F1: a failed source must be visible. The toast used to be drawn only under the source picker's
@@ -294,7 +303,9 @@ final class RemoteNavigationTests: XCTestCase {
             if focusedId().hasPrefix("sidebar.") { break }
             minX = min(minX, focused.frame.minX)
         }
-        XCTAssertLessThan(minX, 140, "with the sidebar collapsed, content still starts at x=\(minX) - the sidebar's inset was kept")
+        // DR-30: content starts at the 80 pt safe edge plus Home's own 104 pt gutter (184 pt) with the sidebar collapsed,
+        // and 136 pt further right (320 pt) when the rail's inset is kept. The bound sits between the two.
+        XCTAssertLessThanOrEqual(minX, 200, "with the sidebar collapsed, content still starts at x=\(minX) - the sidebar's inset was kept")
         XCTAssertTrue(focusedId().hasPrefix("sidebar."), "LEFT from the leftmost card should still open the hidden sidebar; focus \(focusedId())")
     }
 }
