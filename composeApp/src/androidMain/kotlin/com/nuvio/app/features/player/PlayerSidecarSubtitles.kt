@@ -41,6 +41,8 @@ internal class SidecarSubtitleController(
     private val getSubtitleDelayMs: () -> Int = { 0 },
     private val getAudioDelayUs: () -> Long = { 0L },
     private val presentCues: (List<Cue>) -> List<Cue> = { it },
+    private val fetchSubtitleText: suspend (url: String, headers: Map<String, String>) -> String =
+        { url, headers -> httpGetTextWithHeaders(url = url, headers = headers) },
 ) {
     private var sidecarSubtitleJob: Job? = null
     private var libassSubtitleJob: Job? = null
@@ -89,10 +91,10 @@ internal class SidecarSubtitleController(
         val assHandler = (getPlayer() as? ExoPlayer)?.getAssHandlerCompat() ?: return false
         libassSubtitleJob?.cancel()
         libassSubtitleJob = scope.launch(Dispatchers.Main.immediate) {
+            var fetchedBody: String? = null
             try {
-                val rawBody = withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
-                }
+                val rawBody = withContext(Dispatchers.IO) { fetchSubtitleText(url, headers) }
+                fetchedBody = rawBody
                 val bytes = rawBody.toByteArray(Charsets.UTF_8)
                 withContext(Dispatchers.Default) {
                     synchronized(assHandler) {
@@ -103,7 +105,21 @@ internal class SidecarSubtitleController(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(SIDECAR_TAG, "Libass addon subtitle failed: ${e.message} (buffer preserved; no media reload)")
+                // The message can carry the subtitle URL (host, path, token): never log it raw.
+                Log.w(
+                    SIDECAR_TAG,
+                    "Libass addon subtitle failed: ${e::class.simpleName}: ${LogRedaction.text(e.message)}; " +
+                        "falling back to the sidecar renderer",
+                )
+                // Still the chosen subtitle (a new pick cancels this job): show it through the sidecar
+                // instead of leaving the viewer with none. Reuse the body if libass only failed to load it.
+                val body = fetchedBody
+                startSidecarAddonSubtitle(
+                    url = url,
+                    headers = headers,
+                    useLibass = false,
+                    rawBodyLoader = body?.let { loaded -> { loaded } },
+                )
             }
         }
         return true
@@ -172,7 +188,7 @@ internal class SidecarSubtitleController(
         sidecarSubtitleJob = scope.launch(Dispatchers.Main.immediate) {
             try {
                 val rawBody = rawBodyLoader?.invoke() ?: withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
+                    fetchSubtitleText(url, headers)
                 }
                 if (!isCurrent()) return@launch
 
