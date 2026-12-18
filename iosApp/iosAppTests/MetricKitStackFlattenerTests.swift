@@ -101,3 +101,40 @@ final class MetricKitStackFlattenerTests: XCTestCase {
         XCTAssertNil(MainStallMarker(dictionary: ["started_at": 1.0]))
     }
 }
+
+/// B341: writing the stall marker posts UserDefaults' change notification, which can wait for the main thread;
+/// main, answering the ping, waits for the watchdog's lock. A store call made while holding that lock therefore
+/// deadlocks the app for good. The store must only ever be called with the lock free.
+final class MainThreadStallWatchdogTests: XCTestCase {
+    private final class ProbeStore: MainStallMarkerStore {
+        weak var watchdog: MainThreadStallWatchdog?
+        var calls: [String] = []
+        var calledUnderLock: [String] = []
+
+        func write(_ marker: MainStallMarker) { record("write") }
+        func clear() { record("clear") }
+
+        private func record(_ op: String) {
+            calls.append(op)
+            if watchdog?.lockIsFreeForTesting() == false { calledUnderLock.append(op) }
+        }
+    }
+
+    func testMarkerStoreIsNeverCalledWhileTheLockIsHeld() {
+        let store = ProbeStore()
+        var now: UInt64 = 0
+        var pings: [() -> Void] = []
+        let watchdog = MainThreadStallWatchdog(store: store, nowNs: { now }, sendPing: { pings.append($0) })
+        store.watchdog = watchdog
+
+        watchdog.tick()                    // ping sent to main
+        XCTAssertEqual(pings.count, 1)
+        now = 4_000_000_000                // main silent for 4 s (threshold 3 s)
+        watchdog.tick()                    // stall: marker written
+        pings[0]()                         // main answers: marker cleared
+        watchdog.drainForTesting()
+
+        XCTAssertEqual(store.calls, ["write", "clear"])
+        XCTAssertEqual(store.calledUnderLock, [], "marker store called while the watchdog lock was held")
+    }
+}

@@ -331,7 +331,27 @@ final class MainThreadStallWatchdog {
     private var reported = 0
     private var observers: [NSObjectProtocol] = []
 
-    private init() {}
+    private let store: MainStallMarkerStore
+    private let nowNs: () -> UInt64
+    private let sendPing: (@escaping () -> Void) -> Void
+
+    init(
+        store: MainStallMarkerStore = UserDefaultsMainStallMarkerStore(),
+        nowNs: @escaping () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
+        sendPing: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+    ) {
+        self.store = store
+        self.nowNs = nowNs
+        self.sendPing = sendPing
+    }
+
+    /// Tests only: true when no thread holds the watchdog's lock (NSLock is not recursive, so this is false
+    /// when called from inside the lock too).
+    func lockIsFreeForTesting() -> Bool {
+        guard lock.try() else { return false }
+        lock.unlock()
+        return true
+    }
 
     /// Call once, on the main thread, after PostHog is set up.
     func start() {
@@ -369,49 +389,63 @@ final class MainThreadStallWatchdog {
     /// Main is responsive enough to deliver this notification, so no stall is in progress; drop any state.
     private func pause() {
         lock.lock()
-        defer { lock.unlock() }
         timer?.cancel()
         timer = nil
         generation += 1
         pingInFlight = false
         markerWritten = false
-        UserDefaults.standard.removeObject(forKey: Self.markerKey)
+        lock.unlock()
+        clearMarker()
     }
 
-    private func tick() {
+    /// Store calls run on the watchdog's own serial queue and never under the lock (B341): writing UserDefaults
+    /// can wait for the main thread, and main waits for the lock in `pong`. `tick` already runs on that queue, so
+    /// a clear asked for by main always lands after a write `tick` is still finishing — no stale marker survives.
+    private func clearMarker() {
+        queue.async { [store] in store.clear() }
+    }
+
+    /// Tests only: waits until store calls already queued have run.
+    func drainForTesting() {
+        queue.sync {}
+    }
+
+    func tick() {
         lock.lock()
-        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let nowNs = self.nowNs()
         if !pingInFlight {
             pingInFlight = true
             pingSentNs = nowNs
             let token = generation
             lock.unlock()
-            DispatchQueue.main.async { [weak self] in self?.pong(token: token) }
+            sendPing { [weak self] in self?.pong(token: token) }
             return
         }
         let stalledMs = Int((nowNs &- pingSentNs) / 1_000_000)
+        var marker: MainStallMarker?
         if stalledMs >= Self.thresholdMs {
             let now = Date().timeIntervalSince1970
             if !markerWritten {
                 markerWritten = true
                 markerStartedAt = now - TimeInterval(stalledMs) / 1000
             }
-            let marker = MainStallMarker(startedAt: markerStartedAt, lastSeenAt: now, appVersion: Self.appVersion())
-            UserDefaults.standard.set(marker.dictionary, forKey: Self.markerKey)
+            marker = MainStallMarker(startedAt: markerStartedAt, lastSeenAt: now, appVersion: Self.appVersion())
         }
         lock.unlock()
+        // B341: writing UserDefaults can wait for the main thread, and main (answering the ping) waits for this lock.
+        if let marker { store.write(marker) }
     }
 
     /// Runs on main when it finally answers a ping.
     private func pong(token: Int) {
         lock.lock()
         guard token == generation, pingInFlight else { lock.unlock(); return }
-        let stalledMs = Int((DispatchTime.now().uptimeNanoseconds &- pingSentNs) / 1_000_000)
+        let stalledMs = Int((nowNs() &- pingSentNs) / 1_000_000)
         pingInFlight = false
         let wasMarked = markerWritten
         markerWritten = false
-        if wasMarked { UserDefaults.standard.removeObject(forKey: Self.markerKey) }
         lock.unlock()
+        if wasMarked { clearMarker() }
         if wasMarked, stalledMs >= Self.thresholdMs {
             queue.async { [weak self] in self?.report(stallMs: stalledMs, recovered: true, appVersion: Self.appVersion()) }
         }
@@ -447,6 +481,24 @@ final class MainThreadStallWatchdog {
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return MetricKitStackFlattener.safeLabel("\(short)(\(build))", limit: 40)
+    }
+}
+
+/// Where the stall marker lives. Writing UserDefaults posts `didChangeNotification` synchronously, and an observer
+/// registered on the main queue makes that post WAIT for main — so the watchdog must never call a store while it
+/// holds its lock (B341).
+protocol MainStallMarkerStore: AnyObject {
+    func write(_ marker: MainStallMarker)
+    func clear()
+}
+
+final class UserDefaultsMainStallMarkerStore: MainStallMarkerStore {
+    func write(_ marker: MainStallMarker) {
+        UserDefaults.standard.set(marker.dictionary, forKey: MainThreadStallWatchdog.markerKey)
+    }
+
+    func clear() {
+        UserDefaults.standard.removeObject(forKey: MainThreadStallWatchdog.markerKey)
     }
 }
 
