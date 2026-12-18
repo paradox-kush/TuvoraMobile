@@ -108,4 +108,13 @@ class TelemetrySendPolicyTest {
         assertEquals(SendDecision.SEND, decide("first_run_step", *props.toList().toTypedArray()))
         assertFalse(TelemetrySendPolicy.attachesTrail("first_run_step", props))
     }
+
+    @Test
+    fun `torrent_start counts a start that played and sends no_peers and stalled with a trail`() {
+        assertEquals(SendDecision.COUNT, decide("torrent_start", "outcome" to "loaded"))
+        for (outcome in listOf("no_peers", "stalled")) {
+            assertEquals(SendDecision.SEND, decide("torrent_start", "outcome" to outcome), outcome)
+            assertTrue(TelemetrySendPolicy.attachesTrail("torrent_start", mapOf("outcome" to outcome)), outcome)
+        }
+    }
 }
