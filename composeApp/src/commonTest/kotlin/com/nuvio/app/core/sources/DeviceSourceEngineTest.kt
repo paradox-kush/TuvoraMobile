@@ -295,6 +295,24 @@ class DeviceSourceEngineTest {
         assertFalse(restarted.allowsAddonRequest(1,addon.sourceRef))
     }
 
+    // Sentry DESKTOP-5/6/7 (B337): the guest source list is committed from a screen effect, and a failed protected-storage
+    // write threw out of it and crashed the app. Old code: localSources rethrew the storage exception.
+    @Test fun aGuestSourceListThatCannotBeSavedIsReportedNotThrown() {
+        val disk = Memory()
+        val guest = engine(disk,local = true)
+        guest.startLocal()
+        disk.fail = true
+        guest.localSources(1,listOf(source))
+        assertEquals(DeviceSourceEngine.LOCAL_SAVE_FAILED,guest.state.value.message,"the failed save is shown")
+        assertEquals("local",guest.state.value.mode,"sources stay usable for this session")
+        assertTrue(guest.allows(1,"iptv",source.sourceRef))
+        assertEquals(listOf(source.sourceId),guest.state.value.disk.sources[1]!!.map { it.sourceId },"kept in memory")
+        disk.fail = false
+        guest.localSources(1,listOf(source)) // The next emission retries the same list.
+        assertNull(guest.state.value.message,"cleared once saved")
+        assertTrue(disk.value!!.contains(source.sourceRef),"the retried list reached storage")
+    }
+
     @Test fun configuredAddonsOnTheSameHostKeepIndependentChoices() {
         val root = source.copy(sourceId = "root",kind = "addon",sourceRef = "https://addon.example")
         val path = root.copy(sourceId = "path",sourceRef = "https://addon.example/config")
@@ -417,5 +435,43 @@ class DeviceSourceEngineTest {
         assertTrue(seen.isNotEmpty(), "the refresh made its calls")
         assertTrue(seen.all { it === io }, "every call ran on the engine's context")
         assertFalse(seen.any { it === callerInterceptor }, "no call ran on the caller's dispatcher")
+    }
+
+    /** Marks the code it dispatches, so a non-suspend storage write can tell whether it runs on the engine's context. */
+    private class MarkingDispatcher(private val inner: kotlinx.coroutines.CoroutineDispatcher) : kotlinx.coroutines.CoroutineDispatcher() {
+        var running = false
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) =
+            inner.dispatch(context, kotlinx.coroutines.Runnable { running = true; try { block.run() } finally { running = false } })
+    }
+
+    /**
+     * TV-G / TV-19 (Sentry ANR): a commit writes the protected store (keystore + synchronous file write); dialog buttons
+     * ran setChoice, resolve, startLocal and select's first commit on Main. Every storage write runs on the engine's
+     * context. Red on the old code: offMain did not exist and select committed on the caller's dispatcher.
+     */
+    @Test fun dialogMutationsCommitOnTheEnginesCallContextNotTheCallers() = runTest {
+        val io = MarkingDispatcher(kotlinx.coroutines.test.StandardTestDispatcher(testScheduler, name = "engine-io"))
+        val writes = mutableListOf<Boolean>()
+        val memory = cached()
+        val storage = object : DevicePreferenceStorage {
+            override fun read() = memory.value
+            override fun write(value: String) { writes += io.running; memory.value = value }
+        }
+        val device = DeviceSourceEngine(storage, { name, _ ->
+            when (name) {
+                "device_sources_list" -> json.encodeToJsonElement(listOf(source))
+                "device_setups_list" -> JsonArray(emptyList())
+                else -> page()
+            }
+        }, { "id" }, { "secret" }, { 1_000L }, "android", callContext = io)
+        device.refresh(1)
+        writes.clear()
+
+        device.offMain { setChoice(1, source.sourceId, false) }
+        device.offMain { resolve(1, source.sourceId, true) }
+        device.select("This device", profile = 1)
+
+        assertTrue(writes.isNotEmpty(), "the mutations wrote storage")
+        assertTrue(writes.all { it }, "every storage write ran on the engine's context: $writes")
     }
 }

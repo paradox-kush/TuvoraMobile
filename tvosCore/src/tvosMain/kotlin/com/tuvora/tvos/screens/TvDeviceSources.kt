@@ -67,9 +67,9 @@ object TvDeviceSources {
                                 fun source(kind: String, ref: String, name: String, enabled: Boolean) = DeviceSourceDescriptor(
                                     old.firstOrNull { it.kind == kind && it.sourceRef == ref }?.sourceId ?: Uuid.random().toString(),
                                     kind, ref, name, enabled, profile)
-                                engine.localSources(profile, addons.map { source("addon", it.manifestUrl, it.displayTitle, it.enabled) } +
+                                engine.offMain { localSources(profile, addons.map { source("addon", it.manifestUrl, it.displayTitle, it.enabled) } +
                                     servers.map { source("media_server", "${it.providerId}|${it.remoteServerId}|${it.remoteUserId}", it.name, it.enabled) } +
-                                    iptv.map { source("iptv", it.sourceRef, it.name, it.accountEnabled) })
+                                    iptv.map { source("iptv", it.sourceRef, it.name, it.accountEnabled) }) }
                             }
                         }
                     }
@@ -88,14 +88,14 @@ object TvDeviceSources {
     suspend fun setEnabled(sourceId: String, enabled: Boolean): String? = action {
         val engine = DeviceSources.engine()
         val profile = ProfileRepository.activeProfileId
-        engine.setChoice(profile, sourceId, enabled)
+        engine.offMain { setChoice(profile, sourceId, enabled) }
         engine.refresh(profile, refreshSources = false, forceDelta = false)
     }
 
     suspend fun resolve(sourceId: String, applyMine: Boolean): String? = action {
         val engine = DeviceSources.engine()
         val profile = ProfileRepository.activeProfileId
-        engine.resolve(profile, sourceId, applyMine)
+        engine.offMain { resolve(profile, sourceId, applyMine) }
         if (applyMine) engine.refresh(profile, refreshSources = false, forceDelta = false)
     }
 
@@ -108,7 +108,7 @@ object TvDeviceSources {
         if (engine.state.value.ready) SyncManager.syncNow(profile)
     }
 
-    suspend fun startLocal(): String? = action { DeviceSources.engine().startLocal() }
+    suspend fun startLocal(): String? = action { DeviceSources.engine().offMain { startLocal() } }
 
     private suspend fun action(block: suspend () -> Unit): String? = try {
         block(); null

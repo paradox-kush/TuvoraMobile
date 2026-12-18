@@ -122,7 +122,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 }
             }
         if (crashReportsEnabled) {
-            AppExitReporter.reportPendingExits(this)
+            // Behind PostHog setup on its lane: the report's captures would be dropped before it.
+            AndroidTelemetry.afterSdkSetup { AppExitReporter.reportPendingExits(this) }
         }
         analyticsConsentScope.launch {
             SentrySettingsRepository.enabled.collect { enabled ->
@@ -130,7 +131,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             }
         }
         // A crash record left by the previous run goes out once, off Main, with a deadline.
-        analyticsConsentScope.launch { TelemetryAccess.current().sendPendingCrash() }
+        analyticsConsentScope.launch {
+            AndroidTelemetry.awaitSdkSetup()
+            TelemetryAccess.current().sendPendingCrash()
+        }
     }
 
     override fun onTrimMemory(level: Int) {

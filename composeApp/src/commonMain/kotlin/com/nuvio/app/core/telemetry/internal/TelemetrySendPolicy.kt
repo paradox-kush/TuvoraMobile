@@ -13,8 +13,9 @@ internal object TelemetrySendPolicy {
     private const val SPORTS_ALERT = "sports_alert"
 
     private val countedAlways = setOf("playback_started", "iptv_index_build")
-    private val countedUnlessFailed = setOf("iptv_load", "epg_ingest", "epg_resolve", "epg_mapping")
-    private val failureOutcomes = setOf("failed", "error", "timeout", "unavailable", "fail", "failure")
+    private val countedUnlessFailed = setOf("iptv_load", "epg_ingest", "epg_resolve", "epg_mapping", "torrent_start")
+    // `no_peers` / `stalled`: a torrent start that ended without playing (TorrentStartWatch).
+    private val failureOutcomes = setOf("failed", "error", "timeout", "unavailable", "fail", "failure", "no_peers", "stalled")
 
     /** Exit reasons worth a single event each; the rest (cached/background kills) become a count. */
     private const val USER_VISIBLE_IMPORTANCE_MAX = 270
