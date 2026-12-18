@@ -10,6 +10,7 @@ import com.nuvio.app.core.auth.findCause
 import com.nuvio.app.features.usenet.UsenetPlayback
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_error_source_invalid_content
+import nuvio.composeapp.generated.resources.player_error_source_not_media
 import org.jetbrains.compose.resources.getString
 
 // Ported from NuvioTV (PlayerRuntimeControllerErrorRecovery.kt and
@@ -48,6 +49,11 @@ internal suspend fun PlaybackException.toDisplayMessage(): String {
             append(" [$errorCodeName]")
             if (providerHint.isNotEmpty()) append("\n\n").append(providerHint)
         }
+    }
+
+    // 12-18: the source answered with a web page (or an empty page), not video (NotMediaGuardDataSource).
+    if (isNotMediaAnswer()) {
+        return getString(Res.string.player_error_source_not_media)
     }
 
     // The provider returned something that is not video, such as an error page.
