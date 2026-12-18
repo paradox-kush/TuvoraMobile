@@ -1410,6 +1410,7 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        TuvoraCrashReporting.NativePlayer.clear()
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
         NotificationCenter.default.removeObserver(self)
@@ -1816,6 +1817,7 @@ final class MPVPlayerViewController: UIViewController {
                     }
                 case MPV_EVENT_FILE_LOADED:
                     DispatchQueue.main.async {
+                        TuvoraCrashReporting.NativePlayer.notePlaying(isLive: self.isLiveStream)
                         self.clearPlaybackError()
                         self.isPlayerLoading = false
                         self.isFileLoaded = true
@@ -1854,7 +1856,17 @@ final class MPVPlayerViewController: UIViewController {
                         // B116: mpv/FFmpeg lines embed request URLs ("Failed to open <url>.") —
                         // provider credentials included. Redact before the line is printed or
                         // composed into the on-screen playback error.
-                        let text = LogRedaction.shared.text(message: String(cString: msg.pointee.text!))
+                        let rawText = String(cString: msg.pointee.text!)
+                        // TUVORA-ANDROID-TV-R parity: FFmpeg's last error/assertion line, sanitized by the shared
+                        // policy, rides in the crash report's `native_player_log` context.
+                        if let kept = NativePlayerBlackBoxPolicy.shared.sanitize(
+                            prefix: prefix,
+                            level: TuvoraCrashReporting.NativePlayer.mpvLevel(level),
+                            text: rawText
+                        ) {
+                            TuvoraCrashReporting.NativePlayer.record(sanitizedLine: kept)
+                        }
+                        let text = LogRedaction.shared.text(message: rawText)
                         self.decodeHealth.noteLog(prefix: prefix, level: level)
                         self.appendPlaybackLog(prefix: prefix, level: level, text: text)
                         print("[MPV][\(prefix)] \(level): \(text)", terminator: "")

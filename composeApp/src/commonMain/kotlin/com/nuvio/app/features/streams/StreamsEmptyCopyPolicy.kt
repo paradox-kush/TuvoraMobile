@@ -29,6 +29,9 @@ internal enum class StreamsEmptyCopy {
 
     LoadFailed,
     ProviderSourceUnavailable,
+
+    /** A playlist failed to load its catalog: say so and offer Retry, on every build (support report 12-16). */
+    PlaylistFailed,
 }
 
 /**
@@ -47,6 +50,7 @@ internal object StreamsEmptyCopyPolicy {
             HomeNoAddonsCard.None -> StreamsEmptyCopy.NoPlaylistMatch
         }
         StreamsEmptyStateReason.SourcesStillLoading -> StreamsEmptyCopy.SourcesLoading
+        StreamsEmptyStateReason.PlaylistFailed -> StreamsEmptyCopy.PlaylistFailed
         StreamsEmptyStateReason.NoCompatibleAddons ->
             if (addonStreamSourcesEnabled) StreamsEmptyCopy.PlaybackUnavailableAddons
             else StreamsEmptyCopy.PlaybackUnavailableStoreBuild

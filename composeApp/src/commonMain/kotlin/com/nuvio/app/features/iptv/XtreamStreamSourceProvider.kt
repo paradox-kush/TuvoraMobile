@@ -4,7 +4,11 @@ import com.nuvio.app.core.contracts.StreamSourceGroup
 import com.nuvio.app.core.contracts.StreamSourceProvider
 import com.nuvio.app.features.iptv.match.MatchKind
 import com.nuvio.app.features.iptv.match.XtreamStreamSource
+import com.nuvio.app.features.iptv.match.XtreamTmdbResolver
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Fork-side [StreamSourceProvider]: the Xtream/Stalker stream lane that used to live inline in the
@@ -62,6 +66,27 @@ internal object XtreamStreamSourceProvider : StreamSourceProvider {
         val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == accountId }
             ?: return emptyList()
         return XtreamStreamSource.streamsFor(account, type, videoId, season, episode).map { StreamUserAgentPolicy.applyTo(it, account) }
+    }
+
+    override suspend fun retryMatchSource(sourceId: String, type: String) {
+        val kind = when (type) {
+            "movie" -> MatchKind.MOVIE
+            "series" -> MatchKind.SERIES
+            else -> return
+        }
+        val accountId = sourceId.removePrefix(XtreamStreamSource.GROUP_ID_PREFIX)
+        val account = XtreamRepository.uiState.value.accounts.firstOrNull { it.id == accountId } ?: return
+        if (account.sourceType != SOURCE_TYPE_XTREAM) return // Stalker has no catalog download to retry
+        if (!XtreamTmdbResolver.catalogFailed(account.id, kind)) return
+        // The viewer's own Retry (never a loop): lift the failure backoff and wait for the download. The source
+        // lane bounds the wait; a slow download that outlasts it reads as "still loading", which it then is.
+        XtreamTmdbResolver.clearFailureBackoff(account.id)
+        XtreamTmdbResolver.ensureIndexed(account, kind, waitIfMissing = true)
+    }
+
+    override fun matchSourceBusy(sourceId: String): Flow<Boolean> {
+        val accountId = sourceId.removePrefix(XtreamStreamSource.GROUP_ID_PREFIX)
+        return XtreamTmdbResolver.indexing.map { accountId in it }.distinctUntilChanged()
     }
 
     override fun isMatchSourceId(providerAddonId: String): Boolean =

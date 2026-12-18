@@ -27,6 +27,13 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     private var ended = false
     private var errorMessage = ""
     private var isLive = false
+    /// The item's audio/subtitle groups, loaded off the main thread. Reading
+    /// `asset.mediaSelectionGroup(forMediaCharacteristic:)` synchronously blocks until AVFoundation has
+    /// parsed the stream: the session polls track counts on the main thread, so that froze the screen for
+    /// 7-9 s on slow streams (Sentry TUVORA-TVOS-3). Until the load lands, the track getters report none and
+    /// the session's poll simply asks again.
+    private var selectionGroups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
+    private var selectionLoad: Task<Void, Never>?
 
     func createPlayerViewController() -> UIViewController { controller }
 
@@ -58,6 +65,7 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     }
 
     private func observe(_ item: AVPlayerItem) {
+        loadSelectionGroups(for: item)
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             if item.status == .failed {
                 self?.errorMessage = item.error?.localizedDescription ?? "Playback failed"
@@ -128,11 +136,29 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func syncVideoSurfaceLayout(width: Double, height: Double) {}
 
     // Tracks: AVMediaSelectionGroup options, addressed by index.
+    // Never blocks: reads only the groups loadSelectionGroups has already fetched for the current item.
     private func options(_ characteristic: AVMediaCharacteristic) -> (AVMediaSelectionGroup, [AVMediaSelectionOption])? {
-        guard let item = player.currentItem,
-              let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: characteristic) else { return nil }
+        guard player.currentItem != nil, let group = selectionGroups[characteristic] else { return nil }
         return (group, group.options)
     }
+
+    private func loadSelectionGroups(for item: AVPlayerItem) {
+        selectionLoad?.cancel()
+        selectionGroups = [:]
+        let asset = item.asset
+        selectionLoad = Task { @MainActor [weak self, weak item] in
+            var loaded: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
+            for characteristic in [AVMediaCharacteristic.audible, .legible] {
+                if let group = try? await asset.loadMediaSelectionGroup(for: characteristic) { loaded[characteristic] = group }
+            }
+            // A newer item (zap, retry, next source) owns the cache now: never show the old stream's tracks.
+            guard !Task.isCancelled, let self, let item, self.player.currentItem === item else { return }
+            self.selectionGroups = loaded
+        }
+    }
+
+    /// Test seam: whether this item's track groups have finished loading.
+    var hasLoadedTrackGroups: Bool { !selectionGroups.isEmpty }
     private func label(_ option: AVMediaSelectionOption) -> String { option.displayName }
     private func lang(_ option: AVMediaSelectionOption) -> String { option.extendedLanguageTag ?? option.locale?.identifier ?? "" }
     private func selected(_ characteristic: AVMediaCharacteristic, _ at: Int32) -> Bool {
@@ -269,6 +295,8 @@ final class AVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let failedObserver { NotificationCenter.default.removeObserver(failedObserver) }
         itemObservation = nil
+        selectionLoad?.cancel()
+        selectionGroups = [:]
         EngineLedger.released(self)
     }
 }

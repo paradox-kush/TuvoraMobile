@@ -1033,6 +1033,12 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
  *   warmed-up results or may expire during playback.
  * Each failed URL is refreshed at most once.
  */
+/** Whether the playing source is an IPTV one (direct Xtream/Stalker content or the TMDB-matched IPTV lane). */
+internal fun PlayerScreenRuntime.isIptvPlayback(): Boolean {
+    val streamProvider = com.nuvio.app.core.contracts.StreamSourceAccess.current()
+    return activeProviderAddonId?.let(streamProvider::isMatchSourceId) == true || streamProvider.isHandledId(activeVideoId)
+}
+
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String?): Boolean {
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) return retryServerSourceAfterError(message)
     val streamProvider = com.nuvio.app.core.contracts.StreamSourceAccess.current()

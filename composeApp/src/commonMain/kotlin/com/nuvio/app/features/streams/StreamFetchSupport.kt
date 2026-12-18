@@ -69,6 +69,8 @@ internal fun List<AddonStreamGroup>.toEmptyStateReason(anyLoading: Boolean): Str
     }
     // A playlist that is still loading its catalog decides the message: its title may well be there.
     if (any { it.iptvPending }) return StreamsEmptyStateReason.SourcesStillLoading
+    // A playlist that failed to load its catalog will not answer by itself: say so, with Retry (support 12-16).
+    if (any { it.iptvFailed }) return StreamsEmptyStateReason.PlaylistFailed
 
     return if (isNotEmpty() && all { !it.error.isNullOrBlank() }) {
         StreamsEmptyStateReason.StreamFetchFailed

@@ -1,6 +1,8 @@
 package com.nuvio.app.core.contracts
 
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Why a deferred (play-time) source gave no link, in neutral terms: the shared UI names the reason, never a host or
@@ -61,6 +63,19 @@ interface StreamSourceProvider {
         season: Int?,
         episode: Int?,
     ): List<StreamItem>
+
+    /**
+     * The viewer asked again (Retry / refresh) for [sourceId]: a source whose catalog download failed and is
+     * held off by its backoff tries again now. A no-op for a source that is fine or has nothing to retry.
+     */
+    suspend fun retryMatchSource(sourceId: String, type: String) {}
+
+    /**
+     * True while [sourceId]'s catalog is downloading; turns false when the download ends, landed or failed. A lane
+     * that answered "still loading" waits for this to ask once more (B336 follow-up). Sources with no catalog
+     * download are never busy.
+     */
+    fun matchSourceBusy(sourceId: String): Flow<Boolean> = flowOf(false)
 
     /** True when [providerAddonId] identifies a match source (a [matchSourceGroups] entry's id). */
     fun isMatchSourceId(providerAddonId: String): Boolean
@@ -139,6 +154,13 @@ class CompositeStreamSourceProvider(
         providers().firstOrNull { it.isMatchSourceId(sourceId) }
             ?.resolveMatchStreams(sourceId, type, videoId, season, episode)
             ?: emptyList()
+
+    override suspend fun retryMatchSource(sourceId: String, type: String) {
+        providers().firstOrNull { it.isMatchSourceId(sourceId) }?.retryMatchSource(sourceId, type)
+    }
+
+    override fun matchSourceBusy(sourceId: String): Flow<Boolean> =
+        providers().firstOrNull { it.isMatchSourceId(sourceId) }?.matchSourceBusy(sourceId) ?: flowOf(false)
 
     override fun isMatchSourceId(providerAddonId: String): Boolean =
         providers().any { it.isMatchSourceId(providerAddonId) }

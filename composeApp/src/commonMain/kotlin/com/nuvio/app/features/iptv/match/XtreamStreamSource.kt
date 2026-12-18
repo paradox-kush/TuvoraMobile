@@ -16,6 +16,7 @@ import com.nuvio.app.features.iptv.stalker.StalkerLinkResult
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbTitleBundle
+import com.nuvio.app.core.contracts.IptvCatalogFailedException
 import com.nuvio.app.core.contracts.IptvCatalogPendingException
 
 /**
@@ -153,7 +154,11 @@ internal object XtreamStreamSource {
         val streams = xtreamStreams(acc, kind, tmdbId, titles, season, episode)
         // P3: nothing found AND nothing to search yet is "this playlist is still loading", not "not on
         // this playlist". The source lane shows it as such instead of folding it into "No streams found".
-        if (streams.isEmpty() && XtreamTmdbResolver.catalogPending(acc.id, kind)) throw IptvCatalogPendingException(acc.name)
+        if (streams.isEmpty() && XtreamTmdbResolver.catalogPending(acc.id, kind)) {
+            // A failed download held off by its backoff won't land by itself: say it failed (Retry), not "loading".
+            if (XtreamTmdbResolver.catalogFailed(acc.id, kind)) throw IptvCatalogFailedException(acc.name)
+            throw IptvCatalogPendingException(acc.name)
+        }
         return streams
     }
 

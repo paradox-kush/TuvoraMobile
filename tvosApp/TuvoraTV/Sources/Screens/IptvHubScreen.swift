@@ -506,12 +506,34 @@ private struct LiveGuideView: View {
     /// Bumped on every overlay change, so the Sort & filter title and the filtered rows re-read the shared choice.
     @State private var listPrefsTick = 0
     @FocusState private var cellFocus: Int64?
+    /// TUVORA-TVOS-4: `visible` is read many times per redraw; this computes it once per redraw and key.
+    @State private var visibleMemo = RenderMemo<VisibleKey, [LiveGuideChannel]>()
+
+    /// What the visible rows depend on, cheaply. A redraw always starts fresh (`body` invalidates the
+    /// memo); the key only guards reads made inside an action after a state change.
+    private struct VisibleKey: Hashable {
+        let category: String, query: String, prefsTick: Int
+        let channels: Int, groups: Int, favorites: Int, favoriteOrder: Int, recents: Int, suggested: Int
+        let covered: Int, pending: String?, undoInFlight: Bool, holdRemoved: Bool, now: Int64
+    }
 
     private static let categoryWidth = dp(220), labelWidth = dp(230), rowHeight = dp(44), previewHeight = dp(180)
     private var timeline: TvGuideTimeline { TvGuideTimeline.shared }
     private var atLive: Bool { timeline.isAtLiveEdge(startMs: windowStart, nowMs: now) }
 
     private var visible: [LiveGuideChannel] {
+        let favouriteRows = category == "favorites" || category == "allfavorites"
+        let key = VisibleKey(
+            category: category, query: guideQuery, prefsTick: listPrefsTick,
+            channels: channels.count, groups: customGroups.count, favorites: favorites.count,
+            favoriteOrder: favoriteOrder.count, recents: recents.count, suggested: suggested.count,
+            covered: guideCovered?.count ?? -1, pending: pendingRemoval?.contentId,
+            undoInFlight: undoInFlight, holdRemoved: holdRemoved,
+            now: favouriteRows ? now : 0)
+        return visibleMemo.value(for: key) { computeVisible }
+    }
+
+    private var computeVisible: [LiveGuideChannel] {
         switch category {
         case "search": return TvGuideSearch.shared.channels(lineup: channels, query: guideQuery)
         case "shows": return []
@@ -577,6 +599,7 @@ private struct LiveGuideView: View {
     }
 
     var body: some View {
+        let _ = visibleMemo.invalidate()
         ZStack {
             HStack(alignment: .top, spacing: dp(12)) {
                 if !channelsFocused || revealCategories {
@@ -1328,10 +1351,12 @@ private struct LiveGuideView: View {
     }
 
     /// Edge press: page the window (NuvioTV onTravel), then put the cursor on the cell nearest the push.
-    private func travel(_ direction: Int, channel: LiveGuideChannel) {
+    /// True when the window moved (B332: the edge catcher hands focus back to the first cell when it did not).
+    @discardableResult
+    private func travel(_ direction: Int, channel: LiveGuideChannel) -> Bool {
         let next = timeline.shift(startMs: windowStart, slots: Int32(direction * Int(TvGuideTimeline.shared.EDGE_TRAVEL_SLOTS)),
                                   nowMs: now, catchUpDays: channel.catchUpDays)
-        guard next != windowStart else { return }
+        guard next != windowStart else { return false }
         windowStart = next
         smokeLog("SMOKE guide travel start=%lld live=%d", next, atLive)
         Task {
@@ -1343,6 +1368,7 @@ private struct LiveGuideView: View {
                 cellFocus = target.startMs
             }
         }
+        return true
     }
 
     /// NuvioTV's OK rule on a cell (GuideCellIntent): replay at once, ask when airing with archive, tune live.
@@ -1659,7 +1685,7 @@ private struct GuideChannelRow: View {
     let onEnterTimeline: () -> Void
     let onCellFocus: (XtreamProgram) -> Void
     let onCell: (TvGuideCell) -> Void
-    let onEdge: (Int) -> Void
+    let onEdge: (Int) -> Bool
     let onLeaveTimeline: () -> Void
     let onLeft: () -> Void
     @Environment(\.nuvio) private var colors
@@ -1722,6 +1748,24 @@ private struct GuideChannelRow: View {
         let lastStart = actionable.last?.programme?.startMs
         return GeometryReader { geo in
             ZStack(alignment: .topLeading) {
+                // B332 (Apple TV pass 2026-12-14): this row's channel label is disabled while the timeline is
+                // open, so Left from the first cell let the focus engine jump to the NEXT row's label and the
+                // window never paged back. A focusable strip at the row's left edge takes that move instead:
+                // landing on it pages earlier (focus then goes to the last cell of the earlier window), or hands
+                // focus straight back to the first cell when there is nothing earlier to show.
+                // B332 (Apple TV pass 2026-12-14): this row's channel label is disabled while the timeline is
+                // open, so Left from the first cell let the focus engine jump to the NEXT row's label and the
+                // window never paged back. A focusable strip at the row's left edge takes that move instead:
+                // landing on it pages earlier (focus then goes to the last cell of the earlier window), or hands
+                // focus straight back to the first cell when there is nothing earlier to show. It stays while
+                // the row is open, even while the earlier window has no cells yet: if it vanished under focus,
+                // the engine would hand focus to the next row (seen on the simulator).
+                if interactive {
+                    GuideEdgeCatcher(focus: cellFocus, width: dp(10), height: geo.size.height - dp(4)) {
+                        if !onEdge(-1), let firstStart { cellFocus.wrappedValue = firstStart }
+                    }
+                    .offset(x: 0, y: dp(2))
+                }
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
                     let x = geo.size.width * CGFloat(cell.from)
                     let w = max(0, geo.size.width * CGFloat(cell.width) - dp(2))
@@ -1730,8 +1774,8 @@ private struct GuideChannelRow: View {
                             onCell(cell)
                         }
                         .onMoveCommand { direction in
-                            if direction == .left, programme.startMs == firstStart { onEdge(-1) }
-                            if direction == .right, programme.startMs == lastStart { onEdge(1) }
+                            if direction == .left, programme.startMs == firstStart { _ = onEdge(-1) }
+                            if direction == .right, programme.startMs == lastStart { _ = onEdge(1) }
                         }
                         .onExitCommand(perform: onLeaveTimeline)
                         .onChange(of: cellFocus.wrappedValue) { _, v in if v == programme.startMs { onCellFocus(programme) } }
@@ -1824,6 +1868,26 @@ private struct GuideCellView: View {
         if cell.airing { return colors.primary.opacity(0.2) }
         if cell.programme == nil { return colors.backgroundElevated.opacity(0.4) }
         return colors.backgroundElevated
+    }
+}
+
+/// B332: an invisible focus target at a timeline row's left edge. Focus lands here only by Left from the row's
+/// first cell; it never rests here (the action moves it on at once).
+private struct GuideEdgeCatcher: View {
+    static let tag: Int64 = Int64.min
+    var focus: FocusState<Int64?>.Binding
+    let width: CGFloat
+    let height: CGFloat
+    let onReached: () -> Void
+
+    var body: some View {
+        Button(action: {}) { Color.clear.frame(width: width, height: height).contentShape(Rectangle()) }
+            .buttonStyle(PlainNoChromeButtonStyle())
+            .focused(focus, equals: Self.tag)
+            .onChange(of: focus.wrappedValue) { _, value in
+                if value == Self.tag { DispatchQueue.main.async { onReached() } }
+            }
+            .accessibilityHidden(true)
     }
 }
 

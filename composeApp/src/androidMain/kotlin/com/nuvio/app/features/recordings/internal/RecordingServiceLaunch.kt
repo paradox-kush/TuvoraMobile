@@ -3,6 +3,7 @@ package com.nuvio.app.features.recordings.internal
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.nuvio.app.core.foreground.ForegroundServiceAvailability
 
 /** Who is handing a schedule to [RecordingService]. */
 internal enum class RecordingStartOrigin {
@@ -21,9 +22,31 @@ internal enum class RecordingStartOrigin {
  * plain start, and the service still promotes itself to the foreground first thing.
  */
 internal object RecordingServiceLaunch {
-    fun needsForegroundStart(origin: RecordingStartOrigin): Boolean = origin == RecordingStartOrigin.ALARM
+    /**
+     * A foreground start only from the background alarm path, and only when [RecordingService] may go foreground in
+     * this build (declared, FOREGROUND_SERVICE and its type permission granted: dataSync on Play, mediaPlayback
+     * elsewhere). Without that, startForeground() would throw and startForegroundService() would then kill the app at
+     * its timeout (the TUVORA-ANDROID-PHONE-2 class); the plain start below is attempted instead and a refusal is
+     * dropped, never a crash.
+     */
+    fun needsForegroundStart(origin: RecordingStartOrigin, foregroundServicesAllowed: Boolean = true): Boolean =
+        origin == RecordingStartOrigin.ALARM && foregroundServicesAllowed
 
+    /**
+     * Throws what Android throws when it refuses the start from the background (IllegalStateException, including
+     * ForegroundServiceStartNotAllowedException, or SecurityException) on the alarm path: the receiver turns that into
+     * a FAILED row and a notification naming the programme.
+     */
     fun start(context: Context, intent: Intent, origin: RecordingStartOrigin) {
-        if (needsForegroundStart(origin)) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
+        val allowed = ForegroundServiceAvailability.canRunInForeground(context, RecordingService::class.java)
+        if (needsForegroundStart(origin, allowed)) {
+            ContextCompat.startForegroundService(context, intent)
+        } else if (origin == RecordingStartOrigin.ALARM) {
+            // No startForegroundService contract, so a refusal cannot crash later; it is thrown to the receiver now.
+            context.startService(intent)
+        } else {
+            // The visible app sweeping overdue schedules: a refusal is dropped (the service reports its own).
+            runCatching { context.startService(intent) }
+        }
     }
 }

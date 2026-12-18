@@ -1,9 +1,12 @@
 package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.contracts.IptvCatalogFailedException
 import com.nuvio.app.core.contracts.IptvCatalogPendingException
 import com.nuvio.app.core.contracts.StreamSourceGroup
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /**
  * One IPTV match source's slot in a title's source list — the code both stream fetchers (the
@@ -53,6 +56,17 @@ internal object IptvMatchSourceLane {
                         iptvPending = true,
                     )
                 }
+                if (err is IptvCatalogFailedException) {
+                    log.w { "Xtream match for ${source.addonName}: catalog download failed (held off)" }
+                    return@fold AddonStreamGroup(
+                        addonName = source.addonName,
+                        addonId = source.sourceId,
+                        streams = emptyList(),
+                        isLoading = false,
+                        error = err.laneFailureMessage(),
+                        iptvFailed = true,
+                    )
+                }
                 if (err is IptvCatalogPendingException) {
                     log.i { "Xtream match for ${source.addonName}: catalog still loading" }
                     return@fold AddonStreamGroup(
@@ -73,4 +87,21 @@ internal object IptvMatchSourceLane {
                 )
             },
         )
+    /**
+     * B336 follow-up: a lane that answered "still loading" (the playlist's catalog is downloading) is asked once
+     * more when that download ends - an event ([busy] turning false), never a timer - so the screen moves on to
+     * the streams, or to "Couldn't load your playlist" + Retry, instead of saying "still loading" until the viewer
+     * leaves (Apple TV's loading state has no Retry). At most one re-ask per lane per load. Null when there is
+     * nothing to re-ask. The caller runs this inside the load's own job, so leaving the screen cancels the wait.
+     */
+    suspend fun reaskWhenSettled(
+        group: AddonStreamGroup,
+        busy: Flow<Boolean>,
+        resolveAgain: suspend () -> AddonStreamGroup,
+    ): AddonStreamGroup? {
+        if (!group.iptvPending) return null
+        busy.first { !it }
+        log.i { "Xtream match for ${group.addonName}: catalog download ended, asking again" }
+        return resolveAgain()
+    }
 }

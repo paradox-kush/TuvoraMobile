@@ -471,6 +471,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             freezeReconnector.noteFailure(message)
                             liveReconnectStatus = freezeReconnector.status.value
                         }
+                        val failureCategory = PlaybackFailureCategoryPolicy.categorize(message)
+                        // An IPTV format failure: the other engine first, the link refresh would end the chain (12-13).
+                        // iOS has one engine (it ignores the choice): never announce a switch there.
+                        if (message != null && !isIos &&
+                            PlaybackErrorRecoveryOrderPolicy.engineBeforeLinkRefresh(failureCategory, isIptvPlayback()) &&
+                            maybeFailoverPlaybackEngine(resolvedAutoEngine, singleUseLink, trigger = FallbackTrigger.fromFailureCategory(failureCategory))
+                        ) {
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                             return@PlatformPlayerSurface
                         }

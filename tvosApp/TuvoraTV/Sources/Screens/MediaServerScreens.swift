@@ -66,7 +66,9 @@ struct MediaServersSettingsDetail: View {
                 }
             }
             if rows.isEmpty {
-                SettingsHelperText(text: MS("servers_empty", "No servers connected yet.") + " Your sign-in stays on this device.")
+                // UX473 (style guide 12.3): an empty state says what is missing and how to add one. A tvOS literal, not the
+                // upstream `servers_empty` key (DR-29); the sign-in note moved to the sign-in step, where it applies.
+                SettingsHelperText(text: "No servers yet. Add one to browse and play your own library.")
             }
         }
         .task { for await next in TvMediaServers.shared.rows { rows = next } }
@@ -148,7 +150,11 @@ struct MediaServerAddDialog: View {
 
     private func subtitle(_ s: TvAddState) -> String? {
         switch s.stage {
-        case .address: return "Type your server\u{2019}s address. Pick Jellyfin or Emby first."
+        // UX472: Jellyfin is preselected, so the hint follows the layout order instead of asking for a step already done.
+        case .address: return "Choose Jellyfin or Emby, then type your server\u{2019}s address."
+        // UX473: moved here from the empty state. Accurate to ServerSync.toSynced: the token never leaves this device;
+        // the server's address and user name do sync.
+        case .password: return "Your sign-in token stays on this Apple TV. Your Tuvora account syncs the server and user name, never the token."
         case .chooseSignIn:
             guard let name = s.foundName, let product = s.foundProduct else { return nil }
             return "Connected to \(name) (\(product))"

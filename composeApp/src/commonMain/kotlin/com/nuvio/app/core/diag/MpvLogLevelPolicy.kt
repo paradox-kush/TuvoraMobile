@@ -23,11 +23,18 @@ package com.nuvio.app.core.diag
  * hosts and segment URLs, so it is raised to warn ([LIVE_OPEN_MSG_LEVEL]) only while a live open is pending and
  * dropped back to [MSG_LEVEL] once the file loaded or the open ended; [MpvErrorLog] keeps only the status line.
  *
+ * TUVORA-ANDROID-TV-R: the root `ffmpeg` module is on at `fatal` (its demuxer child kept off). FFmpeg's
+ * `av_assert0` logs "Assertion <expr> failed at libavcodec/<file>.c:<line>" with a NULL context, which mpv
+ * routes to the root `ffmpeg` logger at MSGL_FATAL (`common/av_log.c`), immediately before `abort()`. That line
+ * names a source file and an expression, never a URL; it is the only clue a native decoder crash leaves, and
+ * [NativePlayerBlackBoxPolicy] keeps just its file and line.
+ *
  * Android only: the iOS bridge prints from Swift, where each line goes through [LogRedaction.text]
  * instead (it keeps the warn/error text that composes the on-screen playback error).
  */
 object MpvLogLevelPolicy {
-    const val MSG_LEVEL = "all=no,vo=warn,ao=warn,vd=warn,ad=warn,ffmpeg/video=warn,ffmpeg/audio=warn"
+    const val MSG_LEVEL = "all=no,vo=warn,ao=warn,vd=warn,ad=warn,ffmpeg=fatal,ffmpeg/demuxer=no," +
+        "ffmpeg/video=warn,ffmpeg/audio=warn"
 
     /**
      * [MSG_LEVEL] plus the whole `ffmpeg` module at warn and libcurl's `curl` stream module at error, for the window of

@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.streams_playlist_catalog_failed
 import nuvio.composeapp.generated.resources.streams_source_interrupted
 import nuvio.composeapp.generated.resources.streams_source_timed_out
 import org.jetbrains.compose.resources.getString
@@ -91,6 +92,8 @@ internal suspend fun Throwable.laneFailureMessage(): String? = when (this) {
             Res.string.streams_source_interrupted,
             "Your source settings changed while this was loading. Reopen the title to try again.",
         )
+    is com.nuvio.app.core.contracts.IptvCatalogFailedException ->
+        localized(Res.string.streams_playlist_catalog_failed, "Couldn't load this playlist's catalog.")
     else -> message
 }
 

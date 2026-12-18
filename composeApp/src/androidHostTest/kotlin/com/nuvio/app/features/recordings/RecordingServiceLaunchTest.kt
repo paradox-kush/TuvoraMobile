@@ -21,4 +21,10 @@ class RecordingServiceLaunchTest {
     fun `an alarm from the background still needs the foreground start`() {
         assertTrue(RecordingServiceLaunch.needsForegroundStart(RecordingStartOrigin.ALARM))
     }
+
+    /** TUVORA-ANDROID-PHONE-2 class: store builds have no FOREGROUND_SERVICE, so a foreground start would crash. */
+    @Test
+    fun `an alarm in a build without foreground services never uses the foreground start`() {
+        assertFalse(RecordingServiceLaunch.needsForegroundStart(RecordingStartOrigin.ALARM, foregroundServicesAllowed = false))
+    }
 }

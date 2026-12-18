@@ -22,6 +22,7 @@ internal object PlaybackTelemetryPrivacy {
     val ENUMS: Map<String, Set<String>> = mapOf(
         "ext_class" to PlaybackFailureProps.EXT_CLASS,
         "content_type_class" to PlaybackFailureProps.CONTENT_TYPE_CLASS,
+        "body_class" to PlaybackFailureProps.BODY_CLASS,
         "source_type" to PlaybackFailureProps.SOURCE_TYPE,
         "res_class" to PlaybackFailureProps.RES_CLASS,
         "http_class" to PlaybackFailureProps.HTTP_CLASS,

@@ -10,7 +10,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import com.nuvio.app.core.foreground.ForegroundServiceAvailability
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Holds the process while the person is in the browser signing in to ChatGPT, so the loopback socket survives
@@ -50,17 +51,23 @@ class SignInForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground() {
-        val notification = buildNotification()
-        try {
+    /**
+     * True when the service is now foreground. The service is started with a plain startService() (see
+     * [ShortServiceKeepAlive]), so a refusal here creates no startForegroundService() contract: the service simply
+     * keeps the process as an ordinary started service until the listener stops it.
+     */
+    private fun goForeground(): Boolean {
+        return try {
+            val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            true
         } catch (_: Exception) {
-            // Not allowed now (e.g. the app already left the foreground): the sign-in works without it while the
-            // process lives. The service stays until the listener stops it, as before.
+            // Not allowed now (no FOREGROUND_SERVICE permission, or the app already left the foreground).
+            false
         }
     }
 
@@ -97,6 +104,9 @@ class SignInForegroundService : Service() {
  * called startForeground().
  */
 internal object SignInServiceGate {
+    /** Completed once the service is foreground, or when there is nothing to wait for (refused, destroyed). */
+    @Volatile
+    private var started = CompletableDeferred<Unit>().apply { complete(Unit) }
     private var requested = false
     private var foreground = false
     private var stopPending = false
@@ -105,7 +115,11 @@ internal object SignInServiceGate {
     fun onStartRequested() {
         requested = true
         stopPending = false
+        if (!foreground) started = CompletableDeferred()
     }
+
+    /** Suspends until the service went foreground (or the start was refused / the service ended). */
+    suspend fun awaitForeground() = started.await()
 
     /** startForegroundService() itself was refused: nothing will start. */
     @Synchronized
@@ -127,6 +141,7 @@ internal object SignInServiceGate {
     @Synchronized
     fun onForeground(): Boolean {
         foreground = true
+        started.complete(Unit)
         val stop = stopPending
         if (stop) reset()
         return stop
@@ -136,23 +151,37 @@ internal object SignInServiceGate {
     fun onDestroyed() = reset()
 
     private fun reset() {
+        started.complete(Unit)
         requested = false
         foreground = false
         stopPending = false
     }
 }
 
-/** Starts and stops [SignInForegroundService]. A refusal (app not in an exempt state) never fails the sign-in. */
+/** Starts and stops [SignInForegroundService]. A refusal (app not in an allowed state) never fails the sign-in. */
 internal class ShortServiceKeepAlive(private val context: Context) : SignInKeepAlive {
     override fun start() {
+        // Only where this service may actually go foreground: declared in this build's manifest (store builds remove
+        // it) with its permissions granted (ForegroundServiceAvailability). Started where it can never call
+        // startForeground(), it was a crash 30 s later (TUVORA-ANDROID-PHONE-2, every Play sign-in); FOREGROUND_SERVICE
+        // alone no longer says so, because store builds now keep it for the recorder.
+        if (!ForegroundServiceAvailability.canRunInForeground(context, SignInForegroundService::class.java)) return
         SignInServiceGate.onStartRequested()
         try {
-            ContextCompat.startForegroundService(context, Intent(context, SignInForegroundService::class.java))
+            // A plain start: sign-in begins from a visible Activity (an allowed state), and unlike
+            // startForegroundService() it creates no "must call startForeground within the timeout" contract, so a
+            // refused startForeground() in onCreate can never crash the app. The service still goes foreground
+            // first thing; the flow waits for that (ready()) before the browser opens.
+            val started = context.startService(Intent(context, SignInForegroundService::class.java))
+            // null: no such service to start. Nothing will ever go foreground, so the flow must not wait for it.
+            if (started == null) SignInServiceGate.onStartRefused()
         } catch (_: Exception) {
             SignInServiceGate.onStartRefused()
             // Best effort: without the service the sign-in still works while the process lives.
         }
     }
+
+    override suspend fun awaitStarted() = SignInServiceGate.awaitForeground()
 
     override fun stop() {
         if (!SignInServiceGate.onStopRequested()) return

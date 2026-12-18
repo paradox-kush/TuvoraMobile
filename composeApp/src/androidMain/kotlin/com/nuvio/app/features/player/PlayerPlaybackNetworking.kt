@@ -207,6 +207,8 @@ internal object PlayerPlaybackNetworking {
                 interceptors().removeAll { it is UserAgentFallbackInterceptor }
             }
             if (loopback) loopbackConfigure()(this)
+            // Innermost application interceptor: sees the final answer after redirects and decompression.
+            addInterceptor(PlaybackResponseSniffer)
             if (carriesCredentials) {
                 addNetworkInterceptor { chain ->
                     val request = chain.request()
@@ -488,4 +490,24 @@ internal object PlayerPlaybackNetworking {
 
     private fun Map<String, String>.headerValue(name: String): String? =
         entries.firstOrNull { (key, _) -> key.equals(name, ignoreCase = true) }?.value
+}
+
+/**
+ * Notes what each playback response looks like in [PlaybackResponseLedger] (classes only: the Content-Type and the
+ * shape of its first [PlaybackResponseLedger.HEAD_BYTES] bytes). It peeks, never consumes: the player reads the same
+ * bytes. No extra request is ever made. A redirect hop is not an answer; a failed peek notes nothing and the player
+ * meets the same failure on its own read.
+ */
+internal object PlaybackResponseSniffer : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (response.code in 300..399) return response
+        val head = try {
+            response.peekBody(PlaybackResponseLedger.HEAD_BYTES).bytes()
+        } catch (_: java.io.IOException) {
+            return response
+        }
+        PlaybackResponseLedger.shared.note(System.currentTimeMillis(), response.header("Content-Type"), head)
+        return response
+    }
 }
