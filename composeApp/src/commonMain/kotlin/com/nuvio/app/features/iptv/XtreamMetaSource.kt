@@ -91,6 +91,33 @@ internal object XtreamMetaSource : MetaSourceProvider {
     override suspend fun ensureStreamRegistered(id: String, forceFresh: Boolean, forceMint: Boolean): Boolean =
         kotlinx.coroutines.withTimeoutOrNull(30_000) { registerStreamWithinDeadline(id, forceFresh, forceMint) } ?: false
 
+    /**
+     * B340: the playlist episodes past a metadata-driven series' last listed one - asked of exactly the playlists
+     * the stream lookup asks ([XtreamStreamSourceProvider.matchTargets]), so every added row is one that plays. A
+     * native IPTV detail already lists the playlist's own episodes and is left alone.
+     */
+    override suspend fun tailEpisodes(meta: MetaDetails): List<MetaVideo> {
+        if (handlesId(meta.id) || meta.type != "series") return emptyList()
+        val known = meta.videos.mapNotNull { v -> v.season?.let { s -> v.episode?.let { e -> s to e } } }
+        val (lastSeason, _) = com.nuvio.app.features.iptv.match.ProviderEpisodeTailPolicy.lastKnown(known) ?: return emptyList()
+        XtreamRepository.ensureLoaded()
+        val targets = XtreamStreamSourceProvider.matchTargets(XtreamRepository.uiState.value.accounts, "series")
+        if (targets.isEmpty()) return emptyList()
+        val provider = targets.flatMap { acc ->
+            try {
+                com.nuvio.app.features.iptv.match.XtreamStreamSource.episodesFrom(acc, meta.id, meta.type, lastSeason)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // Additive rows: a playlist that cannot be asked adds none; the metadata's list is already shown.
+                log.w(t) { "tailEpisodes: ${acc.sourceType} playlist skipped" }
+                emptyList()
+            }
+        }
+        val tail = com.nuvio.app.features.iptv.match.ProviderEpisodeTailPolicy.tail(known, provider)
+        return com.nuvio.app.features.iptv.match.ProviderEpisodeTailPolicy.toVideos(meta, tail)
+    }
+
     private suspend fun registerStreamWithinDeadline(id: String, forceFresh: Boolean, forceMint: Boolean): Boolean {
         // A blank registered URL is a Stalker placeholder — fall through to resolve it fresh.
         // [forceFresh] skips the cache short-circuit: Stalker create_link URLs are single-use /

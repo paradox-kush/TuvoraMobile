@@ -162,6 +162,50 @@ internal object XtreamStreamSource {
         return streams
     }
 
+    /**
+     * B340: every episode [acc] carries of the TMDB series [metaId] at or after [fromSeason], at its real season
+     * ([ProviderEpisodeTailPolicy.realEpisodes]); the caller keeps the part past the metadata's last episode. The
+     * editions are gathered exactly as [seriesStreams] / [stalkerStreams] gather them for playback, so a listed
+     * episode is one the stream lookup then finds. An edition whose get_series_info fails is skipped: these rows
+     * are additive, and the metadata's own list is already on screen.
+     */
+    suspend fun episodesFrom(acc: XtreamAccount, metaId: String, type: String, fromSeason: Int): List<ProviderEpisodeTailPolicy.Ep> {
+        if (TmdbService.normalizeMediaType(type) != "tv" || !offersKind(acc, MatchKind.SERIES)) return emptyList()
+        val tmdbId = TmdbService.ensureTmdbId(metaId, type)?.toIntOrNull() ?: return emptyList()
+        val titles = TmdbService.titleBundle(tmdbId, type) ?: return emptyList()
+        // (name, series id) per edition, then that edition's episode list.
+        val editions: List<Pair<String, Int>> = if (acc.sourceType == SOURCE_TYPE_STALKER) {
+            val query = titles.primary?.takeIf { it.isNotBlank() } ?: return emptyList()
+            val wantKeys = StalkerTitleMatchPolicy.wantKeys(listOf(titles.primary, titles.original))
+            if (wantKeys.isEmpty()) return emptyList()
+            stalkerSeriesEditions(acc, StalkerClient.searchSeries(acc, query), wantKeys, fromSeason).map { it.name to it.seriesId }
+        } else {
+            seriesEditions(acc, seriesEntries(acc, tmdbId, titles), fromSeason).map { it.name to it.sid }
+        }
+        val client: com.nuvio.app.features.iptv.IptvClient = if (acc.sourceType == SOURCE_TYPE_STALKER) StalkerClient else XtreamClient
+        return editions.flatMap { (name, sid) ->
+            val outcome = BoundedLoad.run(
+                surface = LoadSurface.SERIES_INFO,
+                report = mapOf("path" to "episode_tail", "source_type" to acc.sourceType),
+            ) { client.seriesInfo(acc, sid).getOrThrow() }
+            val episodes = outcome.valueOrNull()?.episodes ?: return@flatMap emptyList()   // failed or missing: no rows to add
+            ProviderEpisodeTailPolicy.realEpisodes(name, episodes)
+        }
+    }
+
+    /** Every catalog entry for a TMDB show on an Xtream panel: the verified match, tmdb-id entries, and name probes. */
+    private suspend fun seriesEntries(acc: XtreamAccount, tmdbId: Int, titles: TmdbTitleBundle): List<IndexedItem> {
+        val entries = LinkedHashSet<IndexedItem>()
+        XtreamTmdbResolver.resolve(acc, MatchKind.SERIES, tmdbId, titles)?.let { entries.add(it.item) }
+        entries.addAll(XtreamMatchIndex.byTmdb(acc.id, MatchKind.SERIES, tmdbId))
+        for (key in listOfNotNull(titles.primary, titles.original)
+            .map { TitleNormalizer.normKey(it) }.filter { it.isNotEmpty() }.toSet()
+        ) {
+            entries.addAll(XtreamMatchIndex.probe(acc.id, MatchKind.SERIES, key))
+        }
+        return entries.toList()
+    }
+
     private suspend fun xtreamStreams(
         acc: XtreamAccount,
         kind: MatchKind,
@@ -226,18 +270,10 @@ internal object XtreamStreamSource {
     ): List<StreamItem> {
         val s = season ?: return emptyList()
         val e = episode ?: return emptyList()
-        val entries = LinkedHashSet<IndexedItem>()
         // resolve() contributes the verified/synced entry (and keeps the cross-device cache warm);
         // it may be null on split panels where the earliest season's year misses the show's first-
-        // air year — that's fine, the name probe below is the real source of truth for series.
-        XtreamTmdbResolver.resolve(acc, MatchKind.SERIES, tmdbId, titles)?.let { entries.add(it.item) }
-        entries.addAll(XtreamMatchIndex.byTmdb(acc.id, MatchKind.SERIES, tmdbId))
-        for (key in listOfNotNull(titles.primary, titles.original)
-            .map { TitleNormalizer.normKey(it) }.filter { it.isNotEmpty() }.toSet()
-        ) {
-            entries.addAll(XtreamMatchIndex.probe(acc.id, MatchKind.SERIES, key))
-        }
-        val editions = seriesEditions(acc, entries.toList(), s)
+        // air year — that's fine, the name probe is the real source of truth for series.
+        val editions = seriesEditions(acc, seriesEntries(acc, tmdbId, titles), s)
         // B134: a failed get_series_info is its own outcome, never an empty list. The lane shows it as a failed
         // source with Retry (StreamSourcePresentationPolicy.FailedLane); only the other three read as "nothing".
         val outcome = SeriesSourcePolicy.resolve(editions, s, e) { ed ->
