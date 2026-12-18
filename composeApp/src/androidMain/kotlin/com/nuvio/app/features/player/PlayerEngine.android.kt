@@ -655,6 +655,8 @@ private fun ExoPlayerSurface(
         val adaptive = mimeType == MimeTypes.APPLICATION_M3U8 ||
             mimeType == MimeTypes.APPLICATION_MPD ||
             mimeType == MimeTypes.APPLICATION_SS
+        // 12-18: a progressive answer that is a page, not media, ends the open at once (NotMediaResponsePolicy).
+        val guarded = if (adaptive) upstream else NotMediaGuardDataSource.Factory(upstream, sourceUrl)
         // A torrent response that closes early would be stored as the whole file.
         // The next open past that length then fails before the stream can resume.
         if (loopbackSource && playerSettings.vodCacheEnabled && !useYoutubeChunkedPlayback && !adaptive) {
@@ -670,11 +672,11 @@ private fun ExoPlayerSurface(
             )
         ) {
             // upstream ends in a DefaultDataSource, which opens the data: init segment this may add.
-            if (mimeType == MimeTypes.APPLICATION_M3U8) HlsParameterSetInitDataSource.Factory(upstream) else upstream
+            if (mimeType == MimeTypes.APPLICATION_M3U8) HlsParameterSetInitDataSource.Factory(upstream) else guarded
         } else {
             VodCache.wrap(
                 context = context,
-                upstream = upstream,
+                upstream = guarded,
                 url = sourceUrl,
                 enabled = true,
                 sizeMode = playerSettings.vodCacheSizeMode,
@@ -1120,6 +1122,13 @@ private fun ExoPlayerSurface(
                         "causeChain=${diagnosticThrowableChain(error)}",
                     error,
                 )
+
+                // 12-18: a page instead of media answers the same on every request: no stall reopen, no mime
+                // probe (both would fetch the same page again). Report it now, with Retry.
+                if (error.isNotMediaAnswer()) {
+                    reportPlayerError(error)
+                    return
+                }
 
                 val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val durationMs = exoPlayer.duration.coerceAtLeast(0L)
@@ -5269,7 +5278,10 @@ private fun Format.exoBitDepth(): Int? {
     }
 }
 
-/** A single-use link gets no Media3 load retry ([SingleUseLoadErrorHandlingPolicy]); others keep the default. */
+/**
+ * A single-use link gets no Media3 load retry ([SingleUseLoadErrorHandlingPolicy]); others keep the default, except
+ * that a page instead of media is never re-asked ([NotMediaFatalLoadErrorHandlingPolicy], 12-18).
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun DefaultMediaSourceFactory.withLinkRetry(allowLoadRetry: Boolean): DefaultMediaSourceFactory =
-    if (allowLoadRetry) this else setLoadErrorHandlingPolicy(SingleUseLoadErrorHandlingPolicy)
+    setLoadErrorHandlingPolicy(if (allowLoadRetry) NotMediaFatalLoadErrorHandlingPolicy else SingleUseLoadErrorHandlingPolicy)

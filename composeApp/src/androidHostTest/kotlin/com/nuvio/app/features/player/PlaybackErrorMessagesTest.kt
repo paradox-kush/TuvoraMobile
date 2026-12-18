@@ -94,6 +94,20 @@ class PlaybackErrorMessagesTest {
         )
     }
 
+    // 12-18: a page instead of video says so in plain words (no exception text, no code) and points at Retry.
+    @Test
+    fun notMediaAnswerSaysTheSourceSentAPage() = runBlocking {
+        val error = ExoPlaybackException.createForSource(
+            NotMediaResponseException("html", "empty"),
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
+
+        assertEquals(
+            "This source sent a web page instead of video. The link may have expired. Retry, or pick another source.",
+            error.toDisplayMessage(),
+        )
+    }
+
     // UX191 (main) appends a host-free hint so the Live TV pill can say why; upstream's message already
     // names an HTTP status, so the hint must not repeat it.
     @Test
