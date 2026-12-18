@@ -4,6 +4,8 @@ import TuvoraCore
 /// Follows TvAppLifecycle's gate screen and hosts the real sign-in, profile picker and main shell.
 struct RootView: View {
     @State private var screen: TvGateScreen = .loading
+    /// DR-63: the animated splash plays on the cold launch only; set false the first time the gate leaves loading.
+    @State private var coldLaunch = true
     /// Simulator smoke hook: `-smokePlay <url> [-smokeLive]` opens the player straight away. With
     /// `-smokeAs <type>:<videoId>` (e.g. `series:tt0944947:1:1`) it waits for the signed-in main screen
     /// and plays the URL as that title, so its skip segments and add-on subtitles load;
@@ -187,7 +189,7 @@ struct RootView: View {
     private var gate: some View {
         Group {
             switch screen {
-            case .loading: SplashView(message: nil)
+            case .loading: SplashView(message: nil, playsIntro: coldLaunch).transition(.opacity)
             case .signIn: SignInView()
             case .profilePicker: ProfilePickerView()
             case .switching: SplashView(message: nil)
@@ -202,7 +204,14 @@ struct RootView: View {
                     smokeSession = session
                 }
                 if next == .main { ProfilePickerLaunch.mainReached = true; Self.smokeAddPlaylistLater(); Self.smokeSeedProfiles(); Self.smokeClearPlaylists(); Self.smokeAddSources() }
-                screen = next
+                if screen == .loading && next != .loading && coldLaunch {
+                    // Content wins (DR-63): leave the splash at once, on whatever frame, with a short fade.
+                    withAnimation(.linear(duration: 0.3)) { screen = next }
+                    coldLaunch = false
+                } else {
+                    if next != .loading { coldLaunch = false }
+                    screen = next
+                }
                 TvAppGraph.shared.screenChanged(name: "tv_gate_\(next)")
             }
         }
@@ -215,19 +224,27 @@ struct RootView: View {
 /// used while the session restores and while a profile opens.
 struct SplashView: View {
     let message: String?
+    /// DR-63: true only on the cold launch. A profile opening (`.switching`) keeps today's splash.
+    var playsIntro = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
     var body: some View {
         ZStack {
             NuvioPalette.marigold.background.ignoresSafeArea()
-            VStack(spacing: dp(24)) {
-                Image("app_logo_wordmark").resizable().scaledToFit().frame(height: dp(60))
-                    .opacity(pulse ? 1 : 0.7)
-                    .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
-                ProgressView().tint(NuvioPalette.marigold.secondary)
-                if let message { Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(NuvioPalette.marigold.textSecondary) }
+            if TuvoraSplashTimeline.plays(coldLaunch: playsIntro, reduceMotion: reduceMotion) {
+                // The loop is the only loading cue on a cold launch: no ProgressView beside it.
+                TuvoraSplashAnimation()
+            } else {
+                VStack(spacing: dp(24)) {
+                    Image("app_logo_wordmark").resizable().scaledToFit().frame(height: dp(60))
+                        .opacity(pulse || reduceMotion ? 1 : 0.7)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+                    ProgressView().tint(NuvioPalette.marigold.secondary)
+                    if let message { Text(ui: message).font(NuvioType.bodyMedium).foregroundStyle(NuvioPalette.marigold.textSecondary) }
+                }
             }
         }
-        .onAppear { pulse = true }
+        .onAppear { pulse = !reduceMotion }
     }
 }
