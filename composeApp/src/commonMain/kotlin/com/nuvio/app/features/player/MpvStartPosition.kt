@@ -25,4 +25,20 @@ internal object MpvStartPosition {
         val tenThousandths = kotlin.math.round(fraction.toDouble() * 1_000_000.0).toLong()
         return "start=${tenThousandths / 10_000}.${(tenThousandths % 10_000).toString().padStart(4, '0')}%"
     }
+
+    /**
+     * The load option for a player's resume request: a position wins; with none, a percent-only resume
+     * ([initialProgressFraction]) loads as `start=N%`. Android libmpv and iOS/Apple TV libmpv both
+     * use this, so a percent resume opens at the resume point instead of relying on a post-load seek.
+     */
+    fun resumeLoadOption(initialPositionMs: Long?, initialProgressFraction: Float?, isLiveStream: Boolean): String? =
+        loadOption(
+            initialPositionMs = initialPositionMs,
+            isLiveStream = isLiveStream,
+            startFraction = initialProgressFraction.resumeStartFraction(initialPositionMs?.takeIf { it > 0L } ?: 0L),
+        )
 }
+
+/** A percent-only resume fraction, only when no position is known and it lies strictly inside 0..1. */
+internal fun Float?.resumeStartFraction(startPositionMs: Long): Float? =
+    this?.takeIf { startPositionMs <= 0L && it > 0f && it < 1f }

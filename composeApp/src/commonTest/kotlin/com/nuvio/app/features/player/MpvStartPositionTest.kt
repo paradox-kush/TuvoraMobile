@@ -43,4 +43,15 @@ class MpvStartPositionTest {
         assertNull(MpvStartPosition.loadOption(null, isLiveStream = false, startFraction = 0f))
         assertNull(MpvStartPosition.loadOption(null, isLiveStream = false, startFraction = 1f))
     }
+
+    @Test
+    fun a_percent_only_resume_rides_the_load_on_every_libmpv_engine() {
+        // Sync 21 review item 9: iOS / Apple TV accepted initialProgressFraction but never loaded with it.
+        assertEquals("start=40.0000%", MpvStartPosition.resumeLoadOption(null, 0.4f, isLiveStream = false))
+        assertEquals("start=40.0000%", MpvStartPosition.resumeLoadOption(0L, 0.4f, isLiveStream = false))
+        assertEquals("start=12.000", MpvStartPosition.resumeLoadOption(12_000L, 0.4f, isLiveStream = false), "a position wins")
+        assertNull(MpvStartPosition.resumeLoadOption(null, 0.4f, isLiveStream = true), "never on live")
+        assertNull(MpvStartPosition.resumeLoadOption(null, 1f, isLiveStream = false))
+        assertNull(MpvStartPosition.resumeLoadOption(null, null, isLiveStream = false))
+    }
 }
