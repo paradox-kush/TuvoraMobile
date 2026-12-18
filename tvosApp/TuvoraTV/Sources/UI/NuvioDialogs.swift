@@ -128,9 +128,26 @@ private struct RemembersFocus: ViewModifier {
         content
             .onChange(of: focused.wrappedValue) { _, now in if now { memory?.last = key } }
             .onReceive(memory?.$restoreTick.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
-                if memory?.last == key { focused.wrappedValue = true }
+                if memory?.last == key { claim(attempt: 0) }
             }
     }
+
+    /// The row was disabled behind the dialog until this same update, and tvOS can refuse focus to it for a frame or
+    /// two and fall back to the rail's default (a picker that opens a second dialog, then Close). Asks again, briefly.
+    private func claim(attempt: Int) {
+        focused.wrappedValue = true
+        guard attempt < RowFocusRestore.attempts else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + RowFocusRestore.interval) {
+            if memory?.last == key && !focused.wrappedValue { claim(attempt: attempt + 1) }
+        }
+    }
+}
+
+/// How hard a row asks for its focus back after a dialog closes: a few tries within about half a second, then it lets
+/// tvOS's choice stand (never a loop).
+enum RowFocusRestore {
+    static let attempts = 4
+    static let interval: TimeInterval = 0.12
 }
 
 extension View {
