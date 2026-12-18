@@ -22,6 +22,14 @@ internal fun rememberedStartup(
     return if (profile.pinEnabled) RememberedStartup.Unlock(profile) else RememberedStartup.Enter(profile)
 }
 
+/**
+ * The profile whose PIN prompt opens by itself at startup, or null. Once the viewer dismisses that prompt it stays
+ * closed for the rest of the gate visit: the gate re-runs [rememberedStartup] whenever the profile list refreshes
+ * (pullProfiles landing), and re-arming then would pop the prompt they just closed.
+ */
+internal fun startupUnlockProfileIndex(startup: RememberedStartup, promptDismissed: Boolean): Int? =
+    (startup as? RememberedStartup.Unlock)?.profile?.profileIndex?.takeUnless { promptDismissed }
+
 internal fun routeProfileSelection(
     profile: NuvioProfile,
     isEditMode: Boolean,

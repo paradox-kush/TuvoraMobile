@@ -88,6 +88,8 @@ fun ProfileSelectionScreen(
     activeProfileIndex: Int? = null,
     modifier: Modifier = Modifier,
     startupUnlockProfileIndex: Int? = null,
+    /** The startup PIN prompt (opened by [startupUnlockProfileIndex]) was dismissed without unlocking. */
+    onStartupUnlockDismissed: () -> Unit = {},
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -380,7 +382,10 @@ fun ProfileSelectionScreen(
                     onProfileSelected(profile)
                 }
             },
-            onDismiss = { pinDialogProfile = null },
+            onDismiss = {
+                pinDialogProfile = null
+                if (profile.profileIndex == startupUnlockProfileIndex) onStartupUnlockDismissed()
+            },
         )
     }
 }

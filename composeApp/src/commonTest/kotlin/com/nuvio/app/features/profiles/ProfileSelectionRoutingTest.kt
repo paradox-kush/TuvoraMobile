@@ -5,6 +5,18 @@ import kotlin.test.assertEquals
 
 class ProfileSelectionRoutingTest {
     @Test
+    fun `a dismissed startup PIN prompt is not re-armed by a profile refresh`() {
+        val locked = NuvioProfile(profileIndex = 3, pinEnabled = true)
+        val unlock = rememberedStartup(listOf(locked), true, true, 3)
+        assertEquals(3, startupUnlockProfileIndex(unlock, promptDismissed = false), "armed at startup")
+        // The viewer closes the prompt; pullProfiles() then lands and the gate re-runs the remembered startup,
+        // sometimes passing through None while the list refreshes.
+        assertEquals(null, startupUnlockProfileIndex(RememberedStartup.None, promptDismissed = true))
+        assertEquals(null, startupUnlockProfileIndex(unlock, promptDismissed = true), "refresh after dismiss stays closed")
+        assertEquals(null, startupUnlockProfileIndex(RememberedStartup.Enter(NuvioProfile(profileIndex = 2)), promptDismissed = false))
+    }
+
+    @Test
     fun `startup routes only the remembered active profile`() {
         val unlocked = NuvioProfile(profileIndex = 2)
         val locked = NuvioProfile(profileIndex = 3, pinEnabled = true)
