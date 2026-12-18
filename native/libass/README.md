@@ -4,8 +4,13 @@
 [NuvioMedia/nuvio-libass](https://github.com/NuvioMedia/nuvio-libass) **v0.0.18**
 (`c1b2782`, the external-ASS-track API upstream NuvioMobile adopted in sync 21), rebuilt with one patch on its
 `libass` submodule ([Laskco/mpvNova-libass](https://github.com/Laskco/mpvNova-libass) `6dc26f5`).
-Prebuilt libass inside: `0.17.5-laskco-495db34` (6dc26f5 + the patch). The AAR's `classes.jar` is byte-identical
-to upstream's v0.0.18; only the native libraries differ.
+The libass inside is `6dc26f5` plus the patch, committed locally in the submodule as `495db34`.
+The AAR's `classes.jar` is byte-identical to upstream's v0.0.18; only the native libraries differ.
+
+**What the binary itself says.** The only build stamp in `libasskt.so` is meson's
+`commit: v0.0.18-0-gc1b27820bd5eed4d33a4b99d54046f29287973fa-dirty`: the outer nuvio-libass tag, marked
+`-dirty` because the patched submodule moved its pointer. The libass commit (`495db34`) is not embedded, so it
+cannot be read back from the AAR; `-dirty` here means "v0.0.18 plus the patch below", nothing else.
 
 ## Why
 
