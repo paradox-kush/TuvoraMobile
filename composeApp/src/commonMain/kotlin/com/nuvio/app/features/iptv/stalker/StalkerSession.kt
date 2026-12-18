@@ -112,6 +112,15 @@ internal class StalkerSession(
     // limiting". Ours is per-session so a busy hub can't fan out into a ban.
     private val gate = Semaphore(MAX_CONCURRENT_REQUESTS)
 
+    // B294: the long whole-catalog downloads (lineup, bulk guide) take one lane, so they can never hold
+    // every slot of [gate] and starve the browse requests a screen is waiting on ([StalkerRequestLanes]).
+    // Always acquired BEFORE [gate], never while holding it.
+    private val bulkLane = Semaphore(StalkerRequestLanes.MAX_CONCURRENT_BULK)
+
+    /** [gate], plus the bulk lane first when [bulk]: a long download waits for the other one, not for browsing. */
+    private suspend inline fun <T> withSlot(bulk: Boolean, action: () -> T): T =
+        if (bulk) bulkLane.withPermitAsLocalWait { gate.withPermitAsLocalWait(action) } else gate.withPermitAsLocalWait(action)
+
     // The get_events keep-alive (see [StalkerWatchdogPolicy]). Session-owned so its lifetime IS
     // the session's: (re)started on every successful activation, gone on [shutdown]. Same scope
     // idiom the repositories use for periodic work.
@@ -303,7 +312,7 @@ internal class StalkerSession(
         // rejection sentinel throws from inside the block, which classifies as HTTP_RESPONSE —
         // body bytes arrived, so the host is alive and the record clears.
         panelGuard.guardedPanelRequest(url) {
-            gate.withPermitAsLocalWait {
+            withSlot(bulk = true) {
                 httpStream(url, headers) { line ->
                     sawBytes = sawBytes || line.isNotEmpty()
                     if (sniffing) {
@@ -630,7 +639,7 @@ internal class StalkerSession(
         // that are busy timing out, and its refusal (PanelHostFastFailException — never an auth
         // type, and worded to read as a connection-level failure) propagates without re-auth.
         val body = panelGuard.guardedPanelRequest(url, discovery) {
-            gate.withPermitAsLocalWait {
+            withSlot(bulk = StalkerRequestLanes.isBulk(action)) {
                 com.nuvio.app.core.diag.HubTrace.log("stalker", "gotPermit") { "action=$action waited=${com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs() - tEnq}ms" }
                 // Checked with the permit in hand — the whole wait is the window a switch can
                 // land in. Thrown INSIDE the guard so the breaker ignores it (an abandoned call
