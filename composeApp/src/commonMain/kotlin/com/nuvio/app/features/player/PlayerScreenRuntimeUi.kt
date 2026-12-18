@@ -381,7 +381,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             while (true) {
                 delay(TorrentStartWatch.TICK_MS)
                 val inForeground = startLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                val suspended = !shouldPlay || !inForeground || errorMessage != null
+                // A tracker question (Simkl rewatch) is the viewer's wait, not the swarm's: same as the VOD deadline.
+                val suspended = !shouldPlay || !inForeground || !trackersPrepared || errorMessage != null
                 val activeMs = clock.tick(origin.elapsedNow().inWholeMilliseconds, suspended)
                 val engineState = P2pStreamingEngine.state.value
                 val sample = TorrentStartWatch.Sample.of(engineState)
