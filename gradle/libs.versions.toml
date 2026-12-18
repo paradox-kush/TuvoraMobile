@@ -36,7 +36,6 @@ kmpalette = "4.0.0-beta02"
 ktor = "3.6.2"
 material3 = "1.13.0"
 androidx-media3 = "1.11.0"
-mpv-android-lib = "0.2.2"
 posthog = "3.63.0"
 supabase = "3.6.0"
 quickjsKt = "1.0.15"
@@ -106,7 +105,6 @@ androidx-media3-common = { module = "androidx.media3:media3-common", version.ref
 androidx-media3-container = { module = "androidx.media3:media3-container", version.ref = "androidx-media3" }
 androidx-media3-extractor = { module = "androidx.media3:media3-extractor", version.ref = "androidx-media3" }
 androidx-media3-inspector = { module = "androidx.media3:media3-inspector", version.ref = "androidx-media3" }
-mpv-android-lib = { module = "io.github.abdallahmehiz:mpv-android-lib", version.ref = "mpv-android-lib" }
 supabase-postgrest = { module = "io.github.jan-tennert.supabase:postgrest-kt", version.ref = "supabase" }
 supabase-realtime = { module = "io.github.jan-tennert.supabase:realtime-kt", version.ref = "supabase" }
 supabase-auth = { module = "io.github.jan-tennert.supabase:auth-kt", version.ref = "supabase" }

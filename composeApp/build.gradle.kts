@@ -658,7 +658,12 @@ kotlin {
                 implementation("androidx.media3:media3-database:${libs.versions.androidx.media3.get()}")
                 implementation("androidx.media3:media3-effect:${libs.versions.androidx.media3.get()}")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
-                implementation(libs.mpv.android.lib)
+                // libmpv: mpv-android-lib 0.2.2 with libavcodec rebuilt from the same FFmpeg commit plus one
+                // fix (hevc_mediacodec aborted on HEVC live TS with in-band parameter sets; Sentry TV-R).
+                // ARM only. Built by NuvioTV native/mpv-ffmpeg/build.sh; MpvLibraryPatchTest guards it.
+                implementation(files("libs/mpv-android-lib-0.2.2-tuvora1.aar"))
+                // Declared by the Maven module this replaces (appcompat/atomicfu are already newer here).
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
