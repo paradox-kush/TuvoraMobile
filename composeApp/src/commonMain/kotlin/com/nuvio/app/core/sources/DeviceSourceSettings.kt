@@ -89,11 +89,10 @@ fun DeviceSourcesHost(ownsAppRuntime: Boolean) {
             fun source(kind: String, ref: String, name: String, on: Boolean) = DeviceSourceDescriptor(
                 old.firstOrNull { it.kind == kind && it.sourceRef == ref }?.sourceId ?: Uuid.random().toString(),
                 kind,ref,name,on,profile)
-            val sources = addons.addons.map { source("addon",it.manifestUrl,it.displayTitle,it.enabled) } +
-                servers.connections.map { source("media_server","${it.providerId}|${it.remoteServerId}|${it.remoteUserId}",it.name,it.enabled) } + iptv.map { source("iptv",it.sourceRef,it.name,it.accountEnabled) }
             // The commit seals through the OS secret store (Keychain, Keystore, DPAPI via PowerShell): blocking, so never
             // on Main (as TV). A failed save is reported in the engine's state, never thrown (Sentry DESKTOP-5/6/7).
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engine.localSources(profile,sources) }
+            engine.offMain { localSources(profile,addons.addons.map { source("addon",it.manifestUrl,it.displayTitle,it.enabled) } +
+                servers.connections.map { source("media_server","${it.providerId}|${it.remoteServerId}|${it.remoteUserId}",it.name,it.enabled) } + iptv.map { source("iptv",it.sourceRef,it.name,it.accountEnabled) }) }
         }
     }
     if (visible) DeviceSourceSettings(engine,profile, onSetupComplete = { com.nuvio.app.core.sync.SyncManager.syncNow(profile) }) { visible = false; DeviceSources.showSettings.value = false }
@@ -154,7 +153,7 @@ fun DeviceSourceSettings(engine: DeviceSourceEngine, profile: Int, onSetupComple
                                     role = Role.Switch,
                                     modifier = Modifier.semantics { contentDescription = source.name + " on this device" },
                                     onClick = { action {
-                                        engine.setChoice(profile,source.sourceId,!on)
+                                        engine.offMain { setChoice(profile,source.sourceId,!on) }
                                         engine.refresh(profile,refreshSources = false,forceDelta = false)
                                     } },
                                 )
@@ -162,8 +161,8 @@ fun DeviceSourceSettings(engine: DeviceSourceEngine, profile: Int, onSetupComple
                                 if (pending != null) {
                                     Text("Changed elsewhere. Choose which setting to keep.", style = MaterialTheme.typography.bodySmall, color = tokens.colors.textMuted)
                                     DialogButtons {
-                                        DialogButton("Use saved choice", onClick = { action { engine.resolve(profile,source.sourceId,false) } })
-                                        DialogButton("Apply my choice", onClick = { action { engine.resolve(profile,source.sourceId,true); engine.refresh(profile,false,false) } })
+                                        DialogButton("Use saved choice", onClick = { action { engine.offMain { resolve(profile,source.sourceId,false) } } })
+                                        DialogButton("Apply my choice", onClick = { action { engine.offMain { resolve(profile,source.sourceId,true) }; engine.refresh(profile,false,false) } })
                                     }
                                 }
                             }
@@ -175,7 +174,7 @@ fun DeviceSourceSettings(engine: DeviceSourceEngine, profile: Int, onSetupComple
                             "Start local setup again",
                             style = DialogButtonStyle.Primary,
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { action { engine.startLocal() } },
+                            onClick = { action { engine.offMain { startLocal() } } },
                             enabled = com.nuvio.app.core.auth.AuthRepository.state.value.let { it !is com.nuvio.app.core.auth.AuthState.Authenticated || it.isAnonymous },
                         )
                     }

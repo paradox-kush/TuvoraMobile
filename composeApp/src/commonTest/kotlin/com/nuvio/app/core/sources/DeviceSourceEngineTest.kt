@@ -436,4 +436,42 @@ class DeviceSourceEngineTest {
         assertTrue(seen.all { it === io }, "every call ran on the engine's context")
         assertFalse(seen.any { it === callerInterceptor }, "no call ran on the caller's dispatcher")
     }
+
+    /** Marks the code it dispatches, so a non-suspend storage write can tell whether it runs on the engine's context. */
+    private class MarkingDispatcher(private val inner: kotlinx.coroutines.CoroutineDispatcher) : kotlinx.coroutines.CoroutineDispatcher() {
+        var running = false
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) =
+            inner.dispatch(context, kotlinx.coroutines.Runnable { running = true; try { block.run() } finally { running = false } })
+    }
+
+    /**
+     * TV-G / TV-19 (Sentry ANR): a commit writes the protected store (keystore + synchronous file write); dialog buttons
+     * ran setChoice, resolve, startLocal and select's first commit on Main. Every storage write runs on the engine's
+     * context. Red on the old code: offMain did not exist and select committed on the caller's dispatcher.
+     */
+    @Test fun dialogMutationsCommitOnTheEnginesCallContextNotTheCallers() = runTest {
+        val io = MarkingDispatcher(kotlinx.coroutines.test.StandardTestDispatcher(testScheduler, name = "engine-io"))
+        val writes = mutableListOf<Boolean>()
+        val memory = cached()
+        val storage = object : DevicePreferenceStorage {
+            override fun read() = memory.value
+            override fun write(value: String) { writes += io.running; memory.value = value }
+        }
+        val device = DeviceSourceEngine(storage, { name, _ ->
+            when (name) {
+                "device_sources_list" -> json.encodeToJsonElement(listOf(source))
+                "device_setups_list" -> JsonArray(emptyList())
+                else -> page()
+            }
+        }, { "id" }, { "secret" }, { 1_000L }, "android", callContext = io)
+        device.refresh(1)
+        writes.clear()
+
+        device.offMain { setChoice(1, source.sourceId, false) }
+        device.offMain { resolve(1, source.sourceId, true) }
+        device.select("This device", profile = 1)
+
+        assertTrue(writes.isNotEmpty(), "the mutations wrote storage")
+        assertTrue(writes.all { it }, "every storage write ran on the engine's context: $writes")
+    }
 }
