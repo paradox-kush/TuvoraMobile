@@ -266,6 +266,8 @@ struct ProfileEditorOverlay: View {
     @State private var isKids: Bool
     @State private var saving = false
     @State private var failure: String?
+    /// The failure was a network or server error, so the primary button becomes Retry (DR-46).
+    @State private var retryable = false
     @State private var focusedAvatarName: String?
     @State private var category = "all"
     @FocusState private var nameFocused: Bool
@@ -341,7 +343,7 @@ struct ProfileEditorOverlay: View {
             }
             HStack(spacing: dp(12)) {
                 OverlayButton(title: "Cancel", primary: false, enabled: !saving, action: onDismiss)
-                OverlayButton(title: saving ? (isNew ? "Creating…" : "Saving…") : (isNew ? "Create" : "Save"),
+                OverlayButton(title: saving ? (isNew ? "Creating…" : "Saving…") : (retryable ? "Retry" : (isNew ? "Create" : "Save")),
                               primary: true, enabled: policy.canSave(name: name, isSaving: saving), action: save)
             }
         }
@@ -445,10 +447,12 @@ struct ProfileEditorOverlay: View {
         guard policy.canSave(name: name, isSaving: saving) else { return }
         saving = true
         failure = nil
+        retryable = false
         Task {
             let saved: Bool
             // A create can say why it was refused (shared ProfileCreationResult, as the phone's ProfileEditScreen).
-            var createFailure = "Could not create profile. Try again."
+            var createFailure = "Couldn't create the profile. Check your connection, then select Retry."
+            var createRetryable = true
             if let profile {
                 saved = (try? await ProfileRepository.shared.updateProfile(
                     profileIndex: profile.profileIndex, name: name, avatarColorHex: colorHex, avatarId: avatarId,
@@ -465,8 +469,10 @@ struct ProfileEditorOverlay: View {
                 saved = result == .created
                 if result == .limitReached {
                     createFailure = "All profile slots are in use. Remove a profile before creating another."
+                    createRetryable = false
                 } else if result == .signInRequired {
                     createFailure = "Sign in to create a profile."
+                    createRetryable = false
                 }
             }
             saving = false
@@ -474,7 +480,8 @@ struct ProfileEditorOverlay: View {
             if saved {
                 onSaved()
             } else {
-                failure = isNew ? createFailure : "Couldn't save your changes. Check your connection and try again."
+                failure = isNew ? createFailure : "Couldn't save your changes. Check your connection, then select Retry."
+                retryable = isNew ? createRetryable : true
             }
         }
     }
