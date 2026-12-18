@@ -17,6 +17,15 @@ internal object ExternalPlayerAvailability {
     fun canHandOffProvider(providerAddonId: String?): Boolean = !ServerStreams.isServerSourceId(providerAddonId)
 
     /**
+     * "Open in external player" from INSIDE the player, for the stream it is playing. An IPTV link (the direct lane,
+     * Stalker included: [ownSourceContent]; the TMDB-matched "xtream-match:" lane: [ownSourceProvider]) is single-use
+     * or short-lived and this player already spent it, so the external player would be handed a dead link. The stream
+     * list mints a fresh link per open, so [canHandOff] there is unaffected.
+     */
+    fun canHandOffPlaying(providerAddonId: String?, ownSourceContent: Boolean, ownSourceProvider: Boolean): Boolean =
+        canHandOffProvider(providerAddonId) && !ownSourceContent && !ownSourceProvider
+
+    /**
      * Whether [stream] should be routed to the external player: the user's setting (or an explicit "open externally")
      * AND the stream may leave the app AND nothing forced the internal player.
      */

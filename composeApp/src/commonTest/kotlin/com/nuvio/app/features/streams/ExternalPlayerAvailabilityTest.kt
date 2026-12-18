@@ -47,4 +47,16 @@ class ExternalPlayerAvailabilityTest {
         assertFalse(ExternalPlayerAvailability.routeExternally(server, externalPlaybackReady = true), "setting on, server stream")
         assertFalse(ExternalPlayerAvailability.routeExternally(server, externalPlaybackReady = false, forceExternal = true), "forced external, server stream")
     }
+
+    @Test
+    fun `iptv links already spent by the player are never handed off from inside it`() {
+        // A Stalker or Xtream link is single-use or short-lived: this player already spent it, so the external
+        // player would get a dead link. The stream list mints a fresh one, so the handoff there is unaffected.
+        assertFalse(ExternalPlayerAvailability.canHandOffPlaying("xtream", ownSourceContent = true, ownSourceProvider = true), "direct lane")
+        assertFalse(ExternalPlayerAvailability.canHandOffPlaying("stalker", ownSourceContent = true, ownSourceProvider = false), "stalker direct lane")
+        assertFalse(ExternalPlayerAvailability.canHandOffPlaying("xtream-match:acc1", ownSourceContent = false, ownSourceProvider = true), "TMDB-matched lane")
+        assertFalse(ExternalPlayerAvailability.canHandOffPlaying("server:c1", ownSourceContent = false, ownSourceProvider = false), "server source")
+        assertTrue(ExternalPlayerAvailability.canHandOffPlaying("a", ownSourceContent = false, ownSourceProvider = false), "add-on stream")
+        assertTrue(ExternalPlayerAvailability.canHandOff(addon.copy(addonId = "xtream-match:acc1")), "stream list re-mints, so it still hands off")
+    }
 }

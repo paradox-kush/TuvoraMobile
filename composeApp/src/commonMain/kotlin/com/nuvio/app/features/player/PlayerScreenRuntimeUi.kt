@@ -726,7 +726,14 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             chapters = chapters,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
-                ?.takeIf { ExternalPlayerAvailability.canHandOffProvider(activeProviderAddonId) }
+                // An IPTV link this player already opened is spent: never hand it off (sync 21 review).
+                ?.takeIf {
+                    ExternalPlayerAvailability.canHandOffPlaying(
+                        providerAddonId = activeProviderAddonId,
+                        ownSourceContent = com.nuvio.app.core.contracts.OwnSourcePolicy.isOwnContentId(activeVideoId),
+                        ownSourceProvider = com.nuvio.app.core.contracts.OwnSourcePolicy.isOwnProviderId(activeProviderAddonId),
+                    )
+                }
                 // External players cannot be handed ClearKey keys.
                 ?.takeUnless { activeStream?.behaviorHints?.clearKeys != null }
                 ?.let { openExternal ->
