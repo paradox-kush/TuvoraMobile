@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,8 +191,7 @@ internal fun AppGate(
     var skipProfileSelectionEnterAnimation by remember { mutableStateOf(false) }
     var mainContentStarted by rememberSaveable { mutableStateOf(false) }
     var renderedContentReady by rememberSaveable { mutableStateOf(false) }
-    // Upstream plays a Lottie intro of its own (Nuvio) mark here; Tuvora has no branded animation yet,
-    // so LaunchIntroPolicy keeps it off and the launch screen shows the Tuvora wordmark as before.
+    // Fork (DR-63): the Tuvora splash intro plays on a cold launch; content ends it (see below).
     val introScope = rememberCoroutineScope()
     var introPending by rememberSaveable {
         mutableStateOf(
@@ -490,6 +490,19 @@ internal fun AppGate(
     }
 
     val mainContentReady = if (renderMainContent) renderedContentReady else externalMainContentReady
+    // Fork (DR-63, owner decision): the intro never delays content. The moment Home, the profile
+    // picker or sign-in can be shown, release every introPending hold (launch screen, picker,
+    // sign-in, onMainContentVisibleChanged) together, on whatever frame the splash is on.
+    val launchContentReady = gateScreen == AppGateScreen.Auth.name || when (gateScreen) {
+        AppGateScreen.Main.name -> mainContentReady && !profileSelectionLoading
+        AppGateScreen.ProfileSelection.name -> !profileSelectionLoading
+        else -> false
+    }
+    if (introPending &&
+        LaunchIntroPolicy.phase(0, launchContentReady, reduceMotion = false) == LaunchPhase.Dismiss
+    ) {
+        SideEffect { introPending = false }
+    }
     val launchScreenVisible = introPending || when (gateScreen) {
         // Fork: ProfileSwitching (ProfileSwitchController running) shows the same loading launch screen.
         AppGateScreen.Loading.name, AppGateScreen.ProfileSelection.name, AppGateScreen.ProfileSwitching.name -> true

@@ -24,7 +24,7 @@ import com.nuvio.app.features.settings.AppIconOption
 import kotlinx.coroutines.flow.first
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.app_brand_name
-import nuvio.composeapp.generated.resources.app_logo_wordmark
+import nuvio.composeapp.generated.resources.launch_symbol
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -55,18 +55,32 @@ internal fun LaunchAnimation(onFinished: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(result.isComplete, lifecycle) {
         if (!result.isComplete) return@LaunchedEffect
-        result.value?.let { animation ->
-            lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
-            withFrameNanos { }
-            progress.animateTo(1f, tween(animation.duration.inWholeMilliseconds.toInt(), easing = LinearEasing))
+        // A missing or unparsable file completes exceptionally (value == null): finish at once and
+        // leave the launch_symbol fallback on screen; nothing here can throw.
+        if (result.value == null) {
+            currentOnFinished()
+            return@LaunchedEffect
         }
+        lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+        withFrameNanos { }
+        // DR-63: the intro once, then the glow loop until the launch screen leaves composition.
+        // Content readiness, not this effect, ends the splash (AppGate), on whatever frame it is on.
+        progress.animateTo(
+            LaunchIntroPolicy.INTRO_END_PROGRESS,
+            tween(LaunchIntroPolicy.INTRO_MILLIS, easing = LinearEasing),
+        )
         currentOnFinished()
+        // Frame 156 equals frame 60, so the wrap is seamless. No request; stops with the composition.
+        while (true) {
+            progress.snapTo(LaunchIntroPolicy.INTRO_END_PROGRESS)
+            progress.animateTo(1f, tween(LaunchIntroPolicy.LOOP_MILLIS, easing = LinearEasing))
+        }
     }
 
     val composition = result.value
     Image(
         painter = if (composition == null) {
-            painterResource(Res.drawable.app_logo_wordmark)
+            painterResource(Res.drawable.launch_symbol)
         } else {
             rememberLottiePainter(composition, progress = { progress.value })
         },

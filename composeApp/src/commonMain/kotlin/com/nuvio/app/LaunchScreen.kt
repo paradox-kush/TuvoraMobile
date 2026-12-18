@@ -89,7 +89,9 @@ private fun LoadingContent(playIntro: Boolean, onIntroFinished: () -> Unit) {
     val wordmarkHeight = 49.dp
     val indicatorSize = NuvioTokens.Space.s40
     val indicatorState = remember { MutableTransitionState(false) }
-    indicatorState.targetState = !playIntro
+    // DR-63: on a cold launch the splash loop is the only loading cue; the spinner shows only when
+    // no animation plays (animations off) or the launch screen returns later (profile switching).
+    indicatorState.targetState = !playIntro && !initialLaunch
     Box(
         modifier = Modifier.fillMaxSize().then(
             if (initialLaunch) Modifier.background(MaterialTheme.nuvio.colors.background) else Modifier,
