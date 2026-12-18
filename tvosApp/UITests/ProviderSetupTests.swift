@@ -236,12 +236,15 @@ final class ProviderSetupTests: XCTestCase {
     }
 
     /// An empty IPTV hub (a local guest has no playlists) offers "I have a setup code" and it opens the same code screen.
+    /// Since B290 / UX-3 the hub has two doors: "Add playlist" first (focused on arrival), the setup code under it.
     func testEmptyHubOffersSetupCode() {
         app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab", "iptv", "-smokeClearPlaylists"]
         app.launch()
         let button = app.buttons["iptv.empty.setupCode"]
         XCTAssertTrue(button.waitForExistence(timeout: 40), "the empty IPTV hub has no setup-code button")
-        XCTAssertTrue(waitFocus(10) { $0 == "iptv.empty.setupCode" }, "the button is not focused; focus \(focusedId())")
+        XCTAssertTrue(waitFocus(10) { $0 == "iptv.empty.addPlaylist" }, "Add playlist is not focused on arrival; focus \(focusedId())")
+        press(.down)
+        XCTAssertTrue(waitFocus(5) { $0 == "iptv.empty.setupCode" }, "DOWN did not reach the setup-code button; focus \(focusedId())")
         press(.select, settle: 3)
         XCTAssertTrue(waitFocus(15) { $0 == "setup.key.A" }, "the code screen did not open; focus \(focusedId())")
         // A guest has no account to name; "which account" is checked by the lane test (testFinishesByItself...).

@@ -43,10 +43,10 @@ final class TelemetryReportTests: XCTestCase {
         XCTFail("Could not focus \(target.identifier); focused=\(focusedElement.identifier); buttons: \(dump); target frame \(target.frame)")
     }
 
-    private func waitForFocus(_ e: XCUIElement, timeout: TimeInterval = 20, _ message: String) {
+    private func waitForFocus(_ e: XCUIElement, timeout: TimeInterval = 20, _ message: @autoclosure () -> String) {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end { if focused(e) { return }; Thread.sleep(forTimeInterval: 0.4) }
-        XCTFail(message)
+        XCTFail(message())
     }
 
     private func waitForText(_ e: XCUIElement, containing needle: String, timeout: TimeInterval = 20) -> Bool {
@@ -126,7 +126,7 @@ final class TelemetryReportTests: XCTestCase {
         XCTAssertTrue(focused(el("report.close")), "Close has no focus")
         press(.select, settle: 1)
         XCTAssertFalse(dialog.exists)
-        waitForFocus(row, "Close did not return focus to the Send a report row")
+        waitForFocus(row, "Close did not return focus to the Send a report row; focus \(focusedElement.identifier) '\(focusedElement.label)'")
     }
 
     /// Consent off: nothing is sent, the dialog says so and offers the shortcut; the shortcut turns reports on and sends.

@@ -5,7 +5,7 @@ import XCTest
 final class WalkthroughTests: XCTestCase {
     private let remote = XCUIRemote.shared
     /// Disposable loopback lineup (Scripts/parity-guide-fixture.py); a guest profile has no playlists of its own.
-    private static let lineup = "http://127.0.0.1:18124/lineup.m3u"
+    private static let lineup = GuideFixture.lineup
     private var app: XCUIApplication!
 
     override func setUp() {
@@ -45,9 +45,13 @@ final class WalkthroughTests: XCTestCase {
     private func openTab(_ tab: String) {
         if !focusedId().hasPrefix("sidebar.") { press(.menu) }
         XCTAssertTrue(waitFocus(5) { $0.hasPrefix("sidebar.") }, "Menu did not open the sidebar (on \(focusedId()))")
-        let order = ["home", "search", "library", "iptv", "sports", "calendar", "settings"]
-        guard let from = order.firstIndex(where: { "sidebar.\($0)" == focusedId() }), let to = order.firstIndex(of: tab) else { return }
-        for _ in 0..<abs(to - from) { press(to > from ? .down : .up, settle: 0.4) }
+        // Walk to the item by position, not by a fixed list: the sidebar's items depend on the profile (Ask sits
+        // between Search and Library on TVs when it is offered, DR-47 entry 1; DR-56 moved it into Search on phones only).
+        let target = app.buttons["sidebar.\(tab)"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5), "the sidebar has no \(tab) item")
+        for _ in 0..<12 where focusedId() != "sidebar.\(tab)" && focusedId().hasPrefix("sidebar.") {
+            press(target.frame.midY > focused.frame.midY ? .down : .up, settle: 0.4)
+        }
         XCTAssertEqual(focusedId(), "sidebar.\(tab)")
         press(.select, settle: 2)
     }
@@ -111,6 +115,7 @@ final class WalkthroughTests: XCTestCase {
     /// Guide: RIGHT into channels hides the categories; LEFT from a channel brings them back (never
     /// the sidebar); RIGHT from a channel enters the timeline, where LEFT travels, not the sidebar.
     func testGuideLeftAndTimeline() {
+        requireGuideFixture()
         app.terminate()
         app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab", "iptv", "-smokeClearPlaylists", "-smokeAddM3uLater", "1", Self.lineup]
         app.launch()
@@ -213,6 +218,7 @@ final class WalkthroughTests: XCTestCase {
     /// Player (live, full screen from the guide): Menu steps out one level at a time and focus lands
     /// back in the guide - never on the sidebar or nowhere. The remote's arrows never reach the shell.
     func testPlayerMenuReturnsToGuide() {
+        requireGuideFixture()
         app.terminate()
         app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab", "iptv", "-smokeClearPlaylists", "-smokeAddM3uLater", "1", Self.lineup, "-smokeGuidePlay"]
         app.launch()

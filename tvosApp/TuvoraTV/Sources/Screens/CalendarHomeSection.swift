@@ -15,7 +15,9 @@ struct CalendarHomeSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: NuvioTokens.Layout.rowGap) {
-            if calendar != nil {
+            // `-smokeEmptyHome` is Home on a fresh install with no sources, which has no belled episodes either: a reminder
+            // the shared simulator profile kept from another test would otherwise take the launch focus (B193 tests).
+            if calendar != nil && !EmptyHomeSmoke.enabled {
                 if let reminders = TvCalendar.shared.reminders() { reminderCard(reminders).focusSection() }
                 let comingUp = TvCalendar.shared.comingUp(state: calendar!, nowMs: TvCalendar.shared.nowMs())
                 if !comingUp.isEmpty { comingUpRow(comingUp).focusSection() }

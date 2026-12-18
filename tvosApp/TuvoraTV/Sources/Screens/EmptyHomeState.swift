@@ -57,13 +57,13 @@ struct EmptyHomeState: View {
                 let action = EmptyHomeAction.choose(hint: hint, hasError: !EmptyHomeSmoke.enabled && (errorMessage != nil || failedRows))
                 NuvioStateMessage(title: StoreCopy.emptyHomeTitle(hint),
                                   message: errorMessage ?? StoreCopy.emptyHomeMessage(hint),
-                                  actionTitle: action.title, actionId: "home.empty.action") {
+                                  actionTitle: action.title, actionId: "home.empty.action", action: {
                     switch action {
                     case .retry: TvHome.shared.retryFailed()
                     case .openIptv: DeepLinkCenter.shared.openIptvTab = true
                     case .setUpSources: DeepLinkCenter.shared.openSetupCode = true
                     }
-                }
+                })
                 .frame(height: dp(200))
             }
         }
