@@ -1020,7 +1020,8 @@ object StalkerClient : IptvClient {
         val cmd = liveCmd(acc, streamId) ?: return null
         staticUrlOrNull(acc, "itv", streamId, cmd, forceMint)?.let { noteLiveLinkKind(acc, true); return it }
         noteLiveLinkKind(acc, false)
-        return createLink(acc, "itv", cmd)
+        // An XC-style panel can mint `play/live.php?..&stream=&..`: the stream id comes from the channel's cmd.
+        return createLink(acc, "itv", cmd)?.let { StalkerLiveLinkRepair.repair(it, cmd) }
     }
 
     // B275: whether the playlist's latest live resolve used the channel's static cmd (no create_link), for the failure
