@@ -886,6 +886,16 @@ private fun BoxScope.RenderPlaybackOverlays(
 ) {
     runtime.run {
         val resumeUi = resumeLoadingUi()
+        // 12-19: an expired-link error (a page or error document, not media) says "Retry", so it offers Retry.
+        val notMediaPageMessage = stringResource(Res.string.player_error_source_not_media)
+        val notMediaErrorMessage = stringResource(Res.string.player_error_source_error_message)
+        val vodErrorRetryable = !torrentErrorFailed && !vodStartFailed && !liveReconnectFailed &&
+            VodErrorRetryPolicy.offersRetry(
+                message = errorMessage,
+                isLive = activeStreamType.equals("live", ignoreCase = true),
+                isTorrent = activeTorrentInfoHash != null,
+                retryableMessages = setOf(notMediaPageMessage, notMediaErrorMessage),
+            )
         PlayerPlaybackOverlays(
             playerControlsLocked = playerControlsLocked,
             useLegacyLayout = playerSettingsUiState.useLegacyPlayerLayout,
@@ -995,6 +1005,13 @@ private fun BoxScope.RenderPlaybackOverlays(
                     shouldPlay = true
                     vodStartRetryGeneration++
                     // No engine yet (the open never produced a controller): remount the surface so Retry reopens it.
+                    (playerController?.retry() ?: run { startOverGeneration += 1 })
+                }
+            } else if (vodErrorRetryable) {
+                {
+                    errorMessage = null
+                    shouldPlay = true
+                    vodStartRetryGeneration++
                     (playerController?.retry() ?: run { startOverGeneration += 1 })
                 }
             } else if (liveReconnectFailed) {

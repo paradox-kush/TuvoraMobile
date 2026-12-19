@@ -10,6 +10,7 @@ import com.nuvio.app.core.auth.findCause
 import com.nuvio.app.features.usenet.UsenetPlayback
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_error_source_invalid_content
+import nuvio.composeapp.generated.resources.player_error_source_error_message
 import nuvio.composeapp.generated.resources.player_error_source_not_media
 import org.jetbrains.compose.resources.getString
 
@@ -52,8 +53,12 @@ internal suspend fun PlaybackException.toDisplayMessage(): String {
     }
 
     // 12-18: the source answered with a web page (or an empty page), not video (NotMediaGuardDataSource).
-    if (isNotMediaAnswer()) {
-        return getString(Res.string.player_error_source_not_media)
+    // 12-19: an XML/JSON error document is worded as an error message, not a web page.
+    findCause<NotMediaResponseException>()?.let { notMedia ->
+        return when (NotMediaResponsePolicy.wordingFor(notMedia.bodyClass)) {
+            NotMediaResponsePolicy.Wording.ERROR_MESSAGE -> getString(Res.string.player_error_source_error_message)
+            NotMediaResponsePolicy.Wording.WEB_PAGE -> getString(Res.string.player_error_source_not_media)
+        }
     }
 
     // The provider returned something that is not video, such as an error page.

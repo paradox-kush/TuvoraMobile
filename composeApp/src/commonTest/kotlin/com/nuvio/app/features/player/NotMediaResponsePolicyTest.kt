@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.core.telemetry.api.PlaybackFailureProps
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -83,5 +84,19 @@ class NotMediaResponsePolicyTest {
         assertFalse(notMedia(null, "<?xml version=\"1.0\"?><tt:tt xmlns:tt=\"x\">"), "prefixed ttml")
         assertFalse(notMedia("application/smil+xml", "<?xml version=\"1.0\"?><smil>"), "smil")
         assertFalse(notMedia("application/xml", "<?xml version=\"1.0\"?>"), "root not yet in the peeked bytes")
+    }
+
+    // 12-19 sim pass: an XML error document was worded "sent a web page", which it is not.
+    @Test
+    fun anXmlOrJsonAnswerIsWordedAsAnErrorMessage() {
+        assertEquals(NotMediaResponsePolicy.Wording.ERROR_MESSAGE, NotMediaResponsePolicy.wordingFor("xml"))
+        assertEquals(NotMediaResponsePolicy.Wording.ERROR_MESSAGE, NotMediaResponsePolicy.wordingFor("json"))
+    }
+
+    @Test
+    fun anHtmlOrEmptyAnswerIsWordedAsAWebPage() {
+        assertEquals(NotMediaResponsePolicy.Wording.WEB_PAGE, NotMediaResponsePolicy.wordingFor("html"))
+        assertEquals(NotMediaResponsePolicy.Wording.WEB_PAGE, NotMediaResponsePolicy.wordingFor("empty"))
+        assertEquals(NotMediaResponsePolicy.Wording.WEB_PAGE, NotMediaResponsePolicy.wordingFor("text"))
     }
 }
