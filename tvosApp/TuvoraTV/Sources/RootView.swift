@@ -212,7 +212,7 @@ struct RootView: View {
                     if next != .loading { coldLaunch = false }
                     screen = next
                 }
-                TvAppGraph.shared.screenChanged(name: "tv_gate_\(next)")
+                TvScreenReport.report("tv_gate_\(next)")
             }
         }
     }

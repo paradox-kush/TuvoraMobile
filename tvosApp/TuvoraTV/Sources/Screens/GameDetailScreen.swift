@@ -94,6 +94,7 @@ struct GameDetailScreen: View {
         .background(colors.background.ignoresSafeArea())
         // New game, new identity (focus, selection, animation state all reset).
         .id(fixture.id ?? "game")
+        .reportsScreen("tv_game")
         .onExitCommand { dismiss() }
         // The model is made once, here; the state collector follows it (no polling-for-nil loop).
         .task(id: scenePhase) {

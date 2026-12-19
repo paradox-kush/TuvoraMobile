@@ -37,7 +37,22 @@ final class ContentFocusActivity: ObservableObject {
     static func requestRail() { shared.railRequests += 1 }
 }
 
+/// Where the viewer is, by code name (`tv_tab_sports`, `tv_game`): to the shared breadcrumbs (PostHog `screen`, the
+/// support trail) and to Sentry. Apple TV reported only the gate screens, so TUVORA-TVOS-5 (a 5 s focus-engine hang)
+/// arrived with no screen at all.
+enum TvScreenReport {
+    static func report(_ name: String) {
+        TvAppGraph.shared.screenChanged(name: name)
+        TuvoraCrashReporting.screen(name)
+    }
+}
+
 extension View {
+    /// Reports [name] as the current screen when this view appears (covers and sheets; tabs report from the shell).
+    func reportsScreen(_ name: String) -> some View {
+        onAppear { TvScreenReport.report(name) }
+    }
+
     /// Nuvio focusables report their first focus so the shell knows content is live.
     func reportsFocus(_ focused: Bool) -> some View {
         onChange(of: focused) { _, now in if now { ContentFocusActivity.touched() } }

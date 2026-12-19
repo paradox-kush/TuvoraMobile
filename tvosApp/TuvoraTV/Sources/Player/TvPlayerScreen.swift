@@ -363,6 +363,7 @@ struct TvPlayerScreen: View {
             if visible { DispatchQueue.main.async { startOverFocused = true } }
         }
         .task { await party.observe() }
+        .reportsScreen("tv_player")
         // S1b: ask which game this channel shows when the channel opens (a zap swaps the session) and whenever the viewer
         // brings the controls up — an event, never a timer; the answer reads the cached guide and Sports slate.
         .task(id: ObjectIdentifier(session)) { await refreshNowShowing() }

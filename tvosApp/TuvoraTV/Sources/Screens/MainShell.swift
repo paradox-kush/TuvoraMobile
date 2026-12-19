@@ -328,8 +328,14 @@ struct MainShell: View {
         }
     }
 
-    @ViewBuilder
     private var content: some View {
+        destinationContent
+            .onAppear { TvScreenReport.report("tv_tab_\(destination)") }
+            .onChange(of: destination) { _, now in TvScreenReport.report("tv_tab_\(now)") }
+    }
+
+    @ViewBuilder
+    private var destinationContent: some View {
         switch destination {
         case .home: HomeScreen()
         case .search: SearchScreen()

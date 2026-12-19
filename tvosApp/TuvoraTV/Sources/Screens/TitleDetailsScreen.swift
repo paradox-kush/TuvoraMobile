@@ -31,7 +31,9 @@ struct TitleDetailsScreen: View {
     private var meta: MetaDetails? { state?.meta }
     private var isSeries: Bool { preview.type == "series" || (meta?.videos.count ?? 0) > 1 }
 
-    var body: some View {
+    var body: some View { titleBody.reportsScreen("tv_title") }
+
+    private var titleBody: some View {
         ZStack {
             colors.background.ignoresSafeArea()
             DetailBackdrop(url: meta?.background ?? preview.banner ?? preview.poster)

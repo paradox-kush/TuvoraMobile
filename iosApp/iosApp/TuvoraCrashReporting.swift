@@ -92,6 +92,15 @@ enum TuvoraCrashReporting {
         return event
     }
 
+    /// A screen identity (a code name such as `tv_tab_sports`, never content) as a navigation breadcrumb, so a hang or
+    /// crash says where the viewer was. Apple TV's freezes arrived with lifecycle breadcrumbs only (TUVORA-TVOS-5).
+    static func screen(_ name: String) {
+        guard SentrySDK.isEnabled, !name.isEmpty else { return }
+        let crumb = Breadcrumb(level: .info, category: "navigation")
+        crumb.message = name
+        SentrySDK.addBreadcrumb(crumb)
+    }
+
     // MARK: - Lifecycle
 
     private static var running = false
