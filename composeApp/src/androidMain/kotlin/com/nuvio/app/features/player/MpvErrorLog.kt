@@ -48,7 +48,7 @@ internal class MpvErrorLog {
         val module = prefix.trim()
         val narrowModule = module.equals("ffmpeg", ignoreCase = true) || module.equals("curl", ignoreCase = true)
         if ((mpvLogPrefixIsHttpModule(prefix, text) || narrowModule) && !isHttp) {
-            val cause = mpvConnectFailureCause(text) ?: return
+            val cause = mpvConnectFailureCause(text) ?: mpvStreamFailureCause(text) ?: return
             logLine = rememberMpvErrorLog(logLine, "[${prefix.trim()}] $cause")
             return
         }
@@ -104,6 +104,24 @@ internal fun mpvConnectFailureCause(text: String): String? {
     val tail = MPV_CONNECT_FAILURE_REGEX.find(t)?.groupValues?.getOrNull(1) ?: return null
     return MPV_CONNECT_CAUSES.firstOrNull { tail.contains(it, ignoreCase = true) }
 }
+
+/**
+ * B344: FFmpeg's other fixed reasons an open ended (libavutil `av_strerror` strings and `http.c`'s premature-end
+ * warning), or null. Only the phrase is returned, never the line around it, which names the host. Diagnostics
+ * only: these feed the error screen's detail and the failure category, not [mpvLiveEndFileNamesNetworkCause], so
+ * none of them may be one of its connect causes (a bare "Connection timed out" stays dropped).
+ */
+internal fun mpvStreamFailureCause(text: String): String? =
+    MPV_STREAM_FAILURE_CAUSES.firstOrNull { text.contains(it, ignoreCase = true) }
+
+private val MPV_STREAM_FAILURE_CAUSES = listOf(
+    "Operation timed out",
+    "Connection reset by peer",
+    "Stream ends prematurely",
+    "End of file",
+    "Input/output error",
+    "Invalid data found when processing input",
+)
 
 private val MPV_CONNECT_FAILURE_REGEX = Regex("Connection to tcp://\\S+ failed:\\s*(.+)", RegexOption.IGNORE_CASE)
 private val MPV_RESOLVE_FAILURE_REGEX = Regex("Failed to resolve hostname", RegexOption.IGNORE_CASE)

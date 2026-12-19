@@ -38,13 +38,26 @@ class PlaybackFailureTrailTest {
         assertEquals("unsupported", c.categorize("unrecognized file format"))
         assertEquals("decoder", c.categorize("[vd] Could not open codec.\nvideo hevc decoder mediacodec"))
         assertEquals("source_not_found", c.categorize("[ffmpeg] file: No such file or directory"))
-        assertEquals("unknown", c.categorize("loading failed"))
+        assertEquals("open_failed", c.categorize("loading failed"))
         assertEquals("unknown", c.categorize(""))
     }
 
     @Test
+    fun `B344 an mpv open that names why it ended is not unknown`() {
+        // Windows 1.23.4 (support code CPMBS42E): every Stalker live open read category=unknown, because libmpv's
+        // END_FILE says only "loading failed" and FFmpeg's own reason never reached the category.
+        assertEquals("empty_response", c.categorize("The stream server is currently unavailable.\n\nloading failed\nEnd of file"))
+        assertEquals("empty_response", c.categorize("loading failed\nStream ends prematurely"))
+        assertEquals("network", c.categorize("loading failed\nInput/output error"))
+        assertEquals("network", c.categorize("loading failed\nConnection reset by peer"))
+        assertEquals("timeout", c.categorize("loading failed\nOperation timed out"))
+        assertEquals("unsupported", c.categorize("loading failed\nInvalid data found when processing input"))
+        assertEquals("open_failed", c.categorize("The stream server is currently unavailable.\n\nloading failed"))
+    }
+
+    @Test
     fun `every category is a closed token whatever the text`() {
-        val allowed = Regex("""^(network|decoder|source_not_found|unsupported|timeout|unknown|http_[1-5][0-9]{2})$""")
+        val allowed = Regex("""^(network|decoder|source_not_found|unsupported|timeout|empty_response|open_failed|unknown|http_[1-5][0-9]{2})$""")
         val samples = listOf(
             "https://user:pass@portal.example.com/live/1.ts HTTP error 999",
             "HTTP 403", "ERROR_CODE_SOMETHING_NEW", "random words", "HTTP error 0042",
