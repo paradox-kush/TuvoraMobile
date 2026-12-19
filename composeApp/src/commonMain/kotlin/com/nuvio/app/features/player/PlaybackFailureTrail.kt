@@ -61,7 +61,8 @@ object PlaybackFailureTrail {
 /**
  * Turns an engine's failure text into a closed category. The text is the engine's own (ExoPlayer's display message ends
  * in its `[ERROR_CODE_…]` name, mpv's carries `HTTP error NNN` and its file_error/log line); it is read locally and the
- * result is always one of: `http_<status>`, network, timeout, decoder, unsupported, source_not_found, unknown.
+ * result is always one of: `http_<status>`, network, timeout, decoder, unsupported, source_not_found, empty_response,
+ * open_failed, unknown.
  */
 object PlaybackFailureCategoryPolicy {
     const val NETWORK = "network"
@@ -69,6 +70,10 @@ object PlaybackFailureCategoryPolicy {
     const val DECODER = "decoder"
     const val UNSUPPORTED = "unsupported"
     const val SOURCE_NOT_FOUND = "source_not_found"
+    /** B344: the server answered and closed with nothing (FFmpeg "End of file" / "Stream ends prematurely"). */
+    const val EMPTY_RESPONSE = "empty_response"
+    /** B344: libmpv's bare "loading failed", with no cause logged: an open that failed, not an unknown text. */
+    const val OPEN_FAILED = "open_failed"
     const val UNKNOWN = "unknown"
 
     private val httpStatus = Regex("""\bhttp(?:\s+error)?\s+([1-5][0-9]{2})\b""", RegexOption.IGNORE_CASE)
@@ -78,8 +83,9 @@ object PlaybackFailureCategoryPolicy {
     private val networkWords = listOf(
         "failed to resolve", "could not resolve", "name or service not known", "unknown host", "connection refused",
         "connection reset", "network is unreachable", "no route to host", "network error", "tls", "ssl", "certificate",
-        "broken pipe",
+        "broken pipe", "input/output error",
     )
+    private val emptyResponseWords = listOf("end of file", "stream ends prematurely")
     private val unsupportedWords = listOf(
         "unrecognized file format", "not supported", "unsupported", "invalid data found", "no audio or video data played",
     )
@@ -100,6 +106,8 @@ object PlaybackFailureCategoryPolicy {
             unsupportedWords.any(lower::contains) -> UNSUPPORTED
             decoderWords.any(lower::contains) -> DECODER
             notFoundWords.any(lower::contains) -> SOURCE_NOT_FOUND
+            emptyResponseWords.any(lower::contains) -> EMPTY_RESPONSE
+            "loading failed" in lower -> OPEN_FAILED
             else -> UNKNOWN
         }
     }
