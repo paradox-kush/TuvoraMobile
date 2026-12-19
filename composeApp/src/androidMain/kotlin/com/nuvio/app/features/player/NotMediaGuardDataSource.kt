@@ -70,8 +70,10 @@ internal class NotMediaGuardDataSource(
             if (n == C.RESULT_END_OF_INPUT) break
             filled += n
         }
-        val bodyClass = PlaybackFailureProps.bodyClass(peeked.copyOf(filled))
-        if (NotMediaResponsePolicy.isDefinitelyNotMedia(contentTypeClass, bodyClass)) {
+        val headBytes = peeked.copyOf(filled)
+        val bodyClass = PlaybackFailureProps.bodyClass(headBytes)
+        val xmlRoot = if (bodyClass == "xml") NotMediaResponsePolicy.xmlRootOf(headBytes) else null
+        if (NotMediaResponsePolicy.isDefinitelyNotMedia(contentTypeClass, bodyClass, xmlRoot)) {
             runCatching { upstream.close() }
             throw NotMediaResponseException(contentTypeClass, bodyClass)
         }

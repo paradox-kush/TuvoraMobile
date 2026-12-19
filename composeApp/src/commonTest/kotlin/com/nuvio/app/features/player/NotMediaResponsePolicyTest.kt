@@ -14,6 +14,7 @@ class NotMediaResponsePolicyTest {
         NotMediaResponsePolicy.isDefinitelyNotMedia(
             PlaybackFailureProps.contentTypeClass(contentType),
             PlaybackFailureProps.bodyClass(head),
+            NotMediaResponsePolicy.xmlRootOf(head),
         )
 
     private val mp4Head = byteArrayOf(0, 0, 0, 0x20) + "ftypisom".encodeToByteArray()
@@ -66,5 +67,21 @@ class NotMediaResponsePolicyTest {
         assertFalse(notMedia("application/octet-stream", ""), "empty octet")
         assertFalse(notMedia("video/mp4", ""), "empty video")
         assertFalse(notMedia(null, ""), "empty unlabelled")
+    }
+
+    @Test
+    fun anXmlErrorDocumentIsNotMedia() {
+        assertTrue(notMedia("application/xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>AccessDenied</Code>"), "storage error, xml label (12-19 report)")
+        assertTrue(notMedia(null, "<?xml version=\"1.0\"?><Error><Code>ExpiredToken"), "expired link, unknown label")
+        assertTrue(notMedia("video/x-matroska", "<?xml version=\"1.0\"?>\n<!-- note -->\n<response status=\"fail\">"), "xml error under a video label")
+    }
+
+    @Test
+    fun xmlThatMayBeMediaIsLeftToTheEngine() {
+        assertFalse(notMedia("application/xml", "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash\">"), "dash under xml label")
+        assertFalse(notMedia("application/ttml+xml", "<?xml version=\"1.0\"?><tt xmlns=\"http://www.w3.org/ns/ttml\">"), "ttml subtitle")
+        assertFalse(notMedia(null, "<?xml version=\"1.0\"?><tt:tt xmlns:tt=\"x\">"), "prefixed ttml")
+        assertFalse(notMedia("application/smil+xml", "<?xml version=\"1.0\"?><smil>"), "smil")
+        assertFalse(notMedia("application/xml", "<?xml version=\"1.0\"?>"), "root not yet in the peeked bytes")
     }
 }

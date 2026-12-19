@@ -14,6 +14,10 @@ package com.nuvio.app.features.player
  * Playlists (`#EXTM3U`) and DASH / subtitle text under a non-HTML label are left to the engine. Twin of NuvioTV's
  * `NotMediaResponsePolicy`. Used by the Android ExoPlayer stack (NotMediaGuardDataSource); libmpv (iOS, Apple TV,
  * Desktop, Android's mpv engine) fetches through FFmpeg, which fails a page at its format probe.
+ *
+ * 12-19 (in-app report): an `.mkv` link answered `body_class=xml` — a storage or debrid error document — and
+ * buffered 25 s. An XML body now counts as not media unless its root element is one a player reads (DASH, TTML,
+ * SMIL), or the root is not in the peeked bytes at all (then the engine decides).
  */
 object NotMediaResponsePolicy {
     /** First bytes that are, or may be, media: a container's magic, a playlist, or bytes that are not text. */
@@ -22,10 +26,39 @@ object NotMediaResponsePolicy {
     /** Bodies that are a page or an API answer whatever the label says. */
     private val PAGE_BODIES = setOf("html", "json")
 
-    fun isDefinitelyNotMedia(contentTypeClass: String?, bodyClass: String): Boolean = when {
+    /** XML roots a player can read: a DASH manifest, a TTML subtitle, a SMIL playlist (local names, lower case). */
+    private val MEDIA_XML_ROOTS = setOf("mpd", "tt", "smil")
+
+    /**
+     * The local name of the first element in [head] (lower case, namespace prefix dropped), skipping the XML
+     * declaration, processing instructions, comments and a DOCTYPE; null when [head] holds no complete element name.
+     */
+    fun xmlRootOf(head: ByteArray): String? {
+        val text = head.decodeToString()
+        var i = 0
+        while (true) {
+            val lt = text.indexOf('<', i)
+            if (lt < 0 || lt + 1 >= text.length) return null
+            when {
+                text.startsWith("<?", lt) -> i = text.indexOf("?>", lt).takeIf { it >= 0 }?.plus(2) ?: return null
+                text.startsWith("<!--", lt) -> i = text.indexOf("-->", lt).takeIf { it >= 0 }?.plus(3) ?: return null
+                text.startsWith("<!", lt) -> i = text.indexOf('>', lt).takeIf { it >= 0 }?.plus(1) ?: return null
+                else -> {
+                    val end = (lt + 1 until text.length).firstOrNull { text[it].isWhitespace() || text[it] == '>' || text[it] == '/' }
+                        ?: return null
+                    val name = text.substring(lt + 1, end).substringAfterLast(':').lowercase()
+                    return name.takeIf { it.isNotEmpty() }
+                }
+            }
+        }
+    }
+
+    /** [xmlRoot] is [xmlRootOf] the same head; it only matters when [bodyClass] is `xml`. */
+    fun isDefinitelyNotMedia(contentTypeClass: String?, bodyClass: String, xmlRoot: String? = null): Boolean = when {
         bodyClass in MEDIA_BODIES -> false
         bodyClass in PAGE_BODIES -> true
         contentTypeClass == "html" -> true
+        bodyClass == "xml" -> xmlRoot != null && xmlRoot !in MEDIA_XML_ROOTS
         else -> false
     }
 }
