@@ -327,7 +327,9 @@ object XmltvClient {
      * viewer's manual pick, else the ingest's match, else the provider's own id), read in a handful of queries
      * instead of three per channel. Channels with no key are absent.
      */
-    suspend fun guideKeysBySid(acc: XtreamAccount): Map<Int, String> {
+    // TUVORA-ANDROID-TV-1Z (TV twin): hashing every lineup channel's identity on the caller's thread blocked Main
+    // 12 s on a big lineup; the walk runs on the ingest dispatcher (Default), never the caller's.
+    suspend fun guideKeysBySid(acc: XtreamAccount): Map<Int, String> = kotlinx.coroutines.withContext(ingestDispatcher) {
         val partition = partitionOf(acc)
         val mapped = IptvContentDb.epgChannelMap(partition)
         // sid → (provider guide id, entity id)
@@ -352,7 +354,7 @@ object XmltvClient {
             )
             if (key != null) out[sid] = key
         }
-        return out
+        out
     }
 
     /**

@@ -81,4 +81,28 @@ class XmltvIngestOffCallerThreadTest {
         assertTrue(counting.dispatched.get() > 0, "the ingest hopped to the ingest dispatcher")
         assertEquals("CNN now", XmltvClient.storedNowNext(acc, 1).firstOrNull()?.title)
     }
+
+    /**
+     * Sentry TUVORA-ANDROID-TV-1Z (12-19, TV 1.30.4): the guide's bulk sid -> guide-key read hashed every lineup
+     * channel's identity on the caller's thread (Main in the guide), 12 s on a big playlist. Twin of TV's test.
+     */
+    @Test
+    fun `guideKeysBySid runs on the ingest dispatcher not the caller`() = runBlocking {
+        val acc = XtreamAccount(
+            id = "m3u|guidekeys", name = "t", baseUrl = server.url("/playlist.m3u").toString(),
+            username = "", password = "", sourceType = "m3u_url", epgUrl = server.url("/guide.xml").toString(),
+        )
+        IptvContentDb.replaceLiveLineup(
+            acc.id,
+            listOf(IptvStreamRow(sid = 1, name = "CNN", logo = null, tvgId = "cnn.us", categoryId = "1", url = "http://x/1.ts", ext = null)),
+            listOf("1" to "US"),
+        )
+        val counting = CountingDispatcher()
+        XmltvClient.ingestDispatcher = counting
+
+        val keys = XmltvClient.guideKeysBySid(acc)
+
+        assertTrue(counting.dispatched.get() > 0, "the lineup walk hopped off the caller")
+        assertEquals(setOf(1), keys.keys, "the provider's own guide id still resolves")
+    }
 }
