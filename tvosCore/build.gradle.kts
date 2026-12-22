@@ -181,12 +181,15 @@ abstract class GenerateTvosResources : DefaultTask() {
     private fun appleLiteral(s: String): String =
         "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t") + "\""
 
-    /** values -> Base, values-pt-rBR -> pt-BR, values-in -> id (Apple's code for Indonesian). */
+    /** values -> Base, values-pt-rBR -> pt-BR, values-b+zh+Hant -> zh-Hant, values-in -> id (Apple's code for Indonesian). */
     private fun lproj(dir: String): String? {
         if (dir == "values") return "Base"
         val q = dir.removePrefix("values-")
         if (q == "in") return null // duplicate of values-id under the legacy Android code
-        return q.replace("-r", "-")
+        val lang = if (q.startsWith("b+")) q.removePrefix("b+").replace('+', '-') else q.replace("-r", "-")
+        // Apple ignores a folder it cannot read as a language, so that language silently falls back to English.
+        require(Regex("[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?").matches(lang)) { "$dir would become $lang.lproj, which Apple cannot read" }
+        return lang
     }
 
     private fun parse(dir: java.io.File): Pair<Map<String, String>, Map<String, Map<String, String>>> {
