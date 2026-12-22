@@ -25,20 +25,20 @@ class MpvVideoOutputSignalTest {
     @Test
     fun `constant fps advances the tick every sample`() {
         var ticks = 0L
-        repeat(10) { ticks = MpvVideoOutputSignal.advance(ticks, 25.0) }
+        repeat(10) { ticks = MpvVideoOutputSignal.advance(ticks, 25.0, coreIdle = false) }
         assertEquals(10L, ticks, "steady 25fps must keep advancing the tick")
     }
 
     @Test
     fun `zero fps holds the tick so a freeze stays observable`() {
         var ticks = 7L
-        repeat(10) { ticks = MpvVideoOutputSignal.advance(ticks, 0.0) }
+        repeat(10) { ticks = MpvVideoOutputSignal.advance(ticks, 0.0, coreIdle = false) }
         assertEquals(7L, ticks, "a stopped filter chain must hold the tick")
     }
 
     @Test
     fun `a decayed sub-one-fps estimate counts as frozen`() {
-        assertEquals(7L, MpvVideoOutputSignal.advance(7L, 0.4), "0.4fps is below the liveness floor")
+        assertEquals(7L, MpvVideoOutputSignal.advance(7L, 0.4, coreIdle = false), "0.4fps is below the liveness floor")
     }
 
     @Test
@@ -68,6 +68,27 @@ class MpvVideoOutputSignalTest {
         )
     }
 
+    @Test
+    fun `a dead stream that keeps its last fps still ends with Retry`() {
+        // mpv waiting for data: the playhead stands still, the core is idle, the fps estimate stays at 25.
+        val watch = LiveStallCounters()
+        var ticks = 0L
+        var verdict: LiveStallWatch.Verdict? = null
+        for (second in 0..90) {
+            val dry = second > 10
+            ticks = MpvVideoOutputSignal.advance(ticks, 25.0, coreIdle = dry)
+            verdict = watch.sample(
+                nowMs = second * 1_000L,
+                wantsToPlay = true,
+                hasVideoTrack = true,
+                videoTicks = ticks,
+                positionMs = minOf(second, 10) * 1_000L,
+            )
+            if (verdict == LiveStallWatch.Verdict.Failed) break
+        }
+        assertEquals<LiveStallWatch.Verdict?>(LiveStallWatch.Verdict.Failed, verdict, "a dry stream must not spin forever")
+    }
+
     /**
      * Runs a live channel with healthy audio (the playhead advances every 1s sample, as it does
      * when only the picture is frozen) and a chosen fps per sample, feeding the policy the tick
@@ -84,7 +105,7 @@ class MpvVideoOutputSignalTest {
             val t = i * 1000L
             val fps = fpsAt(i)
             ticks = if (useReadTimeSignal) {
-                MpvVideoOutputSignal.advance(ticks, fps)
+                MpvVideoOutputSignal.advance(ticks, fps, coreIdle = false)
             } else {
                 // OLD: the property-change callback fired (and incremented) only when the fps VALUE
                 // changed. A settled, steady fps emits nothing -> the count plateaus.

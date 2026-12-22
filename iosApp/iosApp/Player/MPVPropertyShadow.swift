@@ -190,6 +190,11 @@ struct MPVPlaybackProperties: Equatable {
     var isLoading: Bool { (coreIdle && !paused && !eofReached) || seeking || pausedForCache }
     var isPlaying: Bool { !paused && !coreIdle && !eofReached }
 
+    /// One live-freeze tick per poll while true; the Swift twin of Kotlin's MpvVideoOutputSignal. mpv recomputes
+    /// `estimated-vf-fps` only when a frame passes, so a stream that ran dry keeps its last healthy rate: the rate
+    /// alone counted frames forever and a dead channel never ended with Retry. An idle core renders nothing.
+    var isVideoFlowing: Bool { !coreIdle && estimatedVfFps >= 1 }
+
     /// Applies one property-change event. Returns false for a property this shadow does not track.
     @discardableResult
     mutating func apply(_ name: String, _ value: MPVPropertyValue) -> Bool {

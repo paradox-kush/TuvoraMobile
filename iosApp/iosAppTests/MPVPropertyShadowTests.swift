@@ -31,4 +31,14 @@ final class MPVPropertyShadowTests: XCTestCase {
         XCTAssertTrue(observed.contains("video-params/gamma"))
         XCTAssertTrue(observed.contains("current-tracks/video/codec"))
     }
+
+    /// A dry live stream keeps its last fps: the picture counter must stop on the idle core, or the channel spins forever.
+    func testADryStreamStopsCountingFramesDespiteItsStaleRate() {
+        var shadow = MPVPlaybackProperties()
+        shadow.apply("estimated-vf-fps", .double(25))
+        shadow.apply("core-idle", .flag(false))
+        XCTAssertTrue(shadow.isVideoFlowing)
+        shadow.apply("core-idle", .flag(true))
+        XCTAssertFalse(shadow.isVideoFlowing)
+    }
 }

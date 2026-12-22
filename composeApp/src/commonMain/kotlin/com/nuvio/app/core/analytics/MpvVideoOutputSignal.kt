@@ -34,7 +34,12 @@ internal object MpvVideoOutputSignal {
      * feeding [estimatedVfFps] from the property shadow (the last mirrored value — never a live
      * mpv read on the main thread, which would ANR). A held tick is what [LivePlaybackFreezePolicy]
      * reads as "the picture stopped".
+     *
+     * [coreIdle] is mpv's `core-idle`: the core is not playing (paused, seeking, or waiting for data). The fps
+     * estimate is only recomputed when a frame passes the filters, so once a stream runs dry it keeps its last
+     * healthy value; without this flag a dead live channel counted frames forever and [LiveStallWatch] never
+     * ended "Connecting" with Retry.
      */
-    fun advance(currentTicks: Long, estimatedVfFps: Double): Long =
-        if (estimatedVfFps >= MIN_LIVE_FPS) currentTicks + 1 else currentTicks
+    fun advance(currentTicks: Long, estimatedVfFps: Double, coreIdle: Boolean): Long =
+        if (!coreIdle && estimatedVfFps >= MIN_LIVE_FPS) currentTicks + 1 else currentTicks
 }

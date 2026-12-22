@@ -3467,7 +3467,7 @@ private class NuvioLibmpvView(
         // Advance the video-liveness tick at READ time from the mirrored fps (see MpvVideoOutputSignal):
         // estimated-vf-fps stops emitting once steady, so a callback-driven count would plateau on
         // healthy playback and read as a freeze. This matches iOS/desktop, which already poll it.
-        obsVideoFrameTicks = MpvVideoOutputSignal.advance(obsVideoFrameTicks, obsEstimatedVfFps)
+        obsVideoFrameTicks = MpvVideoOutputSignal.advance(obsVideoFrameTicks, obsEstimatedVfFps, coreIdle = idle)
         return PlayerPlaybackSnapshot(
             isLoading = isLoading,
             isOpening = !fileLoaded,

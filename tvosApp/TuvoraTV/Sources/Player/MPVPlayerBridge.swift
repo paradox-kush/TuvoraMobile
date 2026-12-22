@@ -1434,7 +1434,7 @@ final class MPVPlayerViewController: UIViewController {
         // count plateaus once the estimate settles. Floor of 1.0 fps matches Kotlin's
         // MpvVideoOutputSignal.MIN_LIVE_FPS so all platforms agree on "the picture is alive".
         hasVideoTrack = !(observed.videoFormat ?? "").isEmpty
-        if observed.estimatedVfFps >= 1 { videoFrameTicks &+= 1 }
+        if observed.isVideoFlowing { videoFrameTicks &+= 1 }
         // VO-level counters for the playback snapshot; see the property declarations.
         voDroppedFrames = observed.frameDropCount
         voDelayedFrames = observed.voDelayedFrameCount
