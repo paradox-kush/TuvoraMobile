@@ -2376,7 +2376,7 @@ private fun LibmpvPlayerSurface(
                 val httpCode = mpvHttpStatusCode(logLine)
                 val message = when (step.action) {
                     MpvStartupWatchdogPolicy.Action.SurfaceTimeout ->
-                        getString(Res.string.player_error_mpv_unavailable)
+                        getString(Res.string.player_error_mpv_not_starting)
                     MpvStartupWatchdogPolicy.Action.IdleError -> mpvErrorMessage(
                         fileError = "loading failed",
                         logLine = logLine,
@@ -2424,6 +2424,7 @@ private fun LibmpvPlayerSurface(
     }
 
     val isLocalFileSource = remember(sourceUrl) { Uri.parse(sourceUrl).scheme in listOf("file", "content") }
+    val mpvNotStartingMessage = stringResource(Res.string.player_error_mpv_not_starting)
     Box(modifier = modifier) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -2441,7 +2442,9 @@ private fun LibmpvPlayerSurface(
                     cacheDir = viewContext.cacheDir.path,
                 ) { error ->
                     Log.e(TAG, "Failed to initialize libmpv", error)
-                    latestOnError.value(error.localizedMessage ?: "libmpv unavailable")
+                    latestOnError.value(
+                        if (error is MpvCoresStuckException) mpvNotStartingMessage else error.localizedMessage ?: "libmpv unavailable",
+                    )
                 }
                 playerViewRef = this
             }
@@ -2559,6 +2562,7 @@ private class NuvioLibmpvView(
                     return@post
                 }
                 runCatching {
+                    if (!AndroidMpvInstanceGate.gate.admitsNewCore()) throw MpvCoresStuckException()
                     Utils.copyAssets(context)
                     initialize(configDir, cacheDir)
                     // BaseMPVView.initialize() OVERWRITES idle with "once" AFTER initOptions()
@@ -2647,8 +2651,8 @@ private class NuvioLibmpvView(
                         lifecycleLease.complete()
                         recordMpvStage("destroyed", destroyWaitMs = waitMs)
                     } else {
-                        // Keep the lease closed: initializing a replacement after a failed native
-                        // destroy recreates the exact overlapping-core resource leak we prevent.
+                        // The core may still be alive, so it is not complete: after TEARDOWN_PATIENCE_MS it counts as
+                        // stuck, which lets the next film start but caps how many can overlap.
                         recordMpvStage("destroy_failed", destroyWaitMs = waitMs)
                     }
                     mpvCtl.shutdown()
@@ -2656,6 +2660,16 @@ private class NuvioLibmpvView(
             },
         )
 
+        // A close that hangs must not take the next film with it: past this it finishes (or not) on its own thread.
+        mainHandler.postDelayed({
+            if (!lifecycleLease.isComplete()) {
+                recordMpvStage(
+                    stage = "destroy_abandoned",
+                    destroyWaitMs = SystemClock.elapsedRealtime() - releaseStartedAtMs,
+                )
+                lifecycleLease.abandon()
+            }
+        }, SerializedMpvInstanceGate.TEARDOWN_PATIENCE_MS)
         mainHandler.postDelayed({
             if (!lifecycleLease.isComplete()) {
                 recordMpvStage(
