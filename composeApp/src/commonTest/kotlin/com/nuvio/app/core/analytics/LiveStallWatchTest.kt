@@ -145,4 +145,29 @@ class LiveStallWatchTest {
         }
         assertEquals(LiveStallWatch.Verdict.Failed, verdict)
     }
+
+    @Test
+    fun `time away from the app is not a stall - 6CGW8YVP`() {
+        play(30_000L)
+        // Backgrounded: the engine is paused, then Android freezes the process, so no sample arrives for two hours.
+        now += 250L
+        watch.onSample(now, false, videoAdvanced = false, playheadAdvanced = false)
+        now += 2 * 60 * 60_000L
+        assertTrue(watch.onSample(now, true, videoAdvanced = false, playheadAdvanced = false) != LiveStallWatch.Verdict.Failed)
+        // Back on screen, a provider that never answers still ends in Failed + Retry.
+        val backAt = now
+        var verdict: LiveStallWatch.Verdict = LiveStallWatch.Verdict.Healthy
+        while (verdict != LiveStallWatch.Verdict.Failed && now - backAt < 200_000L) verdict = freeze(250L)
+        assertTrue(now - backAt in 50_000L..90_000L, "took ${now - backAt} ms")
+    }
+
+    @Test
+    fun `leaving while the picture is stalled keeps only the time the viewer watched it`() {
+        play(30_000L)
+        assertIs<LiveStallWatch.Verdict.Stalled>(freeze(10_000L))
+        now += 2 * 60 * 60_000L
+        val back = watch.onTick(now)
+        assertIs<LiveStallWatch.Verdict.Stalled>(back)
+        assertTrue(back.incidentAgeMs <= 16_000L, "incident ${back.incidentAgeMs} ms")
+    }
 }

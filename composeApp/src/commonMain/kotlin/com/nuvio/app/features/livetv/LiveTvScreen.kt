@@ -329,14 +329,18 @@ fun LiveTvScreen(
     // The stall deadline's backstop (bounded-load rule 3): while the picture is stalled no engine sample may arrive
     // (a re-mint waiting out its backoff has no engine at all), so the incident clock is ticked here and still ends in
     // Failed + Retry. Runs only while stalled and composed; it makes no request.
-    LaunchedEffect(currentContentId, liveStall) {
+    // STARTED, not RESUMED: picture-in-picture is watching, the background is not (6CGW8YVP).
+    val stallLifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(currentContentId, liveStall, stallLifecycleOwner) {
         if (liveStall != LiveStallIndicator.STALLED) return@LaunchedEffect
-        while (isActive) {
-            delay(1_000L)
-            if (freezeReconnector.onStallTick(TraktPlatformClock.nowEpochMs())) {
-                pendingRemint?.cancel()
-                pendingRemint = null
-                reconnectGaveUp = true
+        stallLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(1_000L)
+                if (freezeReconnector.onStallTick(TraktPlatformClock.nowEpochMs())) {
+                    pendingRemint?.cancel()
+                    pendingRemint = null
+                    reconnectGaveUp = true
+                }
             }
         }
     }

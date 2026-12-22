@@ -64,6 +64,7 @@ import com.nuvio.app.core.telemetry.api.PlaybackSignal
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -266,16 +267,20 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         // B309/B315 backstop (bounded-load rule 3, same as LiveTvScreen): while the picture is stalled, a reconnect that
         // tears the engine down emits no snapshot, so the incident clock is also ticked here and still ends in the
         // terminal error with Retry. Runs only while stalled and composed; it makes no request.
-        LaunchedEffect(activeVideoId, liveStalled, isLiveStream) {
+        // STARTED, not RESUMED: picture-in-picture is watching, the background is not (6CGW8YVP).
+        val stallLifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(activeVideoId, liveStalled, isLiveStream, stallLifecycleOwner) {
             if (!isLiveStream || !liveStalled) return@LaunchedEffect
-            while (true) { // ends when the effect leaves composition (delay is cancellable); makes no request
-                kotlinx.coroutines.delay(1_000L)
-                if (freezeReconnector.onStallTick(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())) {
-                    liveStalled = false
-                    liveReconnectStatus = null
-                    liveReconnectFailed = true
-                    errorMessage = liveReconnectFailedMessage
-                    return@LaunchedEffect
+            stallLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { // ends when the effect leaves composition (delay is cancellable); makes no request
+                    kotlinx.coroutines.delay(1_000L)
+                    if (freezeReconnector.onStallTick(com.nuvio.app.features.trakt.TraktPlatformClock.nowEpochMs())) {
+                        liveStalled = false
+                        liveReconnectStatus = null
+                        liveReconnectFailed = true
+                        errorMessage = liveReconnectFailedMessage
+                        return@repeatOnLifecycle
+                    }
                 }
             }
         }
