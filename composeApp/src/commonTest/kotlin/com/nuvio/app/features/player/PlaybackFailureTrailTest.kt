@@ -193,4 +193,29 @@ class PlaybackFailureTrailTest {
         assertEquals("decoder", category("video output initialization failed"))
         assertEquals("decoder", category("audio output initialization failed"))
     }
+
+    // 12-19: each distinct failure is also counted into session_health (fail:<kind>:<engine>:<reason>), once per report.
+    @Test
+    fun `each distinct failure is counted once as a closed signal`() {
+        val signals = mutableListOf<com.nuvio.app.core.telemetry.api.PlaybackSignal>()
+        val r = PlaybackFailureTrailRecorder(PlaybackFailureTrail.Surface.LIVE, nowMs = { 1L }, sink = { }, signal = { signals += it })
+        r.onError("http://user:pass@portal.example.com/1.ts HTTP error 511", engine = "libmpv")
+        r.onError("http://user:pass@portal.example.com/1.ts HTTP error 511", engine = "libmpv") // polled again
+        r.onError("HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]", engine = "exoplayer")
+        assertEquals(
+            listOf<com.nuvio.app.core.telemetry.api.PlaybackSignal>(
+                com.nuvio.app.core.telemetry.api.PlaybackSignal.Failure(
+                    com.nuvio.app.core.telemetry.api.PlaybackKind.LIVE,
+                    com.nuvio.app.core.telemetry.api.PlaybackEngine.LIBMPV,
+                    com.nuvio.app.core.telemetry.api.FailureReason.HTTP_511,
+                ),
+                com.nuvio.app.core.telemetry.api.PlaybackSignal.Failure(
+                    com.nuvio.app.core.telemetry.api.PlaybackKind.LIVE,
+                    com.nuvio.app.core.telemetry.api.PlaybackEngine.MEDIA3,
+                    com.nuvio.app.core.telemetry.api.FailureReason.HTTP_403,
+                ),
+            ),
+            signals,
+        )
+    }
 }

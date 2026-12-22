@@ -1,5 +1,6 @@
 package com.nuvio.app.core.telemetry
 
+import com.nuvio.app.core.telemetry.api.FailureReason
 import com.nuvio.app.core.telemetry.api.FallbackTrigger
 import com.nuvio.app.core.telemetry.api.PlaybackEngine
 import com.nuvio.app.core.telemetry.api.PlaybackFailureProps
@@ -343,5 +344,35 @@ class PlaybackTelemetryPrivacyTest {
     fun `an open count key is a violation and a closed one is not`() {
         assertEquals(1, PlaybackTelemetryPrivacy.violations(mapOf("n_ttff:live:evil.com:lt250" to 1)).size)
         assertTrue(PlaybackTelemetryPrivacy.violations(mapOf("n_ttff:live:media3:lt250" to 1)).isEmpty())
+    }
+}
+
+/**
+ * 12-19: a playback failure lived only inside a report's diag trail, so "how many people hit HTTP 407 / 511 this
+ * week?" had no answer. Each failure is now a `session_health` count `fail:<kind>:<engine>:<reason>` — a count,
+ * never an event, and every part a closed value.
+ */
+class PlaybackFailureCountTest {
+    @Test
+    fun `failure categories map onto the closed reason set`() {
+        val cases = mapOf(
+            "http_511" to FailureReason.HTTP_511, "http_407" to FailureReason.HTTP_407, "http_403" to FailureReason.HTTP_403,
+            "http_404" to FailureReason.HTTP_404, "http_418" to FailureReason.HTTP_4XX_OTHER, "http_503" to FailureReason.HTTP_5XX,
+            "network" to FailureReason.NETWORK, "timeout" to FailureReason.TIMEOUT, "decoder" to FailureReason.DECODER,
+            "unsupported" to FailureReason.UNSUPPORTED, "source_not_found" to FailureReason.SOURCE_NOT_FOUND,
+            "empty_response" to FailureReason.EMPTY_RESPONSE, "open_failed" to FailureReason.OPEN_FAILED,
+            "unknown" to FailureReason.UNKNOWN, "evil.example.com" to FailureReason.UNKNOWN,
+        )
+        for ((category, reason) in cases) assertEquals(reason, FailureReason.fromCategory(category), category)
+        assertEquals(FailureReason.UNKNOWN, FailureReason.fromCategory(null))
+    }
+
+    @Test
+    fun `a failure is one closed count key`() {
+        val keys = PlaybackTelemetryKeys.forSignal(PlaybackSignal.Failure(PlaybackKind.LIVE, PlaybackEngine.LIBMPV, FailureReason.HTTP_511))
+        assertEquals(listOf("fail:live:libmpv:http_511"), keys)
+        assertTrue(PlaybackTelemetryKeys.isValidKey(keys.single()))
+        assertFalse(PlaybackTelemetryKeys.isValidKey("fail:live:libmpv:portal.example.com"), "an open reason is refused")
+        assertFalse(PlaybackTelemetryKeys.isValidKey("fail:live:libmpv"), "a short key is refused")
     }
 }

@@ -5,6 +5,10 @@ import com.nuvio.app.core.telemetry.api.DiagEntry
 import com.nuvio.app.core.telemetry.api.PlaybackFailureContext
 import com.nuvio.app.core.telemetry.api.PlaybackFailureProps
 import com.nuvio.app.core.telemetry.api.TelemetryAccess
+import com.nuvio.app.core.telemetry.api.FailureReason
+import com.nuvio.app.core.telemetry.api.PlaybackEngine
+import com.nuvio.app.core.telemetry.api.PlaybackKind
+import com.nuvio.app.core.telemetry.api.PlaybackSignal
 
 /**
  * A playback failure as a flight-recorder entry, so a "won't play" report says WHY.
@@ -146,6 +150,8 @@ class PlaybackFailureTrailRecorder(
     private val sink: (DiagEntry) -> Unit = { runCatching { TelemetryAccess.current().record(it) } },
     /** B275: the live Stalker source's categories ([PlaybackFailureContext]); read only for the LIVE surface. */
     private val liveFacts: () -> Map<String, String> = { PlaybackFailureContext.live() },
+    /** 12-19: the same failure as a `session_health` count (`fail:<kind>:<engine>:<reason>`), never an event. */
+    private val signal: (PlaybackSignal) -> Unit = { runCatching { TelemetryAccess.current().recordPlayback(it) } },
 ) {
     private var started = false
     private var lastReported: String? = null
@@ -179,6 +185,13 @@ class PlaybackFailureTrailRecorder(
         extras.putAll(response)
         extras["attempt_n"] = attempts
         if (surface == PlaybackFailureTrail.Surface.LIVE) extras.putAll(liveFacts())
+        signal(
+            PlaybackSignal.Failure(
+                kind = if (surface == PlaybackFailureTrail.Surface.LIVE) PlaybackKind.LIVE else PlaybackKind.VOD,
+                engine = PlaybackEngine.fromLabel(engine),
+                reason = FailureReason.fromCategory(category),
+            ),
+        )
         sink(
             PlaybackFailureTrail.entry(
                 nowMs = nowMs(),

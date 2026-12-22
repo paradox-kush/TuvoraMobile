@@ -47,6 +47,46 @@ enum class FallbackTrigger { MANIFEST_INVALID, DEMUX_FAILED, DECODER_FAILED, REN
     }
 }
 
+/**
+ * 12-19: why playback failed, as a closed set for `session_health` counts (`fail:<kind>:<engine>:<reason>`). From a
+ * `PlaybackFailureCategoryPolicy` category, never raw text. The HTTP statuses kept by name are the ones support
+ * reports keep showing (401/403/404 auth and dead links, 407/511 gateways, 429/456 limits, 410 gone); the rest
+ * collapse into their class so the key count stays small.
+ */
+enum class FailureReason {
+    NETWORK, TIMEOUT, DECODER, UNSUPPORTED, SOURCE_NOT_FOUND, EMPTY_RESPONSE, OPEN_FAILED,
+    HTTP_401, HTTP_403, HTTP_404, HTTP_407, HTTP_410, HTTP_429, HTTP_456, HTTP_511, HTTP_4XX_OTHER, HTTP_5XX, UNKNOWN;
+
+    val label: String get() = name.lowercase()
+
+    companion object {
+        private val named = setOf(401, 403, 404, 407, 410, 429, 456, 511)
+
+        fun fromCategory(category: String?): FailureReason {
+            val c = category?.trim()?.lowercase() ?: return UNKNOWN
+            if (c.startsWith("http_")) {
+                val code = c.removePrefix("http_").toIntOrNull() ?: return UNKNOWN
+                return when {
+                    code in named -> valueOf("HTTP_$code")
+                    code in 400..499 -> HTTP_4XX_OTHER
+                    code in 500..599 -> HTTP_5XX
+                    else -> UNKNOWN
+                }
+            }
+            return when (c) {
+                "network" -> NETWORK
+                "timeout" -> TIMEOUT
+                "decoder" -> DECODER
+                "unsupported" -> UNSUPPORTED
+                "source_not_found" -> SOURCE_NOT_FOUND
+                "empty_response" -> EMPTY_RESPONSE
+                "open_failed" -> OPEN_FAILED
+                else -> UNKNOWN
+            }
+        }
+    }
+}
+
 /** `abandoned` = the viewer left (Back / zapped / stopped) while the picture was still frozen. */
 enum class StallOutcome { RECOVERED, GAVE_UP, ABANDONED;
     val label: String get() = name.lowercase()
@@ -63,6 +103,9 @@ sealed interface PlaybackSignal {
     data class Fallback(val from: PlaybackEngine, val to: PlaybackEngine, val trigger: FallbackTrigger) : PlaybackSignal
     data class Stall(val kind: PlaybackKind, val outcome: StallOutcome, val ms: Long) : PlaybackSignal
     data class Teardown(val engine: PlaybackEngine, val ms: Long, val failed: Boolean = false) : PlaybackSignal
+
+    /** 12-19: a playback failure the viewer saw (one per distinct report), counted by reason; never an event. */
+    data class Failure(val kind: PlaybackKind, val engine: PlaybackEngine, val reason: FailureReason) : PlaybackSignal
 
     /** The OS told the app it is short of memory (Apple: `didReceiveMemoryWarning`). Counted by where the app was, never an event. */
     data class MemoryWarning(val foreground: Boolean) : PlaybackSignal
@@ -118,6 +161,10 @@ object PlaybackTelemetryKeys {
     const val STALL_MS = "stall_ms"
     const val TEARDOWN = "teardown"
     const val MEMWARN = "memwarn"
+    const val FAIL = "fail"
+
+    fun fail(kind: PlaybackKind, engine: PlaybackEngine, reason: FailureReason): String =
+        "$FAIL:${kind.label}:${engine.label}:${reason.label}"
 
     fun memwarn(foreground: Boolean): String = "$MEMWARN:${if (foreground) "foreground" else "background"}"
 
@@ -141,6 +188,7 @@ object PlaybackTelemetryKeys {
         is PlaybackSignal.Teardown ->
             listOf(teardown(signal.engine, PlaybackTelemetryBuckets.teardown(signal.ms, signal.failed)))
         is PlaybackSignal.MemoryWarning -> listOf(memwarn(signal.foreground))
+        is PlaybackSignal.Failure -> listOf(fail(signal.kind, signal.engine, signal.reason))
     }
 
     private val kinds = PlaybackKind.entries.map { it.label }.toSet()
@@ -148,6 +196,7 @@ object PlaybackTelemetryKeys {
     private val triggers = FallbackTrigger.entries.map { it.label }.toSet()
     private val stallOutcomes = StallOutcome.entries.map { it.label }.toSet()
     private val teardownOutcomes = TeardownOutcome.entries.map { it.label }.toSet()
+    private val failureReasons = FailureReason.entries.map { it.label }.toSet()
 
     /** True only for a key built from the closed vocabularies above. The service refuses anything else. */
     fun isValidKey(key: String): Boolean {
@@ -158,6 +207,7 @@ object PlaybackTelemetryKeys {
             STALL -> p.size == 3 && p[1] in kinds && p[2] in stallOutcomes
             STALL_MS -> p.size == 3 && p[1] in kinds && p[2] in PlaybackTelemetryBuckets.STALL
             TEARDOWN -> p.size == 3 && p[1] in engines && p[2] in teardownOutcomes
+            FAIL -> p.size == 4 && p[1] in kinds && p[2] in engines && p[3] in failureReasons
             MEMWARN -> p.size == 2 && p[1] in setOf("foreground", "background")
             else -> false
         }
@@ -325,6 +375,9 @@ object QaMirror {
             "ms" to signal.ms,
         )
         is PlaybackSignal.MemoryWarning -> "memwarn" to linkedMapOf("where" to if (signal.foreground) "foreground" else "background")
+        is PlaybackSignal.Failure -> "fail" to linkedMapOf(
+            "kind" to signal.kind.label, "engine" to signal.engine.label, "reason" to signal.reason.label,
+        )
     }
 }
 
