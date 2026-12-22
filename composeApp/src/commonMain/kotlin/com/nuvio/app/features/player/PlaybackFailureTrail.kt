@@ -94,8 +94,18 @@ object PlaybackFailureCategoryPolicy {
     )
     private val notFoundWords = listOf("no such file", "not found")
 
+    /**
+     * One part of the format line `mpvCodecContextLine` adds under an mpv error ("vo gpu, hwdec mediacodec"). It
+     * describes what mpv was set up with, not what failed: it always names the hwdec, so reading it made every
+     * failure without an HTTP status a "decoder" one. mpv's own "video output initialization failed" is not one.
+     */
+    private val contextPart = Regex("""^(?:(?:vo|hwdec|decoder) \S.*|(?:video|audio) (?!output\b)\S.*)$""")
+
+    private fun withoutCodecContext(text: String): String =
+        text.lineSequence().filterNot { line -> line.split(", ").any { contextPart.matches(it.trim()) } }.joinToString("\n")
+
     fun categorize(message: String?): String {
-        val text = message.orEmpty()
+        val text = withoutCodecContext(message.orEmpty())
         if (text.isBlank()) return UNKNOWN
         httpStatus.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return "http_$it" }
         exoCode.find(text)?.groupValues?.get(1)?.let { return fromExoCodeName(it) }

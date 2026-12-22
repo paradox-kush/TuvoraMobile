@@ -181,4 +181,16 @@ class PlaybackFailureTrailTest {
             .onError("HTTP error 404", engine = "libmpv")
         assertTrue(out.single().fields.keys.none { it.startsWith("stalker_") || it == "stream_host" })
     }
+
+    // 12-22 (KRF8U736, NY4JXJB8): the format line under an mpv error always names the hwdec; it is not the cause.
+    @Test
+    fun `the codec context line under an mpv error is not read as a decoder failure`() {
+        val category = PlaybackFailureCategoryPolicy::categorize
+        assertEquals("open_failed", category("This source did not open.\n\nloading failed\nvo gpu, hwdec mediacodec"))
+        assertEquals("unknown", category("mkv, vo gpu, video H.264, 1920x1080, hwdec mediacodec-copy"))
+        assertEquals("unsupported", category("unrecognized file format\nvo gpu-next, hwdec mediacodec"))
+        assertEquals("decoder", category("Failed to initialize a decoder for codec 'hevc'.\nmkv, vo gpu, hwdec mediacodec"))
+        assertEquals("decoder", category("video output initialization failed"))
+        assertEquals("decoder", category("audio output initialization failed"))
+    }
 }
