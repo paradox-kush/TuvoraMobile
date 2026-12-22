@@ -71,8 +71,7 @@ object LibraryRepository {
     internal val localSnapshots: StateFlow<LibraryLocalSnapshot> = _localSnapshots.asStateFlow()
     private val loadLock = SynchronizedObject()
     private val nuvioSyncMutex = Mutex()
-    private val persistenceLock = SynchronizedObject()
-    private val lastPersistedRevisionByProfile = mutableMapOf<Int, Long>()
+    private val persister = LibraryPersister(localState, LibraryStorage::savePayload)
     internal var syncAdapter: LibrarySyncAdapter = SupabaseLibrarySyncAdapter
 
     init {
@@ -160,13 +159,7 @@ object LibraryRepository {
         synchronized(loadLock) {
             val transition = localState.reset()
             transition.detachedPushJob?.cancel()
-            synchronized(persistenceLock) {
-                try {
-                    wipeStorage()
-                } finally {
-                    lastPersistedRevisionByProfile.clear()
-                }
-            }
+            persister.wipe(wipeStorage)
         }
     }
 
@@ -189,7 +182,7 @@ object LibraryRepository {
     }
 
     private fun completeLoadFromDisk(token: LibraryProfileToken): Boolean {
-        val payload = LibraryStorage.loadPayload(token.profileId).orEmpty().trim()
+        val payload = persister.read { LibraryStorage.loadPayload(token.profileId) }.orEmpty().trim()
         val storedPayload = if (payload.isNotEmpty()) {
             LibraryStoragePayloadCodec.decode(payload)
         } else {
@@ -849,16 +842,7 @@ object LibraryRepository {
     }
 
     private fun persist(snapshot: LibraryLocalSnapshot) {
-        val payload = LibraryStoragePayloadCodec.encode(snapshot)
-        synchronized(persistenceLock) {
-            val profileId = snapshot.token.profileId
-            val lastPersistedRevision = lastPersistedRevisionByProfile[profileId] ?: Long.MIN_VALUE
-            if (snapshot.revision <= lastPersistedRevision) return@synchronized
-            localState.runIfCurrent(snapshot) {
-                LibraryStorage.savePayload(profileId, payload)
-                lastPersistedRevisionByProfile[profileId] = snapshot.revision
-            }
-        }
+        persister.persist(snapshot, LibraryStoragePayloadCodec.encode(snapshot))
     }
 
     private fun refreshLibraryProviderAsync(provider: TrackingLibraryProvider) {
