@@ -20,27 +20,18 @@ struct SearchScreen: View {
 
     private var mode: TvSearchMode { TvSearchPolicy.shared.mode(query: query, requested: requested, state: results) }
 
+    /// The system keyboard row needs the screen's whole safe width; it never wraps or shrinks. Beside the sidebar
+    /// there is less than that, so Search is laid out at this width and scaled to fit (no scaling when the sidebar is
+    /// collapsed). Padding cannot fix it: it only moves the overflow from one end of the row to the other.
+    private static let keyboardWidth = UIScreen.main.bounds.width - 2 * NuvioSafeArea.horizontal
+
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: dp(16)) { content }
-                        .padding(.top, NuvioSafeArea.top(dp(16))).padding(.bottom, NuvioSafeArea.bottom(dp(16)))
-                }
-                .scrollClipDisabled()
-                .onChange(of: results.sections.count) { _, _ in
-                    // Smoke hook: `-smokeSearchRow <section key>` scrolls a result row into view.
-                    if let key = SearchScreen.argument("-smokeSearchRow"), results.sections.contains(where: { $0.key == key }) {
-                        proxy.scrollTo(key, anchor: .top)
-                    }
-                }
-            }
-            .searchable(text: $query, prompt: "Search movies & series")
-            .background(colors.background)
+        GeometryReader { geo in
+            let fit = min(1, max(geo.size.width, 1) / Self.keyboardWidth)
+            searchStack
+                .frame(width: geo.size.width / fit, height: geo.size.height / fit)
+                .scaleEffect(fit, anchor: .topLeading)
         }
-        // No extra inset: the shell already clears the floating sidebar pill, and the system keyboard row is as wide
-        // as the screen's safe area, so any inset pushes its trailing delete key off the right edge (the 24 dp that
-        // was here clipped it; trailing padding only crops it harder). Navigation audit 2026-10-28, finding 3.
         .task {
             TvSearch.shared.start()
             for await next in TvSearch.shared.results {
@@ -75,6 +66,26 @@ struct SearchScreen: View {
         }
         .fullScreenCover(isPresented: $showDiscover) {
             DiscoverScreen().environmentObject(playback).environment(\.nuvio, colors)
+        }
+    }
+
+    private var searchStack: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: dp(16)) { content }
+                        .padding(.top, NuvioSafeArea.top(dp(16))).padding(.bottom, NuvioSafeArea.bottom(dp(16)))
+                }
+                .scrollClipDisabled()
+                .onChange(of: results.sections.count) { _, _ in
+                    // Smoke hook: `-smokeSearchRow <section key>` scrolls a result row into view.
+                    if let key = SearchScreen.argument("-smokeSearchRow"), results.sections.contains(where: { $0.key == key }) {
+                        proxy.scrollTo(key, anchor: .top)
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "Search movies & series")
+            .background(colors.background)
         }
     }
 

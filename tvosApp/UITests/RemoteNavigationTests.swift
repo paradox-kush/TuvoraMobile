@@ -212,6 +212,10 @@ final class RemoteNavigationTests: XCTestCase {
         let field = app.searchFields.firstMatch
         let what = "\(delete.elementType.rawValue) '\(delete.label)' id '\(delete.identifier)' \(delete.frame); field \(field.frame)"
         XCTAssertLessThanOrEqual(delete.frame.maxX, screenWidth, "the delete key ends at x=\(delete.frame.maxX), past the \(screenWidth) pt screen edge (\(what))")
+        // The other end of the row: its first key was drawn under the sidebar (2026-12-23).
+        let row = app.descendants(matching: .key).allElementsBoundByIndex.filter { abs($0.frame.midY - delete.frame.midY) < 20 }
+        let first = row.min { $0.frame.minX < $1.frame.minX }
+        XCTAssertGreaterThanOrEqual(first?.frame.minX ?? 0, 216, "the keyboard's first key '\(first?.label ?? "none")' starts under the sidebar")
     }
 
     /// F1: a failed source must be visible. The toast used to be drawn only under the source picker's
