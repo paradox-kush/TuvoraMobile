@@ -9,7 +9,9 @@ internal suspend fun PlayerScreenRuntime.loadChaptersIfNeeded() {
     val controller = playerController ?: return
     val sourceUrl = activeSourceUrl
     if (playerControllerSourceUrl != sourceUrl || chaptersLoadedForSourceUrl == sourceUrl) return
-    val loaded = PlayerChapters.normalize(controller.getChapters())
+    // A second connection beside the film's own: an IPTV playlist often allows one, and the film would be cut.
+    val mayRead = !controller.readsChaptersFromFile || mayRangeReadActiveStream()
+    val loaded = if (mayRead) PlayerChapters.normalize(controller.getChapters()) else emptyList()
     if (activeSourceUrl != sourceUrl || playerController !== controller) return
     chaptersLoadedForSourceUrl = sourceUrl
     chapters = if (playerSettingsUiState.androidExoChaptersEnabled) loaded else emptyList()

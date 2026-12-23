@@ -90,6 +90,9 @@ interface PlayerEngineController {
     /** Chapters of the loaded file; empty if not supported by the engine. */
     suspend fun getChapters(): List<PlayerChapter> = emptyList()
 
+    /** True when [getChapters] opens the stream's own link a second time instead of asking the player (ExoPlayer). */
+    val readsChaptersFromFile: Boolean get() = false
+
     /**
      * True when this engine can hold a live stream's past in memory ([setLiveCacheBudget] +
      * [liveSeekWindow] do something). Default false: an engine without the hooks keeps the plain

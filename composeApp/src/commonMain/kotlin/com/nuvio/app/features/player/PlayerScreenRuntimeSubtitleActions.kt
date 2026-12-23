@@ -7,6 +7,16 @@ import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import kotlinx.coroutines.launch
 
+/**
+ * Whether anything beside the player may open the playing file's own link (the subtitle hash, ExoPlayer's chapter
+ * reader): never for live, catch-up or IPTV / media-server streams (see [AddonSubtitleIdPolicy.allowsStreamHashProbe]).
+ */
+internal fun PlayerScreenRuntime.mayRangeReadActiveStream(): Boolean = AddonSubtitleIdPolicy.allowsStreamHashProbe(
+    activeVideoId,
+    isLivePlayback = AddonSubtitleIdPolicy.isLivePlayback(activeStreamType, contentType),
+    providerAddonId = activeProviderAddonId,
+)
+
 internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     if (activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()) {
         SubtitleRepository.clear()
@@ -21,11 +31,7 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     // comes from the local engine once the stream is resolved, mirroring NuvioTV where
     // currentStreamUrl is set to the local engine URL for torrents.
     val hashableUrl = p2pResolvedSourceUrl ?: activeSourceUrl
-    if (extras?.videoHash == null && AddonSubtitleIdPolicy.allowsStreamHashProbe(
-            activeVideoId,
-            isLivePlayback = AddonSubtitleIdPolicy.isLivePlayback(activeStreamType, contentType),
-            providerAddonId = activeProviderAddonId,
-        ) && hashableUrl.isNotBlank() &&
+    if (extras?.videoHash == null && mayRangeReadActiveStream() && hashableUrl.isNotBlank() &&
         (hashableUrl.startsWith("http://", true) || hashableUrl.startsWith("https://", true))
     ) {
         // Compute hash lazily — same pattern as NuvioTV.

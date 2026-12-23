@@ -399,7 +399,33 @@ class PlayerScreenRuntimeStateTest {
         assertNull(runtime.activeInitialProgressFraction)
     }
 
-    private class EngineOnlyController(override val playbackEngine: AndroidPlaybackEngine) : PlayerEngineController {
+    /** 12-23: the chapter reader opened a second connection beside a one-connection playlist's film and cut it. */
+    @Test
+    fun chaptersAreNotReadFromAnIptvFilmsOwnLink() = runTest {
+        suspend fun reads(videoId: String, fromFile: Boolean): Int {
+            val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
+            runtime.activeVideoId = videoId
+            val controller = EngineOnlyController(AndroidPlaybackEngine.ExoPlayer, readsChaptersFromFile = fromFile)
+            runtime.playerController = controller
+            runtime.playerControllerSourceUrl = runtime.activeSourceUrl
+            runtime.loadChaptersIfNeeded()
+            runtime.loadChaptersIfNeeded()
+            return controller.chapterReads
+        }
+        assertEquals(0, reads("xtream:acct:movie:1", fromFile = true), "a second connection on the playlist's link")
+        assertEquals(1, reads("xtream:acct:movie:1", fromFile = false), "libmpv lists them itself")
+        assertEquals(1, reads("tt1234567", fromFile = true), "an add-on stream is read once, as before")
+    }
+
+    private class EngineOnlyController(
+        override val playbackEngine: AndroidPlaybackEngine,
+        override val readsChaptersFromFile: Boolean = false,
+    ) : PlayerEngineController {
+        var chapterReads = 0
+        override suspend fun getChapters(): List<PlayerChapter> {
+            chapterReads++
+            return emptyList()
+        }
         override fun play() = Unit
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) = Unit

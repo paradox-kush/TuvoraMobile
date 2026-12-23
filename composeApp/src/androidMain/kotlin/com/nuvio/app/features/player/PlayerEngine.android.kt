@@ -1496,6 +1496,8 @@ private fun ExoPlayerSurface(
                     exoPlayer.play()
                 }
 
+                override val readsChaptersFromFile: Boolean get() = true
+
                 // Media3's Matroska extractor skips chapters, so they are read from the file, as in
                 // NuvioTV: when the chapter UI or skip intro needs them, and only for Matroska/WebM,
                 // which spares MP4 and HLS the extra request.
