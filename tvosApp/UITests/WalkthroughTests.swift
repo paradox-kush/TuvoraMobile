@@ -114,10 +114,15 @@ final class WalkthroughTests: XCTestCase {
 
     /// Guide: RIGHT into channels hides the categories; LEFT from a channel brings them back (never
     /// the sidebar); RIGHT from a channel enters the timeline, where LEFT travels, not the sidebar.
-    func testGuideLeftAndTimeline() {
+    func testGuideLeftAndTimeline() { guideLeftAndTimeline(Self.lineup) }
+
+    /// The other layout: whether the programme on now starts at the guide's left edge depends on the half hour.
+    func testGuideLeftAndTimelineHalfAnHourLater() { guideLeftAndTimeline(Self.lineup + "?shift=30") }
+
+    private func guideLeftAndTimeline(_ lineup: String) {
         requireGuideFixture()
         app.terminate()
-        app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab", "iptv", "-smokeClearPlaylists", "-smokeAddM3uLater", "1", Self.lineup]
+        app.launchArguments = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab", "iptv", "-smokeClearPlaylists", "-smokeAddM3uLater", "1", lineup]
         app.launch()
         // The lineup is added a second after launch; the first channel row ("#1, name") then claims focus.
         func onChannelRow(_ id: String) -> Bool { id.hasPrefix("#") && id.dropFirst().first?.isNumber == true }
@@ -126,7 +131,7 @@ final class WalkthroughTests: XCTestCase {
         // a viewer presses RIGHT, then DOWN off the header chips, to reach the channels.
         for _ in 0..<4 where !landed {
             if focusedId().hasPrefix("sidebar.") { press(.right, settle: 1.5) } else if focusedId().hasPrefix("hubchip.") { press(.down, settle: 1.5) }
-            else if focusedId().hasPrefix("#"), app.buttons["All channels"].exists { press(.right, settle: 1.5) }   // on a category: into the channels
+            else if focusedId().hasPrefix("#") || focusedId().hasPrefix("guide."), app.buttons["All channels"].exists { press(.right, settle: 1.5) }   // on a category: into the channels
             landed = waitFocus(8, onChannelRow)
         }
         XCTAssertTrue(landed, "iptv: no channel row could be focused (focus \(focusedId()))")
@@ -158,7 +163,17 @@ final class WalkthroughTests: XCTestCase {
         let cell = focusedId()
         press(.left, settle: 2)
         XCTAssertFalse(focusedId().hasPrefix("sidebar."), "guide: LEFT in the timeline (from \(cell)) opened the sidebar")
-        XCTAssertNotEqual(focusedId(), "<none>", "guide: LEFT in the timeline lost focus")
+        // Two hours back this channel has nothing to replay: the row itself holds the cursor (NuvioTV B114).
+        XCTAssertEqual(focusedId(), "guide.timeline.strip", "guide: LEFT in the timeline lost the cursor (from \(cell))")
+        press(.left, settle: 2)
+        XCTAssertEqual(focusedId(), "guide.timeline.strip", "guide: a second LEFT lost the cursor")
+        // RIGHT comes back to the programme that is on now, and Menu from an empty window leaves the timeline.
+        for _ in 0..<3 where focusedId() != cell { press(.right, settle: 2) }
+        XCTAssertEqual(focusedId(), cell, "guide: RIGHT did not come back to the programme on now")
+        press(.left, settle: 2)
+        press(.menu, settle: 2)
+        XCTAssertTrue(app.buttons["hubchip.Live TV"].exists, "guide: Menu from the timeline left the guide")
+        XCTAssertTrue(onChannelRow(focusedId()), "guide: Menu from the timeline should return to a channel, got \(focusedId())")
     }
 
     /// Details -> Play -> sources: Menu closes the picker back to details, then details back to Home.

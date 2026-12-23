@@ -37,18 +37,22 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk); left -= len(chunk)
                 except (BrokenPipeError, ConnectionResetError): pass
             return
-        if self.path.split('?')[0] == '/lineup.m3u':
-            lines = [f'#EXTM3U x-tvg-url="http://127.0.0.1:{PORT}/guide.xml"']
+        # `?shift=30` starts the programmes half an hour later, so a test meets both layouts (the programme on now
+        # starts at the guide's left edge, or inside it) whatever the clock says.
+        path, _, query = self.path.partition('?')
+        shift = 30 if query == 'shift=30' else 0
+        if path == '/lineup.m3u':
+            lines = [f'#EXTM3U x-tvg-url="http://127.0.0.1:{PORT}/guide.xml{"?" + query if shift else ""}"']
             for cid, name, group in channels:
                 lines += [f'#EXTINF:-1 tvg-id="{cid}" group-title="{group}",{name}', f'http://127.0.0.1:{PORT}/stream/{cid}.ts']
             body, kind = ('\n'.join(lines)+'\n').encode(), 'application/x-mpegurl'
-        elif self.path == '/guide.xml':
-            now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        elif path == '/guide.xml':
+            now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(minutes=shift)
             stamp = lambda d: d.strftime('%Y%m%d%H%M%S +0000')
             rows = ['<?xml version="1.0" encoding="UTF-8"?><tv>']
             for cid, name, _ in channels:
                 rows.append(f'<channel id="{cid}"><display-name>{name}</display-name></channel>')
-                for hour in range(-2,5):
+                for hour in range(-3,5):
                     start = now+timedelta(hours=hour)
                     rows.append(f'<programme channel="{cid}" start="{stamp(start)}" stop="{stamp(start+timedelta(hours=1))}"><title>{name} fixture programme</title></programme>')
             rows.append('</tv>'); body, kind = ''.join(rows).encode(), 'application/xml'
