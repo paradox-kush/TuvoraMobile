@@ -53,6 +53,20 @@ object TvLiveGuide {
 
     fun isFavorite(contentId: String): Boolean = com.nuvio.app.features.library.LibraryRepository.isLocalSaved(contentId, "tv")
 
+    /**
+     * The favourites among [channels], from one read of the library (as the phone's favouriteLiveIds). [isFavorite]
+     * per channel re-checked every tracking service each time: 0.6 s for 50,000 channels on a Mac (TUVORA-TVOS-8).
+     */
+    fun favoriteIds(channels: List<LiveGuideChannel>): List<String> {
+        com.nuvio.app.features.library.LibraryRepository.ensureLoaded()
+        return favoriteIds(channels, com.nuvio.app.features.library.LibraryRepository.localItems.value)
+    }
+
+    internal fun favoriteIds(channels: List<LiveGuideChannel>, saved: List<com.nuvio.app.features.library.LibraryItem>): List<String> {
+        val ids = saved.filter { it.type == "tv" }.mapTo(HashSet()) { it.id }
+        return if (ids.isEmpty()) emptyList() else channels.map { it.contentId }.filter { it in ids }
+    }
+
     suspend fun toggleFavorite(channel: LiveGuideChannel) {
         val preview = com.nuvio.app.features.home.MetaPreview(
             id = channel.contentId, type = "tv", name = channel.name, poster = channel.logo, logo = channel.logo,

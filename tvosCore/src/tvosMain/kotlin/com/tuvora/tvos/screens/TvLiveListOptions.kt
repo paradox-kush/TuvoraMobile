@@ -13,6 +13,17 @@ import com.nuvio.app.features.livetv.LiveTvData
 data class TvListOption(val id: String, val label: String, val selected: Boolean)
 
 /**
+ * The channels a playlist has a stored guide for. Swift holds it and hands it back, but never sees the
+ * ids: as a Swift `Set` every "has a guide?" crossed Kotlin -> Swift and compared text letter by letter,
+ * about 160 ms per redraw for 50,000 channels on a Mac, and froze an Apple TV for 31 s (TUVORA-TVOS-8).
+ */
+class TvGuideCoverage(contentIds: Collection<String>) {
+    private val ids: Set<String> = contentIds.toHashSet()
+    val count: Int get() = ids.size
+    internal fun covers(contentId: String): Boolean = contentId in ids
+}
+
+/**
  * F32 + F3 for Apple TV: the guide's sort modes and quick filters, over the same shared policy
  * ([ChannelOrderPolicy]) and the same synced overlay row the phone, desktop and Android TV use. The
  * sort itself is applied where the lineup and the hub's categories are built (LiveTvData.guideChannels,
@@ -27,7 +38,7 @@ object TvLiveListOptions {
     fun categorySortOptions(): List<TvListOption> = sortOptions(prefs().categorySort)
 
     /** The quick filters this playlist can offer: Has guide only with a stored guide, Catch-up only with an archive channel. */
-    fun filterOptions(lineup: List<LiveGuideChannel>, guideCovered: Set<String>?): List<TvListOption> {
+    fun filterOptions(lineup: List<LiveGuideChannel>, guideCovered: TvGuideCoverage?): List<TvListOption> {
         val on = prefs().filters
         return ChannelOrderPolicy.offeredFilters(guideKnown = guideCovered != null, anyCatchUp = lineup.any { it.hasArchive })
             .map { TvListOption(it.wire, filterLabel(it), it in on) }
@@ -51,27 +62,30 @@ object TvLiveListOptions {
     fun summary(): String = "Sort & filter · ${sortLabel(prefs().channelSort)}"
 
     /** The active filters' tags ("Favourites", "Has guide"), shown above the list while any is on. */
-    fun activeFilterLabels(guideCovered: Set<String>?): List<String> =
+    fun activeFilterLabels(guideCovered: TvGuideCoverage?): List<String> =
         ChannelOrderPolicy.activeFilters(prefs().filters, guideKnown = guideCovered != null).map(::filterLabel)
 
     /** The stored-guide coverage of [accountId]'s playlist; null = no stored guide (Has guide is then not offered). */
-    suspend fun guideCovered(accountId: String): Set<String>? =
-        LiveTvData.guideCoveredContentIds(XtreamItemRegistry.liveId(accountId, 0))
+    suspend fun guideCovered(accountId: String): TvGuideCoverage? =
+        LiveTvData.guideCoveredContentIds(XtreamItemRegistry.liveId(accountId, 0))?.let(::TvGuideCoverage)
 
     /** The rows the active quick filters keep, against the favourites the guide already tracks. */
-    fun filter(rows: List<LiveGuideChannel>, favourites: Set<String>, guideCovered: Set<String>?): List<LiveGuideChannel> {
+    fun filter(rows: List<LiveGuideChannel>, favourites: Set<String>, guideCovered: TvGuideCoverage?): List<LiveGuideChannel> {
         val active = ChannelOrderPolicy.activeFilters(prefs().filters, guideKnown = guideCovered != null).toSet()
+        if (active.isEmpty()) return rows
+        // Copied once: [favourites] is Swift's, and asking it about every row is the slow crossing above.
+        val saved = if (ChannelQuickFilter.FAVOURITES in active) favourites.toHashSet() else emptySet()
         return ChannelOrderPolicy.filter(
             rows, active,
-            isFavourite = { it.contentId in favourites },
-            hasGuide = { guideCovered?.contains(it.contentId) == true },
+            isFavourite = { it.contentId in saved },
+            hasGuide = { guideCovered?.covers(it.contentId) == true },
             hasCatchUp = { it.hasArchive },
             guideKnown = guideCovered != null,
         )
     }
 
     /** True when [shown] would show rows but the filters left none: draw "No channels match" with Clear filters. */
-    fun emptyBecauseFiltered(shown: List<LiveGuideChannel>, filtered: List<LiveGuideChannel>, guideCovered: Set<String>?): Boolean =
+    fun emptyBecauseFiltered(shown: List<LiveGuideChannel>, filtered: List<LiveGuideChannel>, guideCovered: TvGuideCoverage?): Boolean =
         ChannelOrderPolicy.emptyBecauseFiltered(
             shown.size, filtered.size, ChannelOrderPolicy.activeFilters(prefs().filters, guideKnown = guideCovered != null),
         )

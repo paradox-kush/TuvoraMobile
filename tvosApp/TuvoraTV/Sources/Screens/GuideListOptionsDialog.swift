@@ -7,7 +7,7 @@ import TuvoraCore
 /// open while the viewer picks (each press re-reads the options); Done or Menu closes it.
 struct GuideListOptionsDialog: View {
     let lineup: [LiveGuideChannel]
-    let guideCovered: Set<String>?
+    let guideCovered: TvGuideCoverage?
     let onClose: () -> Void
     @Environment(\.nuvio) private var colors
     /// Bumped after each choice: the options are read fresh from the shared state on the next render.

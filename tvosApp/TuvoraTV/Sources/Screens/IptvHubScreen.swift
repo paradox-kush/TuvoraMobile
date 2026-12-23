@@ -500,7 +500,7 @@ private struct LiveGuideView: View {
     @State private var catchUpSupported = false
     @State private var pendingEdge: Int = 0
     /// F3: the content ids with stored listings; nil = this playlist has no stored guide ("Has guide" not offered).
-    @State private var guideCovered: Set<String>?
+    @State private var guideCovered: TvGuideCoverage?
     /// F32/F3: the Sort & filter dialog is open.
     @State private var listOptionsOpen = false
     /// Bumped on every overlay change, so the Sort & filter title and the filtered rows re-read the shared choice.
@@ -527,7 +527,7 @@ private struct LiveGuideView: View {
             category: category, query: guideQuery, prefsTick: listPrefsTick,
             channels: channels.count, groups: customGroups.count, favorites: favorites.count,
             favoriteOrder: favoriteOrder.count, recents: recents.count, suggested: suggested.count,
-            covered: guideCovered?.count ?? -1, pending: pendingRemoval?.contentId,
+            covered: guideCovered.map { Int($0.count) } ?? -1, pending: pendingRemoval?.contentId,
             undoInFlight: undoInFlight, holdRemoved: holdRemoved,
             now: favouriteRows ? now : 0)
         return visibleMemo.value(for: key) { computeVisible }
@@ -826,7 +826,7 @@ private struct LiveGuideView: View {
         favoriteOrder = TvLiveGuide.shared.favoriteChannels(accountId: nil)
         // All favorites also lists OTHER playlists' favourites; they are favourites too (★, and the
         // hold-OK menu offers Remove — it said "Add to Favorites" for them; device pass 2026-10-05).
-        favorites = Set(channels.map(\.contentId).filter { TvLiveGuide.shared.isFavorite(contentId: $0) })
+        favorites = Set(TvLiveGuide.shared.favoriteIds(channels: channels))
             .union(favoriteOrder.map(\.contentId))
         // P5: once Undo's favourite is back in the rows, the held row hands over to it. An add can land
         // in the library a moment after the call returns; dropping the held row before that emptied the
