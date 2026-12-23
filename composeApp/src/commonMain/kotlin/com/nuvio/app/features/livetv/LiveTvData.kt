@@ -222,7 +222,7 @@ object LiveTvData {
     }
 
     /** B275: the Stalker failure-report categories of a live resolve ([StalkerFailureFactsPolicy]); hosts compared here, never kept. */
-    private fun stalkerFailureFacts(
+    private suspend fun stalkerFailureFacts(
         contentId: String, resolvedUrl: String, requestHeaders: Map<String, String>, forceMint: Boolean,
     ): Map<String, String> {
         val account = accountFor(contentId)?.first ?: return emptyMap()
@@ -232,7 +232,7 @@ object LiveTvData {
             forceMint = forceMint,
             portalBaseUrl = com.nuvio.app.features.iptv.stalker.StalkerClient.streamPortalBase(account),
             streamUrl = resolvedUrl,
-        )
+        ) + com.nuvio.app.features.iptv.stalker.StalkerClient.lineupFacts(account)
     }
 
     /** The playlist [contentId] belongs to (keys the Stalker header profile memory); null when unparseable. */

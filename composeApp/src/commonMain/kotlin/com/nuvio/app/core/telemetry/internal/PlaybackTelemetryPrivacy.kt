@@ -29,6 +29,8 @@ internal object PlaybackTelemetryPrivacy {
         "stalker_identity" to PlaybackFailureProps.STALKER_IDENTITY,
         "stalker_link" to PlaybackFailureProps.STALKER_LINK,
         "stream_host" to PlaybackFailureProps.STREAM_HOST,
+        "lineup_age" to PlaybackFailureProps.LINEUP_AGE,
+        "lineup_fetch" to PlaybackFailureProps.LINEUP_FETCH,
         "ram_class" to PlaybackTelemetryBuckets.RAM_CLASS.toSet(),
         "prev_kind" to kinds + "other",
         "prev_engine" to engines,

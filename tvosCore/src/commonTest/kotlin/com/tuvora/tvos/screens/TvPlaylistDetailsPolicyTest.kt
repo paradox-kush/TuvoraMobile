@@ -277,7 +277,6 @@ class TvPlaylistDetailsPolicyTest {
             "a stall deadline is outcome unknown, not failed",
         )
         assertEquals("Please wait a minute before refreshing again.", hint(ManualRefreshUiState(load = LoadStatus.Loaded, result = ManualRefreshResult.COOLDOWN)), "cooldown")
-        assertEquals("Reloads each time you open it in the IPTV tab.", hint(ManualRefreshUiState(load = LoadStatus.Loaded, result = ManualRefreshResult.RELOAD_ON_OPEN)), "stalker")
         assertEquals("No copy of the file here.", hint(ManualRefreshUiState(load = LoadStatus.Loaded, result = ManualRefreshResult.NEEDS_LOCAL_FILE)), "file with no copy")
     }
 

@@ -54,7 +54,7 @@ class IptvManualRefreshControllerTest {
 
     @Test
     fun `cooldown stalker and missing-file answers are Loaded and carry their own result`(): Unit = runBlocking {
-        for (answer in listOf(ManualRefreshResult.COOLDOWN, ManualRefreshResult.RELOAD_ON_OPEN, ManualRefreshResult.NEEDS_LOCAL_FILE)) {
+        for (answer in listOf(ManualRefreshResult.COOLDOWN, ManualRefreshResult.NEEDS_LOCAL_FILE)) {
             val c = controller { answer }
             c.start(account)
             val done = c.settled()

@@ -90,12 +90,13 @@ class DiagTrailPolicyTest {
 
     @Test
     fun `a live failure line keeps what came back alongside the Stalker facts`() {
-        // 12-13: content_type_class + body_class joined the failure line; a live Stalker line now has 13 fields.
+        // 12-13: content_type_class + body_class joined the failure line; 12-23: lineup_age + lineup_fetch: 15 fields.
         val fields = linkedMapOf<String, Any>(
             "surface" to "live", "engine" to "exoplayer", "category" to "unsupported", "phase" to "open",
             "ext_class" to "ts", "res_class" to "unknown", "http_class" to "none",
             "content_type_class" to "html", "body_class" to "html", "attempt_n" to 1,
             "stalker_identity" to "neutral", "stalker_link" to "minted", "stream_host" to "other",
+            "lineup_age" to "lt24h", "lineup_fetch" to "failed",
         )
         val clean = DiagTrailPolicy.sanitize(entry(code = "playback_failed", fields = fields))!!
         assertEquals(fields, clean.fields)

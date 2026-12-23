@@ -237,6 +237,10 @@ object PlaybackFailureProps {
     /** B275: the stream host is the portal's own host (`portal`), another host (`other`), or could not be compared (`unknown`). */
     val STREAM_HOST = setOf("portal", "other", "unknown")
 
+    /** 12-23: age of the stored channel list the link was minted from, and how that list's last fetch in this process ended. */
+    val LINEUP_AGE = setOf("lt1h", "lt6h", "lt24h", "lt72h", "ge72h", "unknown")
+    val LINEUP_FETCH = setOf("none", "landed", "failed")
+
     /** The path's extension only; the URL itself is never kept. */
     fun extClass(url: String?): String {
         if (url.isNullOrBlank()) return "none"

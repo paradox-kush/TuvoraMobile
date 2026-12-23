@@ -7,6 +7,7 @@ import com.nuvio.app.features.iptv.match.XtreamTmdbResolver
 import kotlinx.coroutines.CancellationException
 import com.nuvio.app.features.iptv.content.IptvContentDb
 import com.nuvio.app.features.iptv.epg.XmltvClient
+import com.nuvio.app.features.iptv.stalker.StalkerClient
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.sync.Mutex
@@ -77,11 +78,11 @@ object IptvRefreshScheduler {
      * UX179 "Refresh now": rebuild one playlist's catalog (and guide) immediately, whatever its interval says. Never
      * overlaps the scheduled pass ([runLock]). Honest outcomes: [ManualRefreshResult.REFRESHED] only when every enabled
      * catalogue kind really carries a build time from this run; a deferred, failed or backed-off build is FAILED/PARTIAL,
-     * never "done". Stalker is never refreshed in the background (a handshake can evict another device on the same MAC).
+     * never "done". A Stalker playlist re-reads its channel list ([StalkerClient.refreshLineupNow]): the press is the viewer
+     * asking, so the sign-in that can evict another device on the same MAC is theirs to make; no background pass does it.
      */
     suspend fun refreshNow(acc: XtreamAccount): ManualRefreshResult {
         val mode = IptvManualRefreshPolicy.modeFor(acc.sourceType, hasLocalCopy = acc.sourceType != SOURCE_TYPE_M3U_FILE || M3UFileStore.hasLocalCopy(acc))
-        if (mode == IptvManualRefreshPolicy.Mode.RELOAD_ON_OPEN) return ManualRefreshResult.RELOAD_ON_OPEN
         if (mode == IptvManualRefreshPolicy.Mode.NEEDS_LOCAL_FILE) return ManualRefreshResult.NEEDS_LOCAL_FILE
         manualStartLock.withLock {
             val since = lastManualStartMark[acc.id]?.elapsedNow()?.inWholeMilliseconds
@@ -97,6 +98,8 @@ object IptvRefreshScheduler {
                         if (ok) runCatching { XmltvClient.ensureEpg(acc, force = true) }
                         if (ok) ManualRefreshResult.REFRESHED else ManualRefreshResult.FAILED
                     }
+                    acc.sourceType == SOURCE_TYPE_STALKER ->
+                        if (StalkerClient.refreshLineupNow(acc)) ManualRefreshResult.REFRESHED else ManualRefreshResult.FAILED
                     else -> {
                         val kinds = MatchKind.entries.filter { kind ->
                             acc.typeEnabled(when (kind) {
@@ -125,7 +128,7 @@ object IptvRefreshScheduler {
         }
     }
 
-    /** When [acc]'s catalog was last rebuilt (M3U: the ingest time; Xtream: the OLDEST enabled index), or null when unknown. */
+    /** When [acc]'s catalog was last rebuilt (M3U, Stalker: the ingest time; Xtream: the OLDEST enabled index), or null when unknown. */
     suspend fun lastRefreshAt(acc: XtreamAccount): Long? =
         lastRefreshMs(acc, emptyMap()).takeIf { it > 0L }
 
@@ -163,9 +166,9 @@ object IptvRefreshScheduler {
         else -> false
     }
 
-    /** The last-refresh instant for a playlist: the M3U ingest time, or the oldest enabled Xtream index. */
+    /** The last-refresh instant for a playlist: the M3U / Stalker ingest time, or the oldest enabled Xtream index. */
     private suspend fun lastRefreshMs(acc: XtreamAccount, xtreamState: Map<String, Long>): Long =
-        if (acc.sourceType.isM3u()) {
+        if (acc.sourceType.isM3u() || acc.sourceType == SOURCE_TYPE_STALKER) {
             IptvContentDb.ingestMeta(acc.id)?.builtAtMs ?: 0L
         } else if (acc.sourceType == SOURCE_TYPE_XTREAM) {
             val kinds = MatchKind.entries.filter { kind -> acc.typeEnabled(when (kind) {

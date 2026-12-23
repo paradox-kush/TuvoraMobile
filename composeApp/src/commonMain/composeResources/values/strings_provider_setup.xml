@@ -145,7 +145,6 @@
     <string name="provider_details_refresh_failed">Couldn’t refresh. Tap to try again.</string>
     <string name="provider_details_refresh_partial">Only part of this playlist updated. Tap to try again.</string>
     <string name="provider_details_refresh_cooldown">Please wait a minute before refreshing again.</string>
-    <string name="provider_details_refresh_reload_on_open">This playlist reloads each time you open it in IPTV.</string>
     <string name="provider_details_refresh_needs_file">This device has no copy of the file. Re-import it to update.</string>
     <string name="provider_details_refresh_slow">Still working in the background. Check back in a few minutes.</string>
     <!-- UX360 / DR-64: adding a playlist whose login is already saved never replaces it silently. -->

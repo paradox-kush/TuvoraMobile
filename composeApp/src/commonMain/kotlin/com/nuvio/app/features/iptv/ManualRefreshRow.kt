@@ -21,14 +21,13 @@ import nuvio.composeapp.generated.resources.provider_details_refresh_running
 import nuvio.composeapp.generated.resources.provider_details_refresh_failed
 import nuvio.composeapp.generated.resources.provider_details_refresh_partial
 import nuvio.composeapp.generated.resources.provider_details_refresh_cooldown
-import nuvio.composeapp.generated.resources.provider_details_refresh_reload_on_open
 import nuvio.composeapp.generated.resources.provider_details_refresh_needs_file
 import nuvio.composeapp.generated.resources.provider_details_refresh_slow
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * UX179: "Refresh now" with its status line. The line always says what happened: running, updated N ago, or why nothing
- * happened (cooldown, Stalker reloads on open, no local file) — and a failure says so and offers another try.
+ * happened (cooldown, no local file) — and a failure says so and offers another try.
  */
 @Composable
 internal fun RefreshNowRow(state: ManualRefreshUiState, isTablet: Boolean, onRefresh: () -> Unit) {
@@ -44,7 +43,6 @@ internal fun RefreshNowRow(state: ManualRefreshUiState, isTablet: Boolean, onRef
             if (state.result == ManualRefreshResult.PARTIAL) Res.string.provider_details_refresh_partial else Res.string.provider_details_refresh_failed,
         )
         state.result == ManualRefreshResult.COOLDOWN -> stringResource(Res.string.provider_details_refresh_cooldown)
-        state.result == ManualRefreshResult.RELOAD_ON_OPEN -> stringResource(Res.string.provider_details_refresh_reload_on_open)
         state.result == ManualRefreshResult.NEEDS_LOCAL_FILE -> stringResource(Res.string.provider_details_refresh_needs_file)
         else -> when (val age = state.age) {
             null -> stringResource(Res.string.provider_details_refresh_hint)

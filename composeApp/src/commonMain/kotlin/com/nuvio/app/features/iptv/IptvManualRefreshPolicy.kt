@@ -11,21 +11,18 @@ internal object IptvManualRefreshPolicy {
     const val COOLDOWN_MS = 60_000L
 
     enum class Mode {
-        /** Xtream / M3U URL: rebuild the catalog now (and the guide). */
+        /**
+         * Rebuild now. Xtream / M3U URL: the catalog and the guide. Stalker: the channel list, which holds the commands
+         * its links are minted from (movies and series are always read live). A Stalker sign-in can evict another device
+         * on the same MAC, so only the viewer's press or an open does it, never the background pass.
+         */
         REFRESH_CATALOG,
 
         /** An M3U FILE playlist with no copy on this device: there is nothing to re-read here. */
         NEEDS_LOCAL_FILE,
-
-        /**
-         * Stalker: a handshake can evict another device on the same MAC, so it is never refreshed in the background.
-         * The hub's own browse reloads the lineup when the playlist is opened.
-         */
-        RELOAD_ON_OPEN,
     }
 
     fun modeFor(sourceType: String, hasLocalCopy: Boolean): Mode = when {
-        sourceType == SOURCE_TYPE_STALKER -> Mode.RELOAD_ON_OPEN
         sourceType == SOURCE_TYPE_M3U_FILE && !hasLocalCopy -> Mode.NEEDS_LOCAL_FILE
         else -> Mode.REFRESH_CATALOG
     }
@@ -82,6 +79,5 @@ enum class ManualRefreshResult {
     FAILED,
     /** Too soon after the last one: nothing was fetched. */
     COOLDOWN,
-    RELOAD_ON_OPEN,
     NEEDS_LOCAL_FILE,
 }

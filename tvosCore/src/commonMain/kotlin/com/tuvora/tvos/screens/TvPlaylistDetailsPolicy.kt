@@ -46,7 +46,6 @@ object TvPlaylistDetailsPolicy {
             load is LoadStatus.Failed ->
                 if (state.result == ManualRefreshResult.PARTIAL) "Only part updated. Press to try again." else "Couldn\u2019t refresh. Press to try again."
             state.result == ManualRefreshResult.COOLDOWN -> "Please wait a minute before refreshing again."
-            state.result == ManualRefreshResult.RELOAD_ON_OPEN -> "Reloads each time you open it in the IPTV tab."
             state.result == ManualRefreshResult.NEEDS_LOCAL_FILE -> "No copy of the file here."
             else -> when (val age = state.age) {
                 null -> "Re-download channels, movies and series"

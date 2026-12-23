@@ -92,7 +92,6 @@ import nuvio.composeapp.generated.resources.provider_details_refresh_slow
 import nuvio.composeapp.generated.resources.provider_details_refresh_failed
 import nuvio.composeapp.generated.resources.provider_details_refresh_partial
 import nuvio.composeapp.generated.resources.provider_details_refresh_cooldown
-import nuvio.composeapp.generated.resources.provider_details_refresh_reload_on_open
 import nuvio.composeapp.generated.resources.provider_details_refresh_needs_file
 import nuvio.composeapp.generated.resources.provider_details_remove
 import nuvio.composeapp.generated.resources.provider_details_rematch_started

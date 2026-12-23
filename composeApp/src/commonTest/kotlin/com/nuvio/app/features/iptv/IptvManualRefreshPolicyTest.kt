@@ -9,7 +9,7 @@ class IptvManualRefreshPolicyTest {
     fun `xtream and m3u url refresh the catalog stalker reloads on open a file with no copy cannot`() {
         assertEquals(IptvManualRefreshPolicy.Mode.REFRESH_CATALOG, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_XTREAM, hasLocalCopy = false))
         assertEquals(IptvManualRefreshPolicy.Mode.REFRESH_CATALOG, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_M3U_URL, hasLocalCopy = false))
-        assertEquals(IptvManualRefreshPolicy.Mode.RELOAD_ON_OPEN, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_STALKER, hasLocalCopy = false))
+        assertEquals(IptvManualRefreshPolicy.Mode.REFRESH_CATALOG, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_STALKER, hasLocalCopy = false))
         assertEquals(IptvManualRefreshPolicy.Mode.NEEDS_LOCAL_FILE, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_M3U_FILE, hasLocalCopy = false))
         assertEquals(IptvManualRefreshPolicy.Mode.REFRESH_CATALOG, IptvManualRefreshPolicy.modeFor(SOURCE_TYPE_M3U_FILE, hasLocalCopy = true))
     }
