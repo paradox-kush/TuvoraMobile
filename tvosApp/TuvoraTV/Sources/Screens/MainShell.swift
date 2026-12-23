@@ -143,7 +143,9 @@ struct MainShell: View {
                 }
                 .task(id: contentFocus.recoveryTick) {
                     try? await Task.sleep(nanoseconds: 600_000_000)   // let the refresh settle
-                    guard !Task.isCancelled, !railEngaged, !ContentFocusActivity.windowHasFocus else { return }
+                    guard !Task.isCancelled, !railEngaged else { return }
+                    // Something in the content has focus: LEFT at the edge may open the drawer again.
+                    if ContentFocusActivity.windowHasFocus { ContentFocusActivity.touched(); return }
                     contentFocus.expectContentFocus()   // keep the edge catcher out of the re-pick
                     recoveryActive = true
                     try? await Task.sleep(nanoseconds: 50_000_000)

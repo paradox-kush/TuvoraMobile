@@ -89,6 +89,9 @@ struct IptvHubScreen: View {
         .task {
             TvIptvBrowse.shared.open(section: hub?.section ?? .live)
             for await next in TvIptvBrowse.shared.state {
+                // A playlist arriving (or the last one going) replaces the whole screen, focused button included. With
+                // the sidebar's edge catcher armed, focus fell on it and the sidebar opened by itself.
+                if let hub, hub.accounts.isEmpty != next.accounts.isEmpty { ContentFocusActivity.shared.expectContentFocus() }
                 hub = next
                 // Only a change in what the hub SHOWS (loading, empty, error, loaded) can change what holds focus; a
                 // ping per emission would re-render the shell and restart its focus check for nothing.

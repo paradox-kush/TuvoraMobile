@@ -112,6 +112,36 @@ final class WalkthroughTests: XCTestCase {
 
     // MARK: - Round 2
 
+    /// IPTV opens on the first channel and stays there (TvIptvEntryFocus), however the tab is reached. A playlist
+    /// arriving on the empty tab used to open the sidebar by itself: the button that had focus went away with the
+    /// "No playlists yet" message, and focus fell on the sidebar's edge catcher.
+    func testIptvOpensOnTheFirstChannel() {
+        requireGuideFixture()
+        let base = ["-smokeLocalGuest", "-smokePickProfile", "1", "-smokeTab"]
+        func assertFirstChannel(_ entry: String) {
+            let landed = waitFocus(20) { $0.hasPrefix("#1, ") }
+            Thread.sleep(forTimeInterval: 2)   // the sidebar took focus back within half a second of the landing
+            shot("iptv-entry-" + entry)
+            XCTAssertTrue(landed && focusedId().hasPrefix("#1, "), "iptv (\(entry)): the first channel does not hold focus (focus \(focusedId()))")
+        }
+        for round in 1...2 {
+            app.terminate()
+            app.launchArguments = base + ["iptv", "-smokeClearPlaylists", "-smokeAddM3uLater", "1", Self.lineup]
+            app.launch()
+            assertFirstChannel("playlist-arrives-\(round)")
+        }
+        app.terminate()
+        app.launchArguments = base + ["iptv"]
+        app.launch()
+        assertFirstChannel("launch")
+        app.terminate()
+        app.launchArguments = base + ["home"]
+        app.launch()
+        XCTAssertTrue(waitFocus(20, inContent), "home: nothing focused")
+        openTab("iptv")
+        assertFirstChannel("sidebar")
+    }
+
     /// Guide: RIGHT into channels hides the categories; LEFT from a channel brings them back (never
     /// the sidebar); RIGHT from a channel enters the timeline, where LEFT travels, not the sidebar.
     func testGuideLeftAndTimeline() { guideLeftAndTimeline(Self.lineup) }
