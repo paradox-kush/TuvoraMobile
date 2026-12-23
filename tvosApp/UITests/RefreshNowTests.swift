@@ -42,10 +42,10 @@ final class RefreshNowTests: XCTestCase {
         return false
     }
 
-    /// Opens Settings → Integrations → IPTV with the demo playlist, opens its details page and focuses the Refresh card.
-    private func openDetailsOnRefreshCard() throws {
+    /// Opens Settings → Integrations → IPTV with the added playlist, opens its details page and focuses the Refresh card.
+    private func openDetailsOnRefreshCard(adding hook: [String] = ["-smokeAddM3uLater", "1", RefreshNowTests.demo]) throws {
         app.launchArguments = ["-smokePickProfile", "1", "-smokeTab", "settings", "-smokeSettings", "integrations",
-                               "-smokeIntegration", "iptv", "-smokeAddM3uLater", "1", Self.demo]
+                               "-smokeIntegration", "iptv"] + hook
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "playlist.row.")).firstMatch
         guard row.waitForExistence(timeout: 90) else {
@@ -79,5 +79,24 @@ final class RefreshNowTests: XCTestCase {
         press(.select, settle: 1)
         XCTAssertTrue(waitCard(containing: "Please wait a minute", timeout: 20), "a second press inside a minute was not turned away; card says “\(refreshCardText)”")
         shot("cooldown")
+    }
+
+    private static let portal = "http://127.0.0.1:8933"
+    private func portalStatus(_ path: String) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: URL(string: Self.portal + path)!) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    /// 2026-12-23: on a Stalker playlist the card said it reloads by itself and contacted nobody. A press now downloads the
+    /// channel list once. Needs the QA lab's `mock/mock_portal.py --port 8933 --advertise-host 127.0.0.1`.
+    func testRefreshNowOnAStalkerPlaylistDownloadsItsChannelList() throws {
+        try XCTSkipUnless(portalStatus("/qa-status") != nil, "start the lab's mock_portal.py on port 8933")
+        try openDetailsOnRefreshCard(adding: ["-smokeLocalGuest", "-smokeAddStalker", Self.portal, "00:1A:79:AB:CD:EF"])
+        XCTAssertFalse(refreshCardText.contains("Reloads each time"), "the card still says it reloads by itself")
+        _ = portalStatus("/qa-reset")
+        press(.select, settle: 1)
+        XCTAssertTrue(waitCard(containing: "Updated just now", timeout: 60), "the refresh did not land; card says “\(refreshCardText)”")
+        XCTAssertEqual(portalStatus("/qa-status")?["lineups"] as? Int, 1, "one press must download the channel list once")
+        shot("stalker")
     }
 }
