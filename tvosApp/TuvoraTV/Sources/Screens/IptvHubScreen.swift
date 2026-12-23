@@ -508,6 +508,8 @@ private struct LiveGuideView: View {
     @FocusState private var cellFocus: Int64?
     /// TUVORA-TVOS-4: `visible` is read many times per redraw; this computes it once per redraw and key.
     @State private var visibleMemo = RenderMemo<VisibleKey, [LiveGuideChannel]>()
+    /// Which page of channel rows is at the top of the screen; decides the rows that exist (`GuideRowWindow`).
+    @State private var rowPage = 0
 
     /// What the visible rows depend on, cheaply. A redraw always starts fresh (`body` invalidates the
     /// memo); the key only guards reads made inside an action after a state change.
@@ -517,7 +519,7 @@ private struct LiveGuideView: View {
         let covered: Int, pending: String?, undoInFlight: Bool, holdRemoved: Bool, now: Int64
     }
 
-    private static let categoryWidth = dp(220), labelWidth = dp(230), rowHeight = dp(44), previewHeight = dp(180)
+    private static let categoryWidth = dp(220), labelWidth = dp(230), rowHeight = dp(44), rowGap = dp(4), previewHeight = dp(180)
     private var timeline: TvGuideTimeline { TvGuideTimeline.shared }
     private var atLive: Bool { timeline.isAtLiveEdge(startMs: windowStart, nowMs: now) }
 
@@ -1171,14 +1173,22 @@ private struct LiveGuideView: View {
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: dp(4)) {
+                    VStack(spacing: Self.rowGap) {
                         if category == "suggested" {
                             SuggestedActionRow(title: "Pin all \(visible.count)", icon: "pin.fill", primary: true,
                                                onFocus: { focusedChannel = nil; suggestedActionFocused = true },
                                                onLeft: showCategories, action: pinAllSuggested)
                                 .accessibilityIdentifier("guide.suggested.pinAll")
                         }
-                        ForEach(Array(visible.enumerated()), id: \.element.contentId) { index, channel in
+                        // Only the rows near the screen exist; exact-height space stands in for the rest. With
+                        // VoiceOver on, one press took 4 s with 6,000 rows and never ended with 50,000. The space
+                        // sits outside the lazy list, which only estimates what is off screen (the list then jumped).
+                        let rows = GuideRowWindow.rows(page: rowPage, total: visible.count)
+                        if rows.lowerBound > 0 {
+                            Color.clear.frame(height: GuideRowWindow.space(rows.lowerBound, rowHeight: Self.rowHeight, gap: Self.rowGap))
+                        }
+                        LazyVStack(spacing: Self.rowGap) {
+                        ForEach(Array(zip(rows, visible[rows])), id: \.1.contentId) { index, channel in
                             let cells = timeline.cells(programmes: rowProgrammes(channel), channel: channel,
                                                        startMs: windowStart, nowMs: now, catchUpSupported: catchUpSupported)
                             GuideChannelRow(number: index + 1, channel: channel,
@@ -1279,6 +1289,11 @@ private struct LiveGuideView: View {
                                     }
                                 }
                         }
+                        }
+                        .frame(height: GuideRowWindow.space(rows.count, rowHeight: Self.rowHeight, gap: Self.rowGap), alignment: .top)
+                        if rows.upperBound < visible.count {
+                            Color.clear.frame(height: GuideRowWindow.space(visible.count - rows.upperBound, rowHeight: Self.rowHeight, gap: Self.rowGap))
+                        }
                         if category == "suggested" {
                             SuggestedActionRow(title: "Stop suggesting", icon: nil, primary: false,
                                                onFocus: { focusedChannel = nil; suggestedActionFocused = true },
@@ -1287,6 +1302,9 @@ private struct LiveGuideView: View {
                         }
                     }
                     .padding(.vertical, dp(4))
+                    .onGeometryChange(for: Int.self) { list in
+                        GuideRowWindow.page(offset: list.bounds(of: .scrollView)?.minY ?? 0, rowHeight: Self.rowHeight, gap: Self.rowGap)
+                    } action: { rowPage = $0 }
                 }
                 .focused($channelsFocused)
                 .onChange(of: channelsFocused) { _, _ in syncEdgeOwnership() }
