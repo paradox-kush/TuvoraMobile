@@ -13,9 +13,11 @@ import com.nuvio.app.features.iptv.identity.M3uIdentity
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * [IptvClient] over an M3U URL playlist. There is NO API behind the URL — the parsed playlist is the
@@ -100,10 +102,13 @@ object M3UClient : IptvClient {
      * of parsed rows is held, and the raw 190+ MB body never materializes (it's read line-by-line).
      *
      * [httpStreamLines]' onLine is non-suspend, but it already runs on a dedicated IO thread, so a
-     * full chunk is drained to the DB with [runBlocking] on that same thread (never the main thread)
-     * — the accumulator can't outgrow one chunk.
+     * full chunk is drained to the DB with [runBlocking] on that same thread — the accumulator can't
+     * outgrow one chunk. The last, partial chunk is saved after the stream ends, on the import's own
+     * thread: the hop to Default keeps that off Main for every caller (a refresh starts on Main).
      */
-    internal suspend fun ingest(acc: XtreamAccount): Result<IngestMeta> = runCatching {
+    internal suspend fun ingest(acc: XtreamAccount): Result<IngestMeta> = withContext(Dispatchers.Default) { ingestCatching(acc) }
+
+    private suspend fun ingestCatching(acc: XtreamAccount): Result<IngestMeta> = runCatching {
         val url = acc.baseUrl
         // A file playlist has no URL (its bytes are the saved local copy); a URL playlist must have one.
         if (acc.sourceType != SOURCE_TYPE_M3U_FILE) require(url.isNotBlank()) { "M3U playlist URL is blank" }
@@ -170,7 +175,7 @@ object M3UClient : IptvClient {
 
     /**
      * Accumulates parsed entries into per-kind chunk buffers and flushes to the DB every [CHUNK]
-     * rows via [runBlocking] (safe: the ingest runs on an IO thread). Keeps at most one chunk in RAM.
+     * rows via [runBlocking] (safe: [ingest] never runs on the caller's thread). Keeps at most one chunk in RAM.
      */
     private class IngestCollector(private val playlistId: String, private val login: M3uIdentity.Login?) {
         private val channels = ArrayList<IptvStreamRow>(CHUNK)
